@@ -29,6 +29,9 @@
 #include "hsc_hsc70_bin.h"
 #include "hsc_kg.h"
 
+extern UNIT kh_unit;                                 /* A182: the K.pli's unit - the
+                                                       request-bell wakes it */
+
 /* switch/display register */
 
 #define SDR_LMP0        0000001                         /* lamp 0 */
@@ -106,6 +109,8 @@
 
 int32 SDR = 0;                                          /* switch/display register */
 int32 PCSR = 0;                                         /* Pio control/status */
+extern int32 calc_ints (int32 ni, int32 trq);           /* A233: the PS write's trap recalc
+                                                           (hsc_io.c's - the live copy) */
 int32 WADR[128][8];                                     /* window address registers */
 int32 WINDR = 0;                                        /* window index register */
 int32 KINI = 0;                                         /* K init register */
@@ -152,9 +157,21 @@ DIB cwin_dib = { IOBA_CWIN, IOLN_CWIN, &cwin_rd, &cwin_wr, 0 };
 /* debugging bitmaps */
 
 #define DBG_REG         0x0001                          /* display register read/writes */
+#define DBG_CWIN        0x0002                          /* A208a: window-translation trace -
+                                                           every cwin access with its VA, the
+                                                           WADR-resolved real CM byte address,
+                                                           and the value; plus WADR/WINDR/KINI/
+                                                           KSTR/CSR writes so the firmware's
+                                                           port handshake (CB builds, EMT-60
+                                                           doorbells, K-chip select polls) can
+                                                           be reconstructed from one boot log.
+                                                           Volume note: this is the firehose
+                                                           that turns the 16-bit VA log into
+                                                           the real control-memory map. */
 
 DEBTAB pio_debug[] = {
     { "REG",  DBG_REG,   "register access" },
+    { "CMWIN", DBG_CWIN, "window translation + WADR/doorbell trace" },
     { 0 }
 };
 
@@ -294,7 +311,19 @@ switch (rg) {                                           /* decode pa<2:1> */
     case 005:                                           /* WADR5 */
     case 006:                                           /* WADR6 */
     case 007:                                           /* WADR7 */
-        *data = WADR[WINDR][rg];
+        *data = WADR[WINDR][rg];                        /* A207 (reverted): the echo experiment
+                                                           stopped the firmware from booting -
+                                                           the encoding IS real-hardware behavior
+                                                           (Dana: this hsc70 emulates the real
+                                                           HSC70; dec_ppd was the fake).  The
+                                                           correct consequence is the other
+                                                           branch: the port must service the
+                                                           window region - the real K.ci's DMA
+                                                           engine delivers completions THROUGH
+                                                           the WADR-mapped windows, which our
+                                                           port side has never done.  Keep the
+                                                           original encoding until the port-side
+                                                           window service exists. */
         *data = (*data & 0177) << 2;
         *data = *data | (rg << 9) | (016 << 12);
         sim_debug (DBG_REG, &pio_dev, "WADR%d rd %o\n", rg, *data);
@@ -346,12 +375,79 @@ switch (rg) {                                           /* decode pa<2:1> */
         return SCPE_OK;
 
     case 023:                                           /* K status reg - NI */
+        /* A226: THE KSTR = THE SLOT'S ATTENTION STATUS, NOT ITS TYPE.
+           The manual (iopage.md 33): "K status of selected slot (#177 =
+           slot absent)" - the KSTR read = the SELECTED SLOT's attention
+           word: quiet (K_NONE = 0377) unless that module has a pending
+           event.  Our old read returned dibp->sts VERBATIM - and the
+           kh's sts = K_CI (0o001) PERMANENTLY (the module TYPE, a
+           kg.c slot-management field, not an attention!) - so EVERY
+           poll of our slot read "K.ci requests service!" and the FW's
+           K-int handler served us inline: the gen-88 trail caught it -
+           vec=134 from pc 24670, then an EMT at pc 36224 AT IPL 7 (the
+           driver code called from the level-7 handler!), the exec's
+           EMT dispatcher bugchecking 40 on the fork-discipline
+           violation.  The attention = the INT_KCI bell itself: the
+           line pending = we have an event (the A179/A182/A208-era
+           rings); the A160c drop clears both together.  Quiet walks
+           (the FW's routine slot polls) now find 0377 = absent - the
+           handler walks, finds nothing, RTIs, and the driver stays at
+           task level where its EMTs are legal. */
+        /* A227: REVERT TO THE ALWAYS-PRESENT KSTR.  A226's experiments
+           (v1-v3) disproved themselves: (1) the gen-90 stall - the
+           attention-only KSTR made slot 0 (THE K.pio ITSELF, the FW's
+           own module) read absent, the FW's walk stopped after one
+           read, and INIPIO rebooted; (2) the gen-91 trail - the vec-134
+           handler reached the driver at IPL 7 IDENTICALLY with the
+           attention bit present.  The KSTR = the module's STATUS = its
+           type, ALWAYS present for an occupied slot (the FW's OCP dump
+           shows the idle requestors as 0377 = the ABSENT code, the
+           occupied ones = their types).  The gen-88 EMT-at-IPL-7 was
+           never the KSTR's crime: our EVENT CONTENT (the completion
+           served inline) drove the driver down an EMT-taking path -
+           the real port's completions never do.  The fix lives in the
+           completion semantics (A219-A223), not the attention plumbing.
+           The SNR fix (v4's case 027, the serials) STANDS - that was
+           the genuine gen-90 discovery fix. */
         *data = K_NONE;                                 /* assume no requestor */
         dibp = KSTS[(KINI & 017)];
         if (dibp) {
             *data = dibp->sts;
             *data = *data | (parity (*data, 1) << 7);   /* odd parity bit */
             }
+#ifdef HSC
+{                                                       /* A160c: DROP THE BELL ON SERVICE.
+                                                           Real K-chip hardware: the
+                                                           device raises its Control-Bus
+                                                           attention line on an event and
+                                                           DROPS it when the host services
+                                                           it (the module handshake - the
+                                                           host's KSTR read/KINI write).
+                                                           Our A179/A160 rings int_req[7] |=
+                                                           INT_KCI every service breath and
+                                                           NEVER drops it: the line stays
+                                                           pending through the FW's handler
+                                                           (which runs at ipl 7, masked), and
+                                                           each new breath re-arms it.  The
+                                                           gen 60/62 A208d trace caught the
+                                                           result: our bell taken (vec 134),
+                                                           the L7 handler's EMT 66 at ipl 7,
+                                                           a SECOND stale-bell take at pc
+                                                           10720 (inside the EMT, the
+                                                           interrupted-EMT re-dispatch), ->
+                                                           the power-fail dump 25734 -> HALT.
+                                                           The FW's service action = the
+                                                           KSTR poll (this case): drop our
+                                                           line here, so a pending bell is
+                                                           consumed exactly once per
+                                                           service. */
+        extern int32 int_req[];
+        if (int_req[7] & INT_KCI)
+            sim_debug (DBG_REG, &pio_dev,
+                "A160c: bell dropped on KSTR service (slot %o)\n", KINI & 017);
+        int_req[7] &= ~INT_KCI;
+}
+#endif
         sim_debug (DBG_REG, &pio_dev, "K status rd\n", *data);
         return SCPE_OK;
 
@@ -371,8 +467,23 @@ switch (rg) {                                           /* decode pa<2:1> */
         return SCPE_OK;
 
     case 027:                                           /* serial number reg - NI */
+        /* A226 v4: THE SNR = THE PRESENCE PROBE.  Gen 90's stall: the
+           FW's boot discovery reads the SELECTED SLOT's serial number
+           (iopage.md 36: "SNR = module serial number") - 0 = no module
+           - and our SNR returned 0 for EVERY slot, so the FW never
+           discovered the K.ci and waited forever.  The KSTR's two hats
+           separate cleanly: the SNR = presence (a real serial per
+           occupied slot), the KSTR = the attention dispatch (the
+           dump's requestors 3-9 = 000377 = the FW's absent code).
+           Serials = per-slot distinct nonzero values for occupied
+           slots (the real modules carry unique serials; any plausible
+           nonzero satisfies the discovery). */
         sim_debug (DBG_REG, &pio_dev, "serial num rd\n");
-        *data = 0;
+        dibp = KSTS[(KINI & 017)];
+        if (dibp)
+            *data = 0125252 - (KINI & 017);             /* occupied: a distinct nonzero serial */
+        else
+            *data = 0;                                  /* empty slot */
         return SCPE_OK;
         }
 
@@ -398,16 +509,46 @@ switch (rg) {                                           /* decode pa<2:1> */
     case 006:                                           /* WADR6 */
     case 007:                                           /* WADR7 */
         sim_debug (DBG_REG, &pio_dev, "WADR%d wr: %o\n", rg, data);
+        if (WADR[WINDR][rg] != data)                    /* A208a: log remappings only -
+                                                           the FW re-arms the same window
+                                                           value ~500k times per boot; the
+                                                           CHANGES are the real handshake */
+            sim_debug (DBG_CWIN, &pio_dev,
+                "WADR%d wr (set %o): %o\n", rg, WINDR, data);
         WADR[WINDR][rg] = data;
+        if ((data & 0177600) == 0165000) {              /* A182: THE REQUEST-BELL.  The EMT-40
+                                                           flow: the exec builds the DPB (the
+                                                           request block), posts its pointer
+                                                           HERE (WADR7, the 165xxx window-form),
+                                                           then sleeps via EMT-14 (R0 preset
+                                                           -1, the 12-second clock node).  The
+                                                           port's job: wake, service, complete.
+                                                           This bell = the K.pli's inbox flag. */
+            extern int32 kh_wait;                       /* A237: the FW's explicit-wait flag */
+            sim_debug (KG_DBG_TRC, &pio_dev,
+                "A182: request-bell (WADR7 = %o) - the FW is WAITING\n", data);
+            kh_wait = 1;                                /* A237: the FW's explicit wait = the only
+                                                           honest bell-timing gate: the bells
+                                                           (the A179 sweep + the A160b ringback)
+                                                           ring ONLY while the FW has asked to be
+                                                           woken; the spontaneous heartbeat bells
+                                                           during the FW's active phases carried
+                                                           no task context for the report's EMT
+                                                           66 = the gens 88-98 crash family */
+            sim_activate_abs (&kh_unit, 0);
+            }
         return SCPE_OK;
 
     case 010:                                           /* WINDR */
         sim_debug (DBG_REG, &pio_dev, "WINDR wr: %o\n", data);
+        if (WINDR != (data & 0177))
+            sim_debug (DBG_CWIN, &pio_dev, "WINDR wr: %o\n", data & 0177);
         WINDR = data & 0177;
         return SCPE_OK;
 
     case 020:                                           /* Pio CSR */
         sim_debug (DBG_REG, &pio_dev, "Pio CSR wr: %o\n", data);
+        sim_debug (DBG_CWIN, &pio_dev, "PIOCSR wr: %o\n", data);
         PCSR = data;
         return SCPE_OK;
 
@@ -419,6 +560,7 @@ switch (rg) {                                           /* decode pa<2:1> */
 
     case 022:                                           /* K init reg - NI */
         sim_debug (DBG_REG, &pio_dev, "K init wr: %o\n", data);
+        sim_debug (DBG_CWIN, &pio_dev, "KINI wr: %o (was %o)\n", data, KINI);
         for (int i = 6; i < 16; i++) {                  /* loop over K init bits */
             if (i < 8)                                  /* bits 6..7 = slots 8..9 */
                 slot = i + 2;
@@ -432,6 +574,26 @@ switch (rg) {                                           /* decode pa<2:1> */
                 action = K_RUN;                         /* action is run */
             else if (~data & KINI & mask)               /* bit being cleared */
                 action = K_HALT;                        /* action is halt */
+            /* A208e: THE ROUTINE SELECT-WALK CLEAR.  The real FW's KINI
+               grammar (gen 55/63): bits <15:6> = per-slot module
+               ENABLES, bits <3:0> = SELECT.  The FW's poll walks set
+               enable bits once at boot (0 -> 1011), then at RUNTIME
+               they routinely clear ALL bits (1011 -> 0 = "select
+               none", the end of a module-poll walk - gen 63's
+               t=15155670 KINI wr: 0 was exactly this) and re-set them
+               on the next poll.  Decoding every clear as K_HALT killed
+               our own port mid-handshake: the kh_init halt branch
+               tore down rx AND zeroed kh_dib.cma (so every later
+               kh+offset deref hit address 0) AND cancelled the
+               heartbeat - the FW's report then read a dead port,
+               stamped 13400, EMT 66'd, and crash-chained to the 25734
+               dump.  Only pass the halt to the DIB when the K.ci's
+               OWN enable bit (the slot's) is cleared AND some other
+               enable remains or the clear is not the all-zero select-
+               none form; the all-zero write = select-none, a no-op
+               for the module dispatch. */
+            if ((action == K_HALT) && (data == 0))
+                action = K_NOACTION;                    /* select-none: not a halt */
             if (action) {                               /* action required? */
                 dibp = KSTS[slot];                      /* get DIB for this slot */
                 if (dibp)                               /* any requestor present? */
@@ -439,6 +601,19 @@ switch (rg) {                                           /* decode pa<2:1> */
                 }
             }
         KINI = data;                                    /* update KINI register */
+        /* A238: MIRROR THE KINI INTO ITS DM CELL.  The FW's K-chip
+           diagnostics (gen 99: the crash at MOV @#142000,@#... with ALL
+           EIGHT windows walking the single cell 003201 = the window
+           loopback test) read the K.ini register through the WINDOW
+           (the DM-mapped mirror at CM 142000) and compare against the
+           PIO's register - the real K-chip mirrors the KINI into its
+           control-memory image.  Our DM cell at 142000 held whatever
+           the init pattern left: the diagnostic read a mismatch ->
+           bugcheck 010337 (the OCP displaying the faulting
+           instruction).  The mirror = bidirectional: this write
+           updates the DM cell; the window writes landing at CM 142000
+           (the A238 cwin_wr hook) update the register. */
+        PUTW (0142000, KINI);
         return SCPE_OK;
 
     case 023:                                           /* K status reg - NI */
@@ -456,6 +631,16 @@ t_stat cwin_rd (int32 *data, int32 va, int32 access)
 int32 pa;
 int32 rg;
 
+/* A233: THE PS READ SIDE.  The FW reads its own PS (the log: "CMEM
+   rd: 0177776 = 146314 at 34264" - it was reading CM garbage as its
+   priority!).  Return the honest shape: the priority bits <7:5> from
+   the ipl global; the condition codes are not tracked here. */
+if ((va & 0177777) == 0177776) {
+    extern int32 ipl;
+    *data = (ipl << 5) & 0340;
+    sim_debug (DBG_CWIN, &pio_dev, "A233: PS rd: priority %d\n", ipl);
+    return SCPE_OK;
+    }
 rg = (va >> 9) & 07;                                    /* get window reg for this addr */
 pa = (WADR[WINDR][rg] & 0177600) << 2;
 pa = pa | (va & 0777);
@@ -466,6 +651,45 @@ else {
     sim_printf ("Error: %o is not mem addr\n", pa);
     return SCPE_NXM;
     }
+{                                                       /* A160f: DROP THE BELL ON THE HANDLER'S
+                                                           FIRST REACH INTO OUR CONTROL AREA.
+                                                           Gen 64's A208d trace: our completion
+                                                           bell (rung at t=15079740) stayed
+                                                           PENDING through the FW's whole
+                                                           port-event handler (running at
+                                                           ipl 7, masked) and fired INTO the
+                                                           handler's own EMT 66 (which lowers
+                                                           priority to 6) - the re-entrant
+                                                           crash chain to 25734.  Real K-chip
+                                                           hardware: the Control-Bus attention
+                                                           line is LEVEL-triggered and drops
+                                                           when the host TAKES the event - the
+                                                           handler's first action is reading
+                                                           the port's queue/gate cells (our
+                                                           control area, e.g. the gate read at
+                                                           01444400), and by then the line is
+                                                           already low.  Ours died at the take
+                                                           (get_vector auto-clear) and got
+                                                           RE-ARMED by our next service breath
+                                                           mid-handler - the stale bell.  Drop
+                                                           our line on any window READ into the
+                                                           K.ci control area (the kh DIB's
+                                                           0o2000-byte region): the handler's
+                                                           own reach consumes the event.  The
+                                                           A160c KSTR drop stays as the explicit
+                                                           service handshake. */
+    extern int32 int_req[];
+    extern HDIB kh_dib;
+    if ((pa >= CMEMBASE + kh_dib.cma) &&
+        (pa < CMEMBASE + kh_dib.cma + 01777)) {
+        if (int_req[7] & INT_KCI)
+            sim_debug (DBG_CWIN, &pio_dev,
+                "A160f: bell dropped on control-area read (pa=%o)\n", pa);
+        int_req[7] &= ~INT_KCI;
+        }
+    }
+sim_debug (DBG_CWIN, &pio_dev, "CWIN rd va=%o pa=%o = %o (set=%o wadr=%o)\n",
+    va, pa, *data, WINDR, WADR[WINDR][rg]);
 return SCPE_OK;
 }
 
@@ -474,11 +698,46 @@ t_stat cwin_wr (int32 data, int32 va, int32 access)
 int32 pa;
 int32 rg;
 
+/* A233: THE PS REGISTER LIVES AT 177776 - NOT IN THE WINDOW REGION.
+   The FW's priority control = MOVB #300,@#177776 (the J-11's PS
+   register at the top of its I/O page): the byte 0o300 = the PS
+   priority bits <7:5> = 110 = PRIORITY 6 - the exec's sanctioned
+   lower-to-fork-priority before running task-level code (the scout's
+   "scheduler entry only after MOVB #300").  The CWIN's DIB range
+   (IOPAGEBASE..+07777) swallowed the address: the log shows the PS
+   writes landing as CMEM cells ("CMEM wr: 0177776 = 031463 at 34270")
+   - the priority write was LOST, the FW's code ran at IPL 7 forever,
+   and the report's EMT 66 (the fork-discipline violation) bugchecked
+   40.  Intercept the PS address BEFORE the window translation: the
+   write sets the CPU's priority (the ipl global, pdp11_cpu.c); the
+   flags are not tracked here (the FW's flag writes ride the same
+   register but only the priority gates the fork discipline). */
+if ((va & 0177777) == 0177776) {                        /* the PS register */
+    extern int32 ipl;                                   /* pdp11_cpu.c's priority */
+    int32 npri = (data >> 5) & 7;
+    int32 trq = 0;                                      /* A233: local trap state - the priority
+                                                           drop may unmask a pending request; the
+                                                           return value is discarded (the CPU
+                                                           recalcs its own traps on the next
+                                                           instruction fetch anyway) */
+    sim_debug (DBG_CWIN, &pio_dev, "A233: PS wr: %o -> priority %d\n", data, npri);
+    ipl = npri;
+    trq = calc_ints (ipl, trq);
+    return SCPE_OK;
+    }
 rg = (va >> 9) & 07;                                    /* translate virtual address */
 pa = (WADR[WINDR][rg] & 0177600) << 2;
 pa = pa | (va & 0777);
 pa = pa + CMEMBASE;                                     /* add offset to control memory */
 if (ADDR_IS_CMEM (pa)) {                                /* memory address? */
+    if (pa == (CMEMBASE + 0142000)) {                   /* A238: the KINI's DM mirror - the FW's
+                                                           window writes to the K.ini cell update
+                                                           the PIO's register (the real K-chip's
+                                                           bidirectional mirror) */
+        extern int32 KINI;
+        KINI = data & 0177777;
+        sim_debug (DBG_CWIN, &pio_dev, "A238: KINI mirror (window wr 142000 <- %o)\n", KINI);
+        }
     if (access == WRITEB)
         hsc_WrMemB (pa, data);
     else
@@ -488,6 +747,20 @@ else {
     sim_printf ("Error: %o is not mem addr\n", pa);
     return SCPE_NXM;
     }
+/* A193b RESTORED (the H1 test): the idle-bugcheck (007005 = the
+   report's EMT at ipl 7, the fork-discipline shape) followed the
+   A193b retirement - the gen-59 arming race (the FW zeroes-and-reads
+   the record within one dispatch, ~580 instructions ahead of our
+   heartbeat) is the H1 suspect.  One-variable test: if the crash
+   vanishes/lifetime returns, the race was the trigger. */
+if ((pa == CMEMBASE + 036750) &&
+    (hsc_RdMemW (pa) == 0)) {
+    hsc_WrMemW (pa, 0100000);
+    sim_debug (DBG_CWIN, &pio_dev,
+        "A193b: report-cell idle restore (036750 <- 0100000)\n");
+    }
+sim_debug (DBG_CWIN, &pio_dev, "CWIN wr va=%o pa=%o = %o (set=%o wadr=%o)\n",
+    va, pa, data, WINDR, WADR[WINDR][rg]);
 return SCPE_OK;
 }
 

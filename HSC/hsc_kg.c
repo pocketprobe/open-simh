@@ -80,6 +80,8 @@ typedef struct {
 KG_LKQ kg_lkq[KG_MAX_QUEUE];
 
 extern int32 trap_req;
+
+extern DEVICE pio_dev;
 extern int32 ipl;
 extern HDIB *KSTS[10];
 
@@ -102,7 +104,68 @@ for (ki = 0; ki < 20; ki = ki + 2) {                    /* search for KI structu
     if ((GETW (ki) == 0125252) && (GETW (ki + 2) == 052525)) {
         kg = GETW (ki + KI_KIA);                        /* get offset to KG structure */
         if (GETW (ki + KI_CHK) != (kg - 1))             /* verify offset */
-            break;                                      /* failed */
+            continue;                                   /* A224: REJECT, don't return it!
+                                                           The old `break` exited the scan
+                                                           with the UNVERIFIED, UNSHIFTED
+                                                           KIA still in kg - and kh_init
+                                                           assigned it straight to cma.
+                                                           Gen 83: the FW mid-rebuild left
+                                                           sig OK + KIA=2 + a stale CHK
+                                                           (our old -2 = 177776 != 1) ->
+                                                           break -> kg_init returned 2
+                                                           UNSHIFTED -> "K.ci startup:
+                                                           KH = 000002" -> the heartbeat
+                                                           "drained" the KI's own cells
+                                                           as work items (the A212
+                                                           rsc=777040/777040 pulls).  A
+                                                           failed verify = this KI is
+                                                           half-built; skip it and keep
+                                                           scanning. */
+        /* A213: A KI WHOSE KG OFFSET IS TOO SMALL IS NOT A KG ASSIGNMENT.
+           The FW's re-init cascade (gens 73+) rebuilds a KI at ki=0 with
+           KIA=2 (-> CM 8) as its handshake TOKEN, and this scan starts
+           at ki=0 - so the token KI shadowed the diagnostic-era KI at
+           ki=4 (the REAL assignment: KIA = 144xxx>>2), and every
+           kh_init since gens 74-77 homed the port at CM 8 (the
+           "K.ci startup: KH = 000010" lines).  From there the A202
+           heartbeat "drained work" from the FW's KI/pattern zone (the
+           A212 trace: pull q=000014 = cma 8 + KH_3WK, rsc=000144 =
+           pattern bytes, lof=000000), kh_process_frb butchered them
+           ("Unknown route opcode for K.ci: 0"), and the FW's own
+           builder - whose 0o26-strided table lives across that same
+           low-CM region - stalled at entry 4 with our NAD/VRS writes
+           and head-zeroing stomping its stride.  The greens (gens
+           47-52) never saw this: their boot had no ki=0 token KI, so
+           the scan fell through to ki=4 and homed the port at 144xxx.
+           Skip token KIs here: only a KG offset big enough to name a
+           real control area (>= 0100000 after <<2) may consume AND
+           assign.  The heartbeat's A210 gate mirrors this rule for
+           the runtime consumes - the token KI still gets consumed
+           there (the FW's poll waits for it), it just never moves the
+           port. */
+        /* A215: SIGNED-AWARE TOKEN GATE.  A213's (kg << 2) < 0100000
+           passes ALREADY-CONSUMED KIs: the consume negated the KIA to
+           177776, and (177776 << 2) = 0o777370 >= 0100000 - the gate
+           reads the negative as huge.  Gen 80 proved the cost: the
+           double-consume PUTW(-kg) then TRUNCATED to +2 (PUTW writes
+           16 bits: -177776 = 0xFFFF0002, low half = 000002), UN-
+           consuming the token KI and leaving the port homed at
+           KH = 000002 (garbage queues, polluted traces).  The gate
+           now tests the SIGNED KIA: only a positive offset below
+           020000 (a real KG word-offset) names an assignment; a
+           negative KIA = consumed, skip; a tiny positive = the ki=0
+           handshake token, skip. */
+        if ((int32) kg <= 0 || (int32) kg < 020000)     /* consumed, or the ki=0 token
+                                                           (A216: the A215 gate was inverted -
+                                                           it REJECTED the real KI (0o51070 >=
+                                                           020000) and PASSED the token (KIA=2,
+                                                           tiny positive), re-homing the port
+                                                           at CM 8 - gen 81's KH = 000010).  A
+                                                           real KG word-offset is >= 020000
+                                                           (<<2 = >= 0100000 bytes); a negative
+                                                           KIA = consumed; a tiny positive =
+                                                           the handshake token. */
+            continue;                                   /* keep scanning for the real KI */
         PUTW (ki + KI_KIA, -kg);
         kg = kg << 2;                                   /* convert to byte offset */
         *run = (ki == 4);                               /* run if not diagnostic startup */
@@ -308,6 +371,23 @@ if (Q_LOCKED (q + Q_HEAD)) {                            /* check if queue locked
 if (Q_EMPTY (q + Q_HEAD))                               /* check if queue empty */
     return 0;
 itm = GETP (q + Q_HEAD);
+/* A249d: THE ITEM-POINTER GATE - kg_receive ITSELF.  The gen-115/116
+   SEGVs (kg_receive <- ks_process_drat, the A249c's caller gates =
+   TOO LATE!): the dequeue follows the head's LINK FIELD (GETP(itm))
+   BEFORE any caller can gate the return - a poison head (the FW's
+   crash-reboot half-staging: the 146314/031463/125252 fills) derefs
+   as a pointer = the SEGV.  The A249 family rule lands HERE, at the
+   single choke point every lane shares: an item must be nonzero,
+   even, inside CM, above the KI/pattern floor - else the queue =
+   not staged = EMPTY (return 0, never follow the link).  The lanes'
+   caller gates stay (defense in depth); this = the real fence. */
+if ((itm == 0) || (itm & 1) ||
+    (itm < 0400) || (itm >= CMEMSIZE)) {
+    sim_debug (KG_DBG_TRC, &pio_dev,
+        "A249d: GATED dequeue (q %06o, itm %06o - poison/zero/misaligned)\n",
+        q, itm);
+    return 0;
+    }
 PUTP (q + Q_HEAD, GETP (itm));                          /* point queue head to next item */
 if (GETP (itm) == 0)                                    /* no next item? */
     PUTP (q + Q_TAIL, 0);                               /* queue now empty */
@@ -323,7 +403,7 @@ void kg_send (uint32 q, uint32 itm)
 uint32 qh, qt, qn, qf, tq, sq, mask, pcb, i;
 
 if (Q_LOCKED (q + Q_HEAD)) {
-    sim_printf ("kg_send: queue at address %06o is locked\n", q);
+    sim_debug (KG_DBG_TRC, &pio_dev, "kg_send: queue at %06o locked (latched)\n", q);
     for (i = 0; i < KG_MAX_QUEUE; i++) {
         if (kg_lkq[i].q == 0) {                         /* free entry? */
             kg_lkq[i].q = q;                            /* add to lock queue */

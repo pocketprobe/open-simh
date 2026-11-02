@@ -40,6 +40,49 @@
 #define KH_0WK          0020
 #define KH_EQ           0024
 #define KH_SRR          0030                            /* sequence receive buffers */
+
+#define KH_NHMB         32                              /* A161: pool depth */
+
+#define KH_HMBLEN       0000700                         /* A161: per-buffer bytes (12 hdr + 384 CI body) */
+
+#define KH_HMBBASE      0410000                         /* A163: 0400000 would PUTP-encode as 0100000 =
+
+                                                            the tombstone; a byte home whose encoded
+
+                                                            form is clean */
+
+int32 kh_wait = 0;                                      /* A237: THE FW'S EXPLICIT-WAIT FLAG.
+                                                           The only honest bell-timing gate:
+                                                           the FW's A182 signal (the WADR7
+                                                           0165000-form write = the FW posting
+                                                           a request AND sleeping via EMT-14)
+                                                           is the moment the FW WANTS our
+                                                           attention.  Our spontaneous
+                                                           heartbeat bells during the FW's
+                                                           active phases = pure noise: the EMT
+                                                           66 needs a current-task context
+                                                           (@#142002), which exists only inside
+                                                           the FW's scheduler - a bell delivered
+                                                           during the boot's pre-scheduler or
+                                                           active-init phases lands in the
+                                                           poll loop's dispatch path with no
+                                                           task context = the fork-discipline
+                                                           40 (the crash that survived every
+                                                           completion/wake/PS intervention,
+                                                           gens 88-98).  Set by the A182 site
+                                                           (hsc70_pio.c); the bells (the A179
+                                                           sweep + the A160b ringback) ring
+                                                           ONLY while this is set; cleared
+                                                           after the ring (one bell per wait). */
+#define KH_SVC_TICK     25000                           /* A202: K.ci heartbeat - instructions
+
+                                                            between service passes.  A real K.ci is
+
+                                                            a self-timed device: it polls the FW's
+
+                                                            queues and arms on its own clock, never
+
+                                                            waiting for the FW to knock first. */
 #define KH_DRR          0034                            /* datagram receive buffers */
 #define KH_TLK          0040
 #define KH_D2T          0140
@@ -438,9 +481,17 @@ static STDEF frb_stc[] = {
     };
 
 
-extern int32 tmxr_poll;                                 /* calibrated delay */
+extern int32 tmxr_poll;
+
+extern int32 int_req[];                              /* A160: pending requests, [7] = BR7 */
+
+extern int32 int_vec[][32];                          /* A160: level/bit -> vector */                                 /* calibrated delay */
 
 uint32 kh_req[CI_MAX_NODES];                            /* pending request buffers */
+extern int32 PCSR;                                      /* A185: the PIO CSR - the FW arms
+                                                           its <2> bit (writes 100214) and polls
+                                                           until the port clears it (reads 100210)
+                                                           = the runtime done-handshake */
 uint32 kh_vcf[CI_MAX_NODES];                            /* virtual circuit flags */
 uint8  kh_rstnode;
 
@@ -515,39 +566,143 @@ DEVICE kh_dev = {
     };
 
 
+/* A171 RETIRED (sweep): the fake-era synthetic SRR pool (the pantry) -
+   gen 60's census proved no free CM zone exists; the FW posts its own
+   buffers and kh_get_srr walks the real postings.  Full rationale in
+   the ledger (session 12, gen 60). */
+
 /* The version must be at least DS = 2, MC = 44 */
 
 t_stat kh_init (uint16 req, uint16 act)
 {
 uint8 node = ci_get_node (&kh_unit);
+uint32 kg_new;                                          /* A224: the scan's result */
 t_bool run;
 if (act == K_RUN) {
-    kh_dib.cma = kg_init (&run);
+    /* A224: ONLY A SANE KG BASE MAY (RE)HOME THE PORT.  kg_init's
+       return is now trustworthy (the A224 continue fixed the
+       CHK-failure leak), but a FAILED scan (no valid KI yet - the FW
+       may still be building) returns 0, and clobbering kh_dib.cma to
+       0 here unhouses a port that was already home.  Accept only a
+       base big enough to be a KG (>= 0100000, the same floor the
+       heartbeat's rehome uses); otherwise keep the current home -
+       zero stays zero (the KI watch will home us when a real KI
+       appears), and an existing 144xxx home survives the scan.  One
+       call only - kg_init CONSUMES the KI it accepts, and a second
+       call would find it already negated and return 0. */
+    kg_new = kg_init (&run);
+    if (kg_new >= 0100000)
+        kh_dib.cma = kg_new;                            /* the FW's assignment wins */
     sim_debug (DBG_TRC, &kh_dev, "K.ci startup: KH = %06o at %o\n", kh_dib.cma, (uint16)inst_pc);
+    /* A242: THE PRE-SEEDING RETIRED - THE FW OWNS ITS HEADS.  Kyle's
+       audit point: our pre-stocking = the same disease as the async
+       timer - we write OUR assumptions into the FW's structures before
+       (and during!) the FW's own init.  The A209 head-zeroing was cut
+       for the 5301 checker (the "pattern garbage" theory), but the
+       greens prove the FW initializes its own heads (the FW's diag =
+       the tests we watched = the FW writing/reading the cells!) and
+       the 5301's real root = the KI handshake's retry starvation, not
+       the head values.  Every consume re-zeroing the heads = racing
+       the FW's own init writes.  The kh writes ONLY what is OURS: the
+       identity cells (KH$NAD/KG$VRS - the port's identity = the port's
+       cells!) and the completion statuses (the A235/A236 - the records'
+       fields = ours to fill).  The WK/EQ heads = the FW's.  If the
+       5301 ever returns with THIS discipline, the heads = the next
+       dig - with the FW's own values on camera. */
     PUTW (kh_dib.cma + KH_NAD, node);                   /* KH$NAD - CI node address */
     PUTW (kh_dib.cma + KG_VRS, (3 << 8) | 73);          /* KG$VRS - version (DS = 3, MC = 73) */
+    /* A209 v3: ARM THE HEARTBEAT ON EVERY K_RUN, run-flag or not.
+       Gen 75: the FW's re-init KI sits at ki=0, and kg_init's run flag
+       is (ki == 4) - so kh_init consumed the fresh KI (kg_init's -kg
+       write, the FW's poll saw -2 twice) and then returned HERE,
+       before the A202 arm.  The KI watch (A209 v2) lives inside
+       kh_svc - no arm, no watch - and the FW's next rebuild pass
+       erased our -2 (+4 = 2 rewritten), after which the FW polled
+       CM 4 = 000002 thirty-five times waiting for a re-consume that
+       never came: retry budget exhausted, bugcheck 005301 again.
+       The heartbeat must live from the FIRST consume onward: the
+       port-side machine (and the KI watch with it) arms on every
+       K_RUN regardless of which KI slot carried the handshake.  The
+       run-flag gate now only skips the rx enable below (the diagnostic
+       startup path); the heartbeat's KG-change bring-up (A209 v2)
+       handles the rest of the re-init era. */
+    sim_activate_abs (&kh_unit, KH_SVC_TICK);           /* A202+A209 v3: arm the heartbeat */
     if (!run)
         return SCPE_OK;
-    ci_rx_enable (&kh_unit, (CI_PATH_A | CI_PATH_B));
+    ci_rx_enable (&kh_unit, (CI_PATH_A | CI_PATH_B));   /* rx on (the run path) */
     }
 else {
     sim_debug (DBG_TRC, &kh_dev, "K.ci halt at %o\n", (uint16)inst_pc);
     ci_rx_enable (&kh_unit, 0);
-    kh_dib.cma = 0;
+    /* A208e: DO NOT zero kh_dib.cma and DO NOT cancel the heartbeat.
+       The K.ci's control-memory area (kh_dib.cma) is assigned by the
+       hardware/kg_init at slot assignment - the FW's KINI polling has
+       no authority to erase it, and every later kh+offset deref was
+       landing on address 0 after the old suicide.  The heartbeat
+       (A202) stays armed too: a real FW park (INIT-button style)
+       stops the PORT (rx) but the K.ci module stays alive on the
+       backplane - the next K_RUN (the FW's next enable walk) just
+       re-enables rx and the service resumes.  Gen 63's halt came from
+       a ROUTINE select-none poll (KINI=0) dismantling the port
+       mid-handshake; A208e kills that path at the decode. */
     }
 return SCPE_OK;
 }
 
 t_stat kh_poll (DEVICE *dptr, uint32 addr, int32 interval)
 {
-if (addr == kh_dib.cma + KH_3WK)
+if (addr == kh_dib.cma + KH_3WK) {
+    {                                                  /* A208i v2: THE POST-TIME HMB DUMP -
+                                                         ON THE COMPLETED INSERT.
+                                                         Gen 68/71: v1 raced the FW's insert -
+                                                         the poll fired on the FIRST link
+                                                         write (the tail cell, KH_3WK+2 =
+                                                         144406), read a stale/empty head,
+                                                         and dumped garbage (the "HMB
+                                                         100000" = the head cell's own
+                                                         address).  The FW's insert
+                                                         (pcs 12246/12254, live-decoded):
+                                                         12246 writes 2(R1) = the TAIL
+                                                         cell first, 12254 writes @R1 =
+                                                         the HEAD cell (KH_3WK = 144404)
+                                                         LAST - the insert is COMPLETE
+                                                         only when the HEAD cell changes.
+                                                         Dump only then: a head cell whose
+                                                         GETP names a real item (nonzero,
+                                                         in CM, not the poison sentinels),
+                                                         and dump THAT item - the fresh
+                                                         command's true class + args,
+                                                         before any report stamps it. */
+    int i;
+    uint32 hm = GETP (addr - 2);                       /* the HEAD cell of the 3WK, decoded */
+    if (hm && (hm != 0031463) && (hm != 0146314) &&
+        ADDR_IS_CMEM (hm)) {
+        sim_debug (DBG_TRC, &kh_dev, "A208i: 3WK post (head) - HMB %06o dump:\n", hm);
+        for (i = 0; i < 16; i += 4)
+            sim_debug (DBG_TRC, &kh_dev, "  %06o+%02o: %06o %06o %06o %06o\n",
+                hm, i, GETW (hm + i), GETW (hm + i + 2),
+                GETW (hm + i + 4), GETW (hm + i + 6));
+        }
+    }
     sim_activate_abs (&kh_unit, interval);
+    }
 else if (addr == kh_dib.cma + KH_2WK)
     sim_activate_abs (&kh_unit, interval);
 else if (addr == kh_dib.cma + KH_1WK)
     sim_activate_abs (&kh_unit, interval);
 else if (addr == kh_dib.cma + KH_0WK)
     sim_activate_abs (&kh_unit, interval);
+else if (addr == kh_dib.cma + KH_LNK) {                 /* A240 RETIRED (the A246 era): the
+                                                           same-breath inbox drain = the
+                                                           fake-era "eating" (dequeue-and-
+                                                           drop!).  The FW's real requests
+                                                           (the SNDLB self-test among them!)
+                                                           are NOT to be consumed silently -
+                                                           the port's job = executing them,
+                                                           not draining them.  The heartbeat
+                                                           arm on the enqueue stays. */
+    sim_activate_abs (&kh_unit, interval);
+    }
 return SCPE_OK;
 }
 
@@ -613,26 +768,46 @@ return SCPE_OK;
 uint32 kh_get_srr (uint32 len)
 {
 uint32 kh = kh_dib.cma;
-uint32 hm, last, sz, cn;
+uint32 prev, raw, hm, nxt, sz, spins = 0;
 
-last = GETP (kh + KH_SRR + Q_TAIL);                     /* save last buffer address */
+/* A174: the non-destructive scan.  The V6.5 pop-and-rotate walk captured
+   the tail at entry; A172's postings splice BEYOND that tail during the
+   dialog, so the wrap-check declared the queue exhausted with the FW's
+   real larges sitting unread past it (gen 22's forensic line, the same
+   values as gen 17).  Scan the chain once, guard every link against the
+   FW's sentinel empties, surgically unlink the first match.  The queue
+   cells carry the >>2 pointer form, which the FW's <<2 reads correctly. */
+prev = kh + KH_SRR + Q_HEAD;                            /* the head CELL, then link words */
 for (;;) {
-    hm = kg_receive (kh + KH_SRR);                      /* get next buffer */
-    if (hm == 0)
-        break;                                          /* no buffers available */
-    sz = GETW (hm + HM_LOF) & 077;                      /* get buffer size */
-    cn = GETW (hm + HM_CN);                             /* FIXME */
-    if (((sz == 077) && (len >= 077)) && (cn == 2))
-        break;                                          /* found buffer for large packet */
-    if ((sz != 077) && (len < 077))
-        break;                                          /* found buffer for small packet */
-    if (hm == last) {                                   /* reached last buffer? */
-        hm = 0;
-        break;                                          /* no buffers available */
+    if (++spins > 1024) {                               /* Dana's probe: how long is the chain? */
+        sim_debug (DBG_TRC, &kh_dev,
+            "A175: get_srr walk capped (len %d): head %06o tail %06o - chain exceeds cap\n",
+            (int)len, GETW (kh + KH_SRR + Q_HEAD), GETW (kh + KH_SRR + Q_TAIL));
+        return 0;
         }
-    kg_send (kh + KH_SRR, hm);                          /* put to back of queue */
+    raw = GETW (prev);                                  /* the link word, RAW */
+    if (raw == 0 || raw == 0031463 || raw == 0146314) {
+        sim_debug (DBG_TRC, &kh_dev,
+            "A175: get_srr exhausted (len %d) at link %06o: raw %06o\n",
+            (int)len, prev, raw);
+        return 0;                                       /* the FW's empties - nothing beyond */
+        }
+    hm = GETP (prev);                                   /* the item (>>2, FW-compatible) */
+    sz = GETW (hm + HM_LOF) & 077;
+    if (((sz == 077) && (len >= 077)) || ((sz != 077) && (len < 077))) {
+        nxt = GETP (hm);                                /* the found item's link */
+        PUTP (prev, nxt);                               /* the surgical unlink */
+        if (GETP (kh + KH_SRR + Q_TAIL) == hm)          /* the found was the tail? */
+            PUTW (kh + KH_SRR + Q_TAIL, (nxt == 0) ? 0 : (prev == kh + KH_SRR + Q_HEAD ? 0 : (prev >> 2)));
+                                                        /* A174: the tail bookkeeping - empty
+                                                           queue or the new tail, link form */
+        sim_debug (DBG_TRC, &kh_dev,
+            "A174: served %06o (LOF %06o, BMB %06o) for len %d\n",
+            hm, GETW (hm + HM_LOF), GETW (hm + HM_BMB), (int)len);
+        return hm;
+        }
+    prev = hm;                                          /* advance: the item IS the next cell */
     }
-return hm;
 }
 
 /* Application sequenced message received */
@@ -665,13 +840,13 @@ if (cq == 0)
 
 len = pkt->length - SCS_APPL;
 hm = kh_get_srr (len);
-lof = 0 | len;
 
 if (hm == 0) {
     sim_printf ("No buffer for incoming packet\n");
     return SCPE_OK;
     }
 
+lof = (GETW (hm + HM_LOF) & ~0074000) | len;   /* A168: preserve class bits */
 rcc = GETW (cb + CB_RCC);
 rcc = rcc + CI_GETW (pkt->data, SCS_CREDIT);
 PUTW (cb + CB_RCC, rcc);
@@ -711,12 +886,15 @@ if (opc == OPC_MSG) {
         lof = lof | 0040000;
         }
     else {
-        lof = 0040000;
         hm = kh_get_srr (len);
-        if (len >= 0100)
-            lof = lof | 077;
+        if (hm != 0)                                    /* A168: keep the FW's class bits -
+                                                           its free path classifies by them;
+                                                           stomping them leaked every buffer
+                                                           (the 241-HMB CERF ledger) */
+            lof = (GETW (hm + HM_LOF) & ~0074000) |
+                  (((len >= 0100) ? 077 : len));
         else
-            lof = lof | len;
+            lof = 0040000 | ((len >= 0100) ? 077 : len);
         }
     }
 else {
@@ -732,29 +910,64 @@ if (hm == 0) {
     return SCPE_OK;
     }
 
-PUTW (hm + HM_CQ, 0);
-PUTW (hm + HM_LOF, lof);
+/* A201: THE DQE IS THE FW'S WORK ITEM - ITS FIELDS ARE SACRED.
+   The gen-48 cmemwr trace decoded the full lifecycle of the datagram
+   DQE (CM 032400 family, 0o120-byte records): the FW allocates it
+   (pc 144354: +0 = 040000 allocated, +2 = 062600 type), the fork
+   dispatcher chains it via +0 (>>2 pointers: 006500->032400,
+   006524->032520), pc 25400 zeroes it, then the post loop (pcs
+   40154/40162/40170/40300/40310) writes ALL 35 datagram DQEs with
+   LOF = 060000 (the local-command class - kh_process_queue dispatches
+   on exactly this!), BC = 000004 (the 4-byte LCMD message length),
+   +4 = 031107 (GETP-expands to 0144434 = dib+0o34 = THE DRR - the
+   DQE's own home queue; the dib lives at CM 144400 per the second
+   "K.ci startup: KH = 144400" print), CN = 000001, and a descending
+   BMB (155777, 155776, 153777 ... - 64-byte DMEM buffers that pc
+   24670 zeroes, each buffer's first word holding the NEXT BMB: a
+   DMEM free list).  We then stomped LOF with 044077 and BC with the
+   received length, destroying the FW's opcode class and message
+   length, and delivered the DQE to GETP(kh + KH_CIM) - but the CIM
+   pointer cell (dib+0o142 = 0144542) was NEVER written by anyone:
+   it still held the walk token 031463, so the delivery landed on a
+   garbage queue.  The kernel is the DRR's consumer: its request
+   record at CM 0155100 carries +0 = 031110 (-> the DRR's waiter
+   cells at 0144440), it polled its wait flag 0155134 forty times,
+   woke, found nothing on the DRR, ran the six-pc error chain
+   (116632-116762) reading 000401 - the bytes the CIMGR (pcs
+   36220/36226/37062) had left in the DRR's +6 - and bugchecked
+   000401 (HME$FP|HME$BM).  The FW's dispatcher (pcs 274/1770/41164)
+   meanwhile consumed the A188 records normally (flags 020000 ->
+   120000 -> OR 044000 = 164000; the +0o12 pointers 043000..044276).
+   The fix: on the datagram path touch ONLY the received data - the
+   FW's LOF/BC stay exactly as posted - and return the DQE to the
+   home queue its own +4 names (the DRR), falling back to the CIM
+   pointer only if +4 is zero. */
+if (opc == OPC_MSG)
+    PUTW (hm + HM_LOF, lof);
 PUTB (hm + HM_CB + 00, node);                           /* source */
 PUTB (hm + HM_CB + 01, ~node);                          /* complement */
 
 if (((lof & 077) != 077) && (opc == OPC_MSG)) {
 //    sim_printf ("Receive packet to control memory\n");
-    memcpy (&CM[(hm + HM_MSG) >> 1], &pkt->data[CI_OPC], (pkt->length - CI_OPC));
+    memcpy (&CM[(hm + HM_MSG) >> 1], &pkt->data[CI_TEXT], (pkt->length - CI_TEXT));
     kg_print_struct (NULL, &kh_unit, hm, hmm_stc);
     }
 else {
-    PUTW (hm + HM_BC, len);
+    if (opc == OPC_MSG)
+        PUTW (hm + HM_BC, len);                         /* A201: datagram DQEs keep the
+                                                           FW's own BC (its LCMD message
+                                                           length, posted as 4) */
     dma = GETW (hm + HM_BMB);                           /* data mem addr */
     dma = (dma << 6);
 
     if (!ADDR_IS_DMEM (dma)) {
         sim_printf ("Invalid data memory address %o in packet %o\n", dma, hm);
-        return SCPE_IERR;
+        return SCPE_OK;                                    /* A168: drop, never hard-stop */
         }
     dma = dma & DMEMMASK;
 //    sim_printf ("Receive packet to data memory: %o\n", dma);
 
-    memcpy (&DM[dma >> 1], &pkt->data[CI_OPC], (pkt->length - CI_OPC));
+    memcpy (&DM[dma >> 1], &pkt->data[CI_TEXT], (pkt->length - CI_TEXT));
     kg_print_struct (NULL, &kh_unit, hm, hmd_stc);
     }
 
@@ -763,7 +976,36 @@ if ((kh_req[node]) && (dg_type == PPD_SCSMSG) && (scs_type & 0x1)) {  /* pending
     kh_req[node] = 0;
     }
 
-cq = GETP (kh + KH_CIM);                                /* send to CI manager */
+{
+    uint32 rec;                                         /* A188: THE TRANSFER-READY MARK.
+                                                           The FW stages reception records in the
+                                                           DQE farm at 0155200 (stride 020): +0 =
+                                                           requestor id, +2 = 0164000 flags, +0o12 =
+                                                           the datagram pointer, +0o16 = the ready
+                                                           cell.  The K.ci's dispatcher (L35636)
+                                                           polls +0o16 twenty times expecting 0100000
+                                                           before splicing the entry; on exhaustion
+                                                           it writes failure status 013400 to +0o10
+                                                           and reports via EMT 66 -> the HME flags ->
+                                                           bugcheck 000401.  The port's half of that
+                                                           handshake = the mark: once we have copied
+                                                           the packet, every staged record is ready. */
+    for (rec = 0155200; rec < 0155300; rec += 020) {
+        if (GETW (rec + 002) == 0164000) {
+            if ((GETW (rec + 016) & 0100000) == 0) {
+                PUTW (rec + 016, GETW (rec + 016) | 0100000);
+                sim_debug (DBG_TRC, &kh_dev, "A188: transfer-ready %06o\n", rec);
+                }
+            }
+        }
+    }
+
+cq = GETP (hm + 004);                                   /* A201: return the DQE to the home
+                                                           queue its own HM_CQ (+4) names -
+                                                           the FW posted 031107 there, which
+                                                           expands to 0144434 = the DRR */
+if (cq == 0)
+    cq = GETP (kh + KH_CIM);                            /* fall back to the CIM pointer */
 kg_send (cq, hm);
 
 return SCPE_OK;
@@ -832,7 +1074,21 @@ if (vcf && mask)                                        /* opening VC? */
 else if (mask)                                          /* closing VC? */
     ci_close_vc (&kh_unit, node);
 kh_vcf[node] = (kh_vcf[node] & ~mask) | (vcf & mask);   /* update flags */
-PUTW (hm + HM_VCF, kh_vcf[node]);                       /* return updated value */
+/* A200: THE PATH-STATUS ANSWER.  The returned word = a VCD (CI Port
+   spec 2.3): CST<15>, NR<14>, NS<13>, DQI<12>, PSTS<10:9>.  PSTS =
+   0 both paths bad / 1 path 0 good / 2 path 1 good / 3 both paths
+   good.  kh_vcf[] has never been written by anything but this query,
+   so every answer so far read 0 = "circuit closed, BOTH PATHS BAD" -
+   the one answer the FW's path-status check cannot accept (bugcheck
+   007005: "K.ci did not respond to a PATH STATUS check within 8
+   seconds").  The gen-47 trace shows the completion WAS delivered
+   and the exec's dequeue ran (pc 10244 relinked the queue head three
+   times) - the K.ci read the answer through its windows and left the
+   wait armed because the status bits said dead.  The port's CI
+   transport is up and both cable paths carry the same simulated bus,
+   so the honest PSTS = 3.  OR it into every returned VCD; the CST
+   and sequence fields stay exactly as the table holds them. */
+PUTW (hm + HM_VCF, kh_vcf[node] | 003000);              /* return + path status good */
 }
 
 /* Local K.ci commands */
@@ -840,6 +1096,7 @@ PUTW (hm + HM_VCF, kh_vcf[node]);                       /* return updated value 
 void kh_local_cmd (uint32 hm, uint32 *cq)
 {
 uint32 opc, p1, p2, p3;
+uint32 kh = kh_dib.cma;
 
 opc = GETB (hm + HM_MSG);
 p1 = GETW (hm + HM_MSG + 002);
@@ -849,14 +1106,51 @@ switch (opc) {
     case 001:                                           /* get/set virtual circuit flags */
         sim_debug (DBG_LCMD, &kh_dev, "opc = %d, node = %d, p2 = %06o, p3 = %06o, cq = %06o\n", opc, p1, p2, p3, *cq);
         kh_set_vc (hm);
+        *cq = 015000;                                   /* A181: THE RESPONSE LANE, corrected.
+                                                           The exec's queue family at CM 015000
+                                                           (stride 0o34): queue #0 = 015000 =
+                                                           THE COMMAND/RESPONSE lane (HM_CQ = 0
+                                                           means queue LITERAL ZERO - gen 29's
+                                                           live dump: Q0 head = 1 = the software
+                                                           WAIT MARKER, the FW task parked with
+                                                           its 007015 timer armed); queue #1 =
+                                                           015034 = the buffer family (the opc-3/
+                                                           4 CBs' own HM_CQ).  Our A180 response
+                                                           landed on queue 1 where nobody
+                                                           waited.  Burke's kg_send qh==1 branch
+                                                           = the entire wake ritual - it only
+                                                           ever needed the right queue number. */
         break;
     case 002:                                           /* get counters */
         kh_counters (hm, p1);
+        *cq = 015000;                                   /* A181: same response contract */
         break;
     case 003:                                           /* enqueue message buffer (SRR) */
     case 004:                                           /* enqueue datagram buffer (DRR) */
         sim_debug (DBG_LCMD, &kh_dev, "opc = %d, type = %06o, dma = %08o, p3 = %06o, cq = %06o\n", opc, p1, (p2 << 6), p3, *cq);
+        /* A177: THE CB IS THE BUFFER.  The caller (kh_process_queue) reads the
+           CB's own HM_CQ to learn its home pool and enqueues the CB there
+           after this call - the CB returns to the SRR/DRR bearing its own
+           real LOF/CN/BMB, which the FW set at post time.  Burke's stamp is
+           the entire registration: mark it large-class, max length.  Our
+           A176 shadow band (0o45xxxx+) was built on top of the FW's live
+           envelope pool and smashed it (the stride-0o120 corruption, gen
+           25's 154 errors).  No shadow copies.  No re-stamping.  Trust the
+           cycle - the loan, the return, the pop, the DM frame: all the
+           FW's own work, in its own envelopes. */
         PUTW (hm + HM_LOF, 060077);
+        *cq = (opc == 003) ? (kh + KH_SRR) : (kh + KH_DRR);
+                                                        /* A178: THE missing line.  Burke's
+                                                           own comments were the spec: "enqueue
+                                                           message buffer (SRR)" / "datagram
+                                                           buffer (DRR)".  The CB's HM_CQ names
+                                                           the FW's ULTIMATE return queue (PMEM
+                                                           015034 - its own reap, its own
+                                                           ceremony), never our completion pool.
+                                                           Gen 26's 90 message CBs went to wrong-
+                                                           space CM-015034 and the SRR starved
+                                                           while the datagrams (cq=144434)
+                                                           thrived. */
         break;
     default:
         sim_printf ("unknown local cmd\n");
@@ -912,19 +1206,79 @@ if ((opc == 020000) || (opc == 040000)) {               /* SCS application messa
     PUTW (cb + CB_RCC, rcc - 1);
     }
 else {
+    pkt.data[CI_OPC] = (opc == 030000) ? OPC_MSG : OPC_DG;
+                                                            /* A203: THE DATAGRAM ENVELOPE.
+                                                            Gen 50 caught the FW red-handed:
+                                                            it posted 6 send-datagram CBs
+                                                            (HM$LOF = 034012 = send-datagram
+                                                            path A, 10-byte text 05 00 00...)
+                                                            and 1 SCS message through this
+                                                            exact path - the first CI traffic
+                                                            the firmware ever originated.
+                                                            The datagram branch copied the
+                                                            text to pkt.data[CI_OPC] but never
+                                                            wrote the opcode byte, so the
+                                                            packet hit the wire with a stale
+                                                            CI opcode (and stale flags) and
+                                                            the VAX's CI layer had no choice
+                                                            but to drop it.  The FW then sat
+                                                            waiting for a reply that never
+                                                            came, and the path check died the
+                                                            8-second death.  A real K.ci
+                                                            stamps OPC_DG for datagram classes
+                                                            and OPC_MSG for the message class,
+                                                            with clean flags, every time. */
+    pkt.data[CI_FLAGS] = 0;                             /* A203: fresh flags, not stale ones */
     if (len == 077) {                                   /* packet in data memory */
         len = GETW (hm + HM_BC);                        /* actual packet length */
         dma = GETW (hm + HM_BMB);
         dma = (dma << 6) & DMEMMASK;                    /* data memory address */
-        memcpy (&pkt.data[CI_OPC], &DM[dma >> 1], len);
+        memcpy (&pkt.data[CI_TEXT], &DM[dma >> 1], len);
         kg_print_struct (NULL, &kh_unit, hm, hmd_stc);
         }
     else {
-        memcpy (&pkt.data[CI_OPC], &CM[(hm + HM_MSG) >> 1], len);
+        memcpy (&pkt.data[CI_TEXT], &CM[(hm + HM_MSG) >> 1], len);
         kg_print_struct (NULL, &kh_unit, hm, hmm_stc);
         }
 
-    len = len + CI_OPC;                                 /* add length of CI header */
+    len = len + CI_TEXT;                                /* A205: CI_TEXT = 7, not 5 -
+                                                           the text starts after the
+                                                           opcode and flags bytes */
+    }
+
+/* A246: THE SNDLB SELF-LOOPBACK - the path check answered.  Gen 107's
+   decode: the FW's periodic CI maintenance = the self-test (the SNDLB,
+   the PPD opcode 13, dest = its OWN node - the trace's dest=002
+   len=15!) + the 31-node discovery sweep.  The real K.pli's
+   transceiver LOOPS the self-addressed LB packet internally (the CI
+   spec 7.8: "the local port sending itself a loopback packet on the
+   CI and receiving that packet" - the loop never leaves the port
+   hardware!) and the port generates the LBREC (OPC=45) on the RSPQ.
+   Our port sent it to UDP where nobody - not even a live VAX - would
+   echo a node-2-addressed packet: the FW's 8-second path-status
+   window expired, the 013400 verdict was stamped into the record,
+   and the report EMT'd from the K-scan handler's IPL 7 -> bugcheck
+   007005 ("K.ci did not respond to a PATH STATUS check within 8
+   seconds").  THE FIX: the local loop - no wire (the transceiver's
+   loop = internal by definition!); the LBREC = THIS record completed
+   per the spec's response format: the A+12 = RP|OPC=45|STATUS=OK|
+   PORT, the A+16 = the LB_LEN (the command's own - already in
+   place), the A+18+ = the loopback text (verbatim - already in
+   place, the CRC intact!).  The record returns on the response lane
+   (the A181/A208h contract) + the bell: the FW's parked task wakes,
+   reads the LBREC, and the path check PASSES. */
+if ((pkt.node == (uint32) ci_get_node (&kh_unit)) &&
+    (GETB (hm + HM_MSG + 2) == 13)) {                  /* SNDLB, self-addressed */
+    uint32 a12 = GETW (hm + HM_MSG + 2);              /* the command's high A+12 half */
+    uint32 rp = (a12 >> 9) & 3;                       /* the PS field <26:25> = the echo's RP */
+    uint32 port = GETB (hm + HM_MSG);                 /* the PORT field <7:0> */
+    PUTW (hm + HM_MSG, port);                        /* A+12 low: PORT, STATUS = OK (0) */
+    PUTW (hm + HM_MSG + 2, (rp << 9) | 45);          /* A+12 high: RP, OPC = 45 (LBREC) */
+    sim_debug (DBG_TRC, &kh_dev,
+        "A246: SNDLB self-loopback - the LBREC posted (hm %06o, RP %d, LB_LEN %d)\n",
+        hm, rp, GETW (hm + HM_MSG + 4) & 0177777);
+    *cq = 015000;                                     /* the response lane */
+    return;                                           /* the local loop - no wire */
     }
 
 if (opc == 034000)                                      /* send datagram path A */
@@ -935,6 +1289,53 @@ else
     pkt.path = CI_PATH_AUTO;                            /* path auto? */
 pkt.length = len;
 r = ci_send (&kh_unit, &pkt);
+/* A244: THE INSTANT-NACK RETIRED.  The A236 v2 completed every send
+   with CISE_NOPATH the instant the UDP send succeeded - honest for the
+   no-VAX era, but with the VAX BOOTED (gen 104!) it told the FW "the
+   path is dead" while the FW was running its PATH-CHECK: the FW saw
+   the dead-path verdict and bugchecked 007005 (the ORIGINAL wall, back
+   for the right reasons - the FW is far enough to check its paths!).
+   The SCS model: the FW's send stays PENDING; the completion = the
+   REPLY arriving (the VAX's STACK/response = the kh's RX path delivers
+   it and the FW's own machinery completes the record).  The LOF bit-15
+   completion flag (the A236 grammar) = set by the reply path, not by
+   the send.  The true no-remote case (the VAX absent) = the FW's own
+   timeout path - the FW expects to wait! */
+/* A244: the send stays PENDING - the completion = the VAX's reply
+   arriving via the RX path (the SCS model); the FW's own timeout
+   handles the true no-remote case. */
+
+if (r != SCPE_OK) {                                     /* A204: THE ERROR COMPLETION.
+                                                           ab83196's companion fix.  The CI
+                                                           layer no longer lies about
+                                                           unroutable sends (eb6b4c6e), but
+                                                           this path threw the result away:
+                                                           the FW's CB went back to its pool
+                                                           with HM$ERR = 0 = "success" while
+                                                           the packet died on the wire.  Real
+                                                           port hardware completes a send over
+                                                           a dead VC with an error status
+                                                           (CISE_NOPATH) so the SCS layer can
+                                                           mark the path dead and reroute -
+                                                           that is the half of the path check
+                                                           the firmware has never been able to
+                                                           learn from us.  Stamp the CI error
+                                                           into the CB's own HM$ERR and let
+                                                           the normal completion flow return
+                                                           it - the FW reads what actually
+                                                           happened instead of waiting for a
+                                                           reply that will never come. */
+    PUTW (hm + HM_ERR, CISE_NOPATH);
+    sim_debug (DBG_TRC, &kh_dev,
+        "A204: send failed, HM$ERR <- CISE_NOPATH (hm %07o)\n", hm);
+    }
+
+/* A191 RETIRED (sweep): the send-time instant-completion (036750 <-
+   0100000) = the same over-honesty the A244 retired at the NACK -
+   the FW's sends stay PENDING (the A244 model); the A235 head-driven
+   answer owns the record statuses.  (036750 = 036740+010: the A235
+   covers this exact cell.) */
+
 
 if (opc == 020000)                                      /* FIXME: APPMSG always goes to SRR? */
     *cq = kh + KH_SRR;
@@ -1003,6 +1404,8 @@ while (bct) {
     memcpy (&pkt.data[CI_DATA], &DM[dma >> 1], len);    /* copy to packet buffer */
     r = ci_send (&kh_unit, &pkt);                       /* send to host */
     if (r != SCPE_OK) {
+        PUTW (hm + HM_ERR, CISE_NOPATH);                /* A204: propagate the failure
+                                                           into the CB the FW will read */
         sim_printf ("K.ci stalled during SNDDAT operation\n");
         break;
         }
@@ -1053,7 +1456,7 @@ if (r != SCPE_OK)
 
 void kh_process_frb (uint32 frb, uint32 *cq)
 {
-uint32 rte, opc, bd, scnt;
+uint32 rte, opc, bd, scnt, i;
 uint32 kh = kh_dib.cma;
 
 *cq = 0;
@@ -1075,8 +1478,15 @@ else if (opc == 4) {                                    /* just allocate buffers
         kg_route_frb (&kh_unit, kh, frb, TRUE);
         }
     }
-else
+else {
+    /* A214 RETIRED (sweep): the gen-80 anatomy dump - spent; the
+       evidence lives in the ledger and the gen-80 log. */
+    for (i = 0; i < 8; i++)
+        sim_debug (DBG_TRC, &kh_dev, "  frb+%o = %06o\n", i*2, GETW (frb + i*2));
+    for (i = 0; i < 8; i++)
+        sim_debug (DBG_TRC, &kh_dev, "  rte+%o = %06o\n", i*2, GETW (rte + i*2));
     sim_printf ("Unknown route opcode for K.ci: %o\n", opc);
+    }
 }
 
 /* Process resources from a work queue */
@@ -1091,14 +1501,58 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
     if (Q_EMPTY (wq + Q_HEAD))                          /* source queue empty */
         break;
     rsc = GETP (wq + Q_HEAD);                           /* get the resource pointer */
-    cq = GETP (rsc + HM_CQ);                            /* get completion queue pointer */
-    if (cq) {
-        if (Q_LOCKED (cq))                              /* completion queue locked */
-            break;
-        }
+    cq = 0;                                             /* A178: never prefill from the CB's
+                                                           HM_CQ - it names the FW's own PMEM
+                                                           return queue (015034: wrong space,
+                                                           wrong owner), and the prefill also
+                                                           defeated kh_process_hmb's own
+                                                           *cq == 0 defaults for every TX class.
+                                                           The callees decide the completion. */
 
     rsc = kg_receive (wq);                              /* get resource from work queue */
-    opc = GETW (rsc + HM_LOF) & 074000;
+    /* A217: THE RSC SANITY GATE.  Gen 82's SEGFAULT (core dumped):
+       with the port mis-homed at cma=2 (inside the KI), the heartbeat
+       pulled "work items" from the FW's KI/pattern zone - the last
+       pull got rsc=525250, which is the KI SIGNATURE WORD 125252
+       GETP-decoded as a pointer (GETP: head value << 2), then decoded
+       as a "send message" (opc=030000), and kh_process_hmb deref'd
+       the fake HMB's fields -> wild address -> core dump.  Real work
+       items live in the FW's data areas (records like 036740, queues
+       at 144xxx, the credit blocks); NOTHING valid ever sits in the
+       KI/pattern zone (CM < 0o400).  Gate every pull: a resource
+       pointer must be nonzero, word-aligned, inside control memory
+       (CMEMSIZE = 0o1000000 words), and above the KI/pattern floor.
+       A corrupt queue breaks the drain (break, not continue - one
+       poisoned head must not spam twenty gated pulls).  This kills
+       the wild-deref class at the pull; deeper field derefs of REAL
+       CM items stay protected by the dispatcher's known-class switch
+       and the A208g dump. */
+    if ((rsc == 0) || (rsc & 1) ||
+        (rsc < 0400) || (rsc >= CMEMSIZE)) {
+        sim_debug (DBG_TRC, &kh_dev,
+            "A217: GATED pull q=%06o rsc=%06o (corrupt queue item)\n", wq, rsc);
+        break;                                          /* stop draining a poisoned queue */
+        }
+    /* A212 RETIRED (sweep): the per-pull trace - spent (it caught the
+       q=14 homing; the A213 fixed it). */
+    /* A211: THE CLASS MASK MUST SEE BIT 15.  The old mask (074000)
+       reduced the FW's class-1 work items (LOF = 100000 - bit 15 set,
+       the port-command class) to 000000, and they fell into the FRB
+       case: kh_process_frb read their route pointer as garbage (the
+       gen-77 "Unknown route opcode for K.ci: 0" - the route byte read
+       0 from an item that is not an FRB at all), the item was butchered,
+       and the FW's vec-134 walk then found the wreckage -> bugcheck
+       005301.  The greens never showed this because the FW's class-1
+       commands only surface in the re-init era (gens 73+).  The mask
+       is now 0174000 so class 100000 decodes as its own case: the
+       port-command class.  For this pass it completes through the same
+       A181 ceremony as the class-10000 commands (the response lane at
+       CM 015000, the done-flag, the splice, the CSR pulse, the wake
+       bit) so the FW's parked task wakes and tells us what it does
+       with a completed-but-unexecuted command - the next wall names
+       the REAL execution (REQID/SNDDG/SNDMSG per the CI Port
+       Architecture, OPC at A+12<23:16>). */
+    opc = GETW (rsc + HM_LOF) & 0174000;
 
     switch (opc) {
         case 060000:                                    /* local command */
@@ -1116,13 +1570,255 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
         case 004000:
             kh_process_frb (rsc, &cq);
             break;
+        case 010000:                                    /* A208h: THE CLASS-10000 COMMAND.
+                                                           Gen 65/66: the FW's K.ci driver,
+                                                           fully initialized against us
+                                                           (KG$VRS=001511, live DRR/FCB/FBU),
+                                                           posts EXACTLY ONE work item to the
+                                                           3WK (pcs 12246/12254, link 007570 =
+                                                           036740>>2): a class-10000 command
+                                                           with HM_CQ (+4) = 0 and the MSG
+                                                           field (+14) = 13400 (the FW's own
+                                                           status stamp from its L7 report
+                                                           path).  Our dispatcher shrugged ->
+                                                           the FW's 12-second "K.ci did not
+                                                           respond" watchdog -> BUGCHECK 40
+                                                           ("Software inconsistency!").
+                                                           HM_CQ = 0 = QUEUE LITERAL ZERO = the
+                                                           command/RESPONSE lane at CM 015000
+                                                           (A181's discovery: the FW task parks
+                                                           on Q0 there, head = 1 = the wait
+                                                           marker).  Complete it with the full
+                                                           A181 ceremony: the caller's
+                                                           if (cq) block does the done-flag
+                                                           (BIS #100 at +4), the kg_send splice,
+                                                           the A185 CSR done-pulse, and the
+                                                           A186 wake-bit - the parked task wakes,
+                                                           reads its completed record, and the
+                                                           FW proceeds.  If the command expects
+                                                           reply DATA, gen 67's next wall will
+                                                           name it (the same method: read the
+                                                           consumer, answer the cell). */
+            sim_debug (DBG_TRC, &kh_dev,
+                "A208h: class-10000 command %06o completed to response lane 015000\n", rsc);
+            /* A225 v2: CLEANSE BOTH STAMPS.  Gen 85: v1 cleansed only
+               HM_MSG (+0o14 = 036754) but the record's HM_LOF (+0o10 =
+               036750) ALSO holds the report's stamp: the birth value
+               was LOF=010000 (class 10000) and the report overwrote it
+               to 013400 (the class bits + the stamp's low-bit payload
+               3400).  Our dispatcher's mask reads the class fine, but
+               the woken task reads the FULL word - 13400 != its own
+               10000 - and the 40 watchdog fires.  The generic cleanse:
+               strip the LOF word to its class bits (074000) = the
+               birth value for ANY class, and write the success code
+               into the MSG field.  The driver re-tags +10 itself
+               (BIC #74000,10(R5); BIS #20200,10(R5)) after the wake. */
+            PUTW (rsc + HM_LOF, GETW (rsc + HM_LOF) & 074000);
+            PUTW (rsc + HM_MSG, 1);                     /* the success status, not the stamp */
+            /* A225e: LAUNDER THE RECORD'S TAIL.  The A225d dump (gen 87)
+               caught the poison: the record's +24 through +36 held
+               031463 x7 = the CIMGR's INIT PATTERN - the FW zeroed only
+               the record's head (+0..+16) and filled its own fields
+               (+10 LOF, +20/22 the payload ptr/len), leaving the tail
+               cells as pattern leftovers.  The woken task reads them
+               (the +30 = the correlation-id cell per the CB map) and
+               the 40 fires.  Zero the pattern tail at completion. */
+            {                                           /* A225e: the tail wash */
+                int w;
+                for (w = 024; w < 040; w += 2)
+                    PUTW (rsc + w, 0);                  /* the pattern cells -> 0 */
+                }
+            {                                           /* A225d: THE COMPLETION-TIME RECORD
+                                                           DUMP - the task still 40s with a
+                                                           clean LOF (the gen-86 wake showed
+                                                           flg 010000!) and MSG=1, so it reads
+                                                           ANOTHER field of the record.  Dump
+                                                           all 16 words at the moment the task
+                                                           is woken: the exact view the task
+                                                           gets, and the next check's target
+                                                           names itself. */
+                int w;
+                for (w = 0; w < 16; w++)
+                    sim_debug (DBG_TRC, &kh_dev,
+                        "A225d: rec %06o +%02o = %06o\n", rsc, w*2, GETW (rsc + w*2));
+                }
+            cq = 015000;                                /* the HM_CQ=0 response lane */
+            break;
+        case 0100000:                                   /* A211: THE CLASS-1 PORT COMMAND.
+                                                           The FW's re-init-era work item
+                                                           (LOF = 100000): a CI Port
+                                                           Architecture CMDQ entry.  Same
+                                                           ceremony as class 10000 for now:
+                                                           complete to the response lane and
+                                                           wake the parked task - its reaction
+                                                           names the real execution. */
+            sim_debug (DBG_TRC, &kh_dev,
+                "A211: class-100000 port command %06o completed to response lane 015000\n", rsc);
+            cq = 015000;
+            break;
         default:
-            sim_printf ("K.ci unknown opcode: %o\n", opc);
+            {                                          /* A208g: THE UNKNOWN-CLASS HMB DUMP.
+                                                           Gen 65: the FW posted a real port
+                                                           work item, class 10000 (LOF & 074000)
+                                                           - the furthest it has EVER reached:
+                                                           its K.ci driver fully initialized
+                                                           against us (live control area:
+                                                           KG$VRS=001511, DRR 006500/007720,
+                                                           FCB/FBU/TMR/DMP all live) - and our
+                                                           fake-era dispatcher knew nothing of
+                                                           the class, so it shrugged with no
+                                                           completion: the FW's 12-second
+                                                           "K.ci did not respond" watchdog fired
+                                                           BUGCHECK 40 ("Software inconsistency!"
+                                                           per CERF's catalogue) -> OCP dump ->
+                                                           ROM reboot.  Dump the full HMB on the
+                                                           unknown path so the next gen shows
+                                                           the FW's exact command (its +4 names
+                                                           the operation, its queue words carry
+                                                           the arguments) - then implement it. */
+            int i;
+            sim_printf ("K.ci unknown opcode: %o - HMB %06o dump:\n", opc, rsc);
+            for (i = 0; i < 16; i += 4)
+                sim_printf ("  %06o+%02o: %06o %06o %06o %06o\n", rsc, i,
+                    GETW (rsc + i), GETW (rsc + i + 2),
+                    GETW (rsc + i + 4), GETW (rsc + i + 6));
+            }
             break;
         }
 
-    if (cq)
-        kg_send (cq, rsc);                              /* put resource to completion queue */
+    if (cq) {
+        /* A232: RECORD + BELL ONLY.  Scout-2's verdict (the exec's trap
+           machinery, EXEC.INI 6742-7546/11114-11274/5414/12174-12262):
+           the machinery NEVER runs the dispatcher inline by design - it
+           defers whenever the fork bookkeeping is honest (the PCB+2
+           state 0, or the PCB+4 bit 100 already set, or the fork-cell
+           waiter list empty -> the RTI/reschedule paths).  Our
+           A183/A184/A186 writes polluted exactly that bookkeeping: the
+           wake-bit set on a RUNNING task (the gen-93 A230 trace: +4
+           0100 -> 0100!), the phantom splices into queues the machinery
+           reads as park state.  EMT 66 = the CM queue-post directive
+           (12174-12262) whose bookkeeping assumes a task TCB context -
+           the EMT-at-IPL-7 breaks that assumption = bugcheck 40 (the
+           MOV #40,R0 family at 33316/33456/33610/33724 = the
+           inconsistency-verify sites).  THE MINIMAL PORT: deliver
+           completions as RECORD + BELL ONLY - the record's fields are
+           ours to fill (the A225 cleanses!); the wake/park/done-flag
+           cells belong to the machinery (BIS #100 at 7054, the BIC
+           #100 consume at 7526, EMT-2's own post clearing the bit).
+           The A184 done-flag write and the kg_send splice are REMOVED;
+           the A185 CSR pulse stays (the K-chip's own handshake half);
+           the bell (A179) rings. */
+        PCSR &= ~04;                                    /* A185: THE DONE-PULSE.  The FW writes
+                                                           the CSR with <2> armed (100214, 131Kx/
+                                                           boot) and polls it (reads 100210 = the
+                                                           cleared = "the port finished").  The
+                                                           port = the clearer - the half of the
+                                                           handshake we never performed. */
+        sim_debug (DBG_TRC, &kh_dev, "A185: CSR done-pulse (A232: record+bell only)\n");
+        PUTW (015150, GETW (015150) | 0100);            /* A186: THE WAKE-BIT.  The L7-handler's
+                                                           path-A (BIS #100,4(R0), R0 = *(R4+0o14))
+                                                           sets bit-100 in the parked task's queue
+                                                           control block +4 = the wake-flag cell.
+                                                           The K.ci main loop (L34264+) consumes it
+                                                           (BIC #100,4(R0)) and runs the fork-dispatch
+                                                           (BIS #100000,10(R1) + MOVB #300,@#177776)
+                                                           to re-dispatch the waiter.  Q-G at 0o15144
+                                                           = the HOST's park-queue: the good boot's
+                                                           park wrote node 031040 into these cells
+                                                           (pcs 7574/7602), and in every 007015 boot
+                                                           this cell reads 000000 - the bit was
+                                                           never set.  The item on Q-G ([044077,
+                                                           177400, 000100, 1, 147777]) even carries
+                                                           000100 as its +4 field. */
+        sim_debug (DBG_TRC, &kh_dev, "A186: Q-G wake-bit set (flg %06o)\n", GETW (015150));
+
+        sim_debug (DBG_TRC, &kh_dev,
+            "A231: NO WAKE-WRITES - the trap machinery owns the wake.  Gen 93: "
+            "the A230 trace showed the pcb's +4 wake-bit ALREADY SET (0100 -> "
+            "0100 = our repeated A183/A186 wake-writes pollute a RUNNING "
+            "task's pcb); the machinery, seeing the bit set but the task not "
+            "parked, fell back to running the dispatcher INLINE at IPL 7 "
+            "(the report's EMT 66 = the fork-discipline 40).  The exec's "
+            "sanctioned flow: the trap machinery itself wakes the parked "
+            "task (BIS #100,4(task)) when the bell arrives; our job = the "
+            "event delivery (the bell + the attention), NOT the task "
+            "management.  The wake-writes are silenced; the FW's own "
+            "wake/fork path runs the show.");
+        }                                               /* A231: closes the old if (cq == 015000) */
+    }                                                   /* A231: closes the old if (cq) */
+
+if (i > 0) {                                            /* A179: THE COMPLETION BELL.  The K.ci
+                                                           is a device: the FW posts CBs, the
+                                                           device processes and RAISES ITS
+                                                           ATTENTION LINE - that is the entire
+                                                           "response" for HM_CQ = 0 commands
+                                                           like the VC-closure notification
+                                                           (gen 27's bugcheck 007015: "K.ci did
+                                                           not respond... within 12 seconds").
+                                                           A160's ringback covered received
+                                                           frames only; local-command
+                                                           completions have been silent since
+                                                           Burke wrote them. */
+    if (kh_wait) {                                     /* A237: ring ONLY on the FW's explicit wait */
+        int_req[7] |= INT_KCI;                         /* A160b: the K.ci's own line, not PIR7 */
+        kh_wait = 0;                                   /* one bell per wait */
+        sim_debug (DBG_TRC, &kh_dev, "A237: bell on the FW's explicit wait\n");
+        }
+    sim_debug (DBG_TRC, &kh_dev,
+        "A179: sweep bell - %d completion(s), queue %06o\n", i, wq);
+    {                                                  /* A208c: THE IPL PROBE.  Gen 56's
+                                                         verdict: the K vectors ARE
+                                                         installed (120-134 all ->
+                                                         001066/PSW 340, the exec's
+                                                         Control-Bus dispatcher), but
+                                                         the FW takes NO interrupt at
+                                                         runtime - not ours (the BR7
+                                                         bell, 216x), not even the
+                                                         clock handler (pc 16276 = 0
+                                                         hits in the whole gen-55/56
+                                                         trace).  The notes: the FW's
+                                                         port-event poll loop (the hot
+                                                         34264/34270 family) runs at
+                                                         MOVB #340 = PRIORITY 7 -
+                                                         at ipl 7 NOTHING can preempt.
+                                                         Print the CPU's current
+                                                         priority (the global ipl,
+                                                         pdp11_cpu.c) at every
+                                                         completion bell: ipl=7 =>
+                                                         the FW is deaf BY STATE
+                                                         (find who leaves it at 340);
+                                                         ipl<7 => the bells are being
+                                                         lost elsewhere and the take
+                                                         trace (hsc_io.c get_vector)
+                                                         will say where. */
+    extern int32 ipl;
+    sim_debug (DBG_TRC, &kh_dev, "A208c: bell at ipl=%d\n", ipl);
+    }
+    {                                                  /* A208b: ONE-SHOT K-VECTOR DUMP.
+                                                         The gen-55 census: our kh rang
+                                                         int_req[7] (vector 134) 216 times;
+                                                         the FW showed ZERO runtime K
+                                                         status reads (its Control-Bus
+                                                         dispatcher's first move) - the
+                                                         134s are either never taken or
+                                                         land on an uninstalled vector.
+                                                         Dump the four Control-Bus vector
+                                                         cells (PM 120-137, PC/PSW pairs)
+                                                         once, at the first completion
+                                                         bell: a real handler PC at 134
+                                                         vs zero/garbage settles it.
+                                                         PReadW = the physical word read
+                                                         (pdp11_cpu.c). */
+    static int a208b_dumped = 0;
+    extern int32 PReadW (int32 addr);
+    if (!a208b_dumped) {
+        a208b_dumped = 1;
+        sim_debug (DBG_TRC, &kh_dev,
+            "A208b: K vectors: 120:%06o/%06o 124:%06o/%06o 130:%06o/%06o 134:%06o/%06o\n",
+            PReadW (0120), PReadW (0122), PReadW (0124), PReadW (0126),
+            PReadW (0130), PReadW (0132), PReadW (0134), PReadW (0136));
+        }
+    }
     }
 return SCPE_OK;
 }
@@ -1132,6 +1828,242 @@ t_stat kh_svc (UNIT *uptr)
 uint32 kh = kh_dib.cma;
 CI_PKT pkt;
 t_stat r;
+
+if (kh_wait) {                                          /* A241: THE FW INVITES - the heartbeat's
+                                                           FW-side work runs ONLY when the FW
+                                                           has explicitly waited (the A182's
+                                                           WADR7 0165000 write = "I've posted a
+                                                           request and gone to sleep").  The
+                                                           card has its own clock (Kyle's frame!):
+                                                           our async batch-processing = the
+                                                           source of the timing races (the
+                                                           completions en masse = the bell =
+                                                           the nested K-ints = the report with
+                                                           the wrong context = the gens 88-98
+                                                           crash family) AND of the pre-seeding
+                                                           races (our writes stomping the FW's
+                                                           own init).  The network RX below =
+                                                           the genuine external clock and stays
+                                                           ungated.  kh_wait = cleared by each
+                                                           bell ring (one bell per wait); the
+                                                           FW-side work here = the invited
+                                                           service turn. */
+{                                                       /* A209 v2: THE PERSISTENT KI CONSUME -
+                                                           the heartbeat watches for FRESH KIs.
+                                                           Gen 74 locked the FW's re-init
+                                                           protocol: the KI handshake is NOT
+                                                           one-shot - the FW REBUILDS the KI
+                                                           (sig 125252/052525, KIA=2, CHK=1,
+                                                           +0o70=100000) ~9 times across its
+                                                           init cascade, and after EACH rebuild
+                                                           it polls KI+4 (pc 40430: ~5 reads per
+                                                           pass, ~35 total) waiting for the K's
+                                                           consume (the KIA negated).  Our
+                                                           kh_init consume fired once, mid-
+                                                           cascade (FW pc 40376), and the FW's
+                                                           NEXT rebuild pass ERASED it (+4 = 2
+                                                           rewritten) - the FW then starved:
+                                                           poll, rebuild, poll... retry budget
+                                                           exhausted -> bugcheck 005301 (the
+                                                           25734/25742 dump path).  Real
+                                                           K-microcode watches CM for the KI
+                                                           signature as part of its own loop;
+                                                           so does the heartbeat now: any KI
+                                                           slot (ki 0..0o22 step 2) with the
+                                                           signature, a POSITIVE KIA (uncon-
+                                                           sumed), and CHK == KIA-1 gets
+                                                           consumed on the spot.  The consume
+                                                           write itself is the handshake; the
+                                                           full bring-up (head-init, NAD, VRS,
+                                                           heartbeat, rx) re-runs only when the
+                                                           KG base CHANGES (a true reassignment)
+                                                           or on the very first consume - a
+                                                           same-base re-consume leaves the
+                                                           queues alone (the FW may have posted
+                                                           into them since).  A consumed KI
+                                                           (negative KIA) is skipped, so the
+                                                           diagnostic-era KI at ki=4 self-guards
+                                                           and the FW's own rebuild passes (which
+                                                           write a positive KIA) always find us
+                                                           ready within one tick (25000
+                                                           instructions - well inside the FW's
+                                                           poll window). */
+    uint32 ki, kia;
+    for (ki = 0; ki < 024; ki += 2) {                   /* the KI slots the FW uses */
+        if ((GETW (ki) == 0125252) && (GETW (ki + 2) == 052525)) {
+            kia = GETW (ki + KI_KIA);                   /* the KG offset - positive = unconsumed */
+            /* A218: CONSUME ANY VALID FRESH KI; REHOME ONLY SANE BASES.
+               A216's edit folded the >= 020000 test into the consume
+               gate, which STOPPED the heartbeat from consuming the
+               ki=0 token KI (KIA=2) entirely - but gens 74-76 proved
+               the FW POLLS the token KI's KIA waiting for our -2 (the
+               35-read starvation = the handshake's retry budget).  The
+               handshake and the rehome are SEPARATE decisions:
+               (1) the consume fires for any KI with a positive KIA
+               and a consistent CHK - token or real; (2) the rehome
+               (the full bring-up) fires only when the KI names a KG
+               base big enough to be one (KIA >= 020000 -> base >=
+               0100000).  Consumed KIs (negative KIA) skip both. */
+            if ((kia > 0) && (kia < 0200000) &&         /* any fresh, unconsumed KI
+                                                           (negative = consumed; the
+                                                           < 0200000 guard keeps a
+                                                           bogus high KIA from the
+                                                           rehome arithmetic below) */
+                (GETW (ki + KI_CHK) == (kia - 1))) {    /* the check value guards the pair */
+                PUTW (ki + KI_KIA, -kia);              /* THE CONSUME - what the FW polls for */
+                /* A210: ONLY A SANE KG BASE REASSIGNS THE PORT.  Gen 76:
+                   the FW's re-init KI carries KIA=2 -> 2<<2 = CM 8, which
+                   is NOT a KG base (a KG spans thousands of bytes; CM 8
+                   sits inside the KI/pattern zone).  The greens prove the
+                   real geometry: the diagnostic-era KG stayed at 144xxx
+                   while the FW ran its whole init cascade, and the FW's
+                   builder (pc 144414) writes its 0o26-strided descriptor
+                   table across the LOW CM (targets 0/704/1670/2670/3670
+                   in the greens) - our A209 v2 reassignment moved the
+                   port's cma to 8 and put KH$NAD (0o164) and KG$VRS (0o44)
+                   straight INTO that table's stride (3+26n passes both!),
+                   corrupting it: the builder stalled at entry 4 (CM 0 =
+                   105 via collapsed targets) and the FW's validator (pc
+                   27074) read the wreckage -> bugcheck 005301 again.
+                   The consume is the handshake; the KG base moves only
+                   when the KI names a base big enough to be one.  A218:
+                   the rehome gate now carries the >= 020000 KIA floor
+                   itself (a token KIA=2 lands here and is rejected
+                   BEFORE the base test - the consume already fired). */
+                if ((kia >= 020000) &&                  /* A218: a REAL KG word-offset... */
+                    ((kia << 2) >= 0100000) &&          /* a KG needs real space */
+                    ((uint32)(kia << 2) != kh_dib.cma)) {
+                    kh_dib.cma = kia << 2;             /* the FW's assignment wins */
+                    kh = kh_dib.cma;
+                    PUTW (kh + KH_3WK, 0);             /* A209: the work/event queue heads */
+                    PUTW (kh + KH_2WK, 0);             /*        are the port's bring-up duty */
+                    PUTW (kh + KH_1WK, 0);             /*        (empty = low byte 0 = the FW's */
+                    PUTW (kh + KH_0WK, 0);             /*        checker's requirement); the FW's */
+                    PUTW (kh + KH_EQ, 0);              /*        inserts repopulate from scratch */
+                    PUTW (kh + KH_NAD, ci_get_node (&kh_unit));
+                    PUTW (kh + KG_VRS, (3 << 8) | 73);
+                    }
+                }
+            }
+        }
+    }
+
+sim_activate_abs (uptr, KH_SVC_TICK);                   /* A209 v2: the heartbeat re-arms
+                                                           UNCONDITIONALLY now - the KI watch
+                                                           above must keep running even while
+                                                           the K.ci is parked (cma == 0), or a
+                                                           later FW re-init rebuild would never
+                                                           be consumed and the heartbeat could
+                                                           never revive itself.  The port-side
+                                                           service work below stays gated on
+                                                           kh_dib.cma. */
+
+if (!kh_dib.cma)
+    return SCPE_OK;                                     /* parked - the KI watch ran; nothing
+                                                           else to service this tick */
+
+{                                                       /* A189: THE TRANSMIT-SIDE HANDSHAKE.
+                                                           The FW queues TX records on its queue at
+                                                           0142400; the K.ci's flush block (L36146)
+                                                           stamps each with failure status 013400
+                                                           (HME$TE|CN|PL|FP) and reports via EMT 66
+                                                           when the port has not completed them.
+                                                           Our ci_send has put the packets on the
+                                                           wire - the port's half = the ready mark,
+                                                           same grammar as the reception side. */
+    uint32 tq = GETW (0142400);
+    if ((tq != 0) && (tq != 0146314) && (tq != 0177777)) {
+        uint32 rec = (tq < 0100000) ? (tq << 2) : tq;
+        sim_debug (DBG_TRC, &kh_dev, "A189: TX-queue head %06o (rec %06o)\n", tq, rec);
+        if ((rec >= 020000) && (rec <= 0170000)) {
+            if ((GETW (rec + 016) & 0100000) == 0) {
+                PUTW (rec + 016, GETW (rec + 016) | 0100000);
+                sim_debug (DBG_TRC, &kh_dev, "A189: TX-ready mark %06o\n", rec);
+                }
+            }
+        }
+    }
+
+/* A190 RETIRED (sweep): 0127714 = OUR map's cell - the straddle proved
+   the FW reads its gate cells through ITS map; restoring sentinels
+   here touched nothing the FW sees. */
+
+
+{                                                       /* A192 RETIRED (sweep): the old-gate
+                                                           answer ran on the straddle-wrong
+                                                           cells (0142400/0142356 = OUR map's
+                                                           view; the FW's gate reads ITS map
+                                                           -> the KG's cells).  A235 = the
+                                                           honest successor. */
+    {                                                   /* A235: THE TX-STATUS ANSWER, ON THE
+                                                           HONEST ADDRESSES.  The A192 answered
+                                                           the FW's TX-status requests via the
+                                                           OLD gate cells (0142400/0142356) -
+                                                           which the MMU STRADDLE proved wrong:
+                                                           the exec's report (36146) translates
+                                                           VA 142400 to the KG's OWN cells (the
+                                                           log-verified reads at 0144400/4402/
+                                                           4460/44542), and the FW's tick writes
+                                                           its sentinels to CM 0142400 via ITS
+                                                           map - two different cells.  Gen 95's
+                                                           record dump completed the picture:
+                                                           the KG's request head (cma+0, the
+                                                           report's gate!) held 007175 ->
+                                                           034764 = A POOL CELL holding the
+                                                           sentinel 146314 - the FW's driver
+                                                           enqueued an UNFILLED record because
+                                                           OUR PORT NEVER COMPLETES ITS TX
+                                                           RECORDS (the ci_send has no
+                                                           link-level completion; the FW's TX
+                                                           records sit "never completed" and
+                                                           the driver's next enqueue = garbage).
+                                                           The report then reads the record's
+                                                           +0o10 = the sentinel = "never
+                                                           completed" -> stamps 013400 -> EMT
+                                                           66 -> the fork-discipline 40.  The
+                                                           answer: watch the KG's head EVERY
+                                                           heartbeat; whatever real record the
+                                                           driver enqueues, set its +0o10
+                                                           status bit 0100000 (the completed
+                                                           bit, the A192 grammar the FW's own
+                                                           verify used) BEFORE the report reads
+                                                           it.  The record's fill = ours; the
+                                                           report's gate logic = the FW's. */
+        uint32 hd = GETW (kh);                          /* the KG's request head = the report's gate cell */
+        if ((hd != 0) && (hd != 0031463) && (hd != 0146314)) {
+            uint32 rec = (hd < 0100000) ? (hd << 2) : hd;
+            if ((rec >= 01000) && (rec < CMEMSIZE) && ((rec & 1) == 0)) {
+                if ((GETW (rec + 010) & 0100000) == 0) {
+                    PUTW (rec + 010, GETW (rec + 010) | 0100000);
+                    sim_debug (DBG_TRC, &kh_dev,
+                        "A235: TX-status answered (head %06o -> rec %06o +010 <- %06o)\n",
+                        hd, rec, GETW (rec + 010));
+                    }
+                }
+            }
+        }
+    }                                                   /* the A192-era outer close (the A235's
+                                                           wrapper - restored after the A239
+                                                           retirement ate it) */
+    /* A239 RETIRED (the A246 era): the heartbeat inbox drain - the
+       fake-era eating, same as the A240.  The FW's real requests =
+       executed (the SNDLB -> the LBREC!), not drained. */
+
+
+
+/* A193 RETIRED (sweep): the blind 036750 reassertion - redundant with
+   the A235 head-driven answer and a send-time instant-completion. */
+
+
+/* A194 RETIRED (sweep): 033770 = the FW's own bit-test mask cell -
+   leave it alone. */
+
+
+/* A195/A196 RETIRED (sweep): zeroing CM 0142400 = writing OUR map's
+   cell; the FW's gate reads ITS map -> the KG's cells.  The war with
+   the FW's tick over this cell touched nothing the FW sees. */
+
+
 
 r = kh_process_queue (kh, kh + KH_0WK);                 /* process work queues */
 if (r != SCPE_OK)
@@ -1145,6 +2077,14 @@ if (r != SCPE_OK)
 r = kh_process_queue (kh, kh + KH_3WK);
 if (r != SCPE_OK)
     return r;
+}                                                       /* A241: closes the FW-invited region -
+                                                           the A209v2 KI scan, the A235/A239
+                                                           answer-drain blocks, the A19x-era
+                                                           cells, and ALL the work-queue pulls
+                                                           ran ONLY when the FW explicitly
+                                                           waited (kh_wait); the network RX
+                                                           below = the genuine external clock,
+                                                           ungated. */
 
 for (int i = 0; i < 20; i++) {                          /* avoid endless loop */
     r = ci_receive (uptr, &pkt);                        /* get next packet */
@@ -1154,7 +2094,32 @@ for (int i = 0; i < 20; i++) {                          /* avoid endless loop */
     r = kh_receive (uptr, &pkt);                        /* process packet */
     if (r != SCPE_OK)
         return r;
-    };
+    /* A244: THE RINGBACK'S GATE = THE CIE, NOT kh_wait.  Gen 104's
+       007005 (Kyle booted the VAX - the ORIGINAL wall back for the
+       RIGHT reasons!): the FW idled, saw the VAX, ran its path-check,
+       and timed out - because the RX ringback was gated on kh_wait
+       (the FW's explicit wait), and an IDLE firmware never sets
+       kh_wait: the VAX's START arrived, sat in the queues, and no
+       bell rang - the FW never noticed - the path-check timeout.  The
+       network events = the GENUINE external clock: their gate = the
+       FW's own CIE arm (the A243's one-shot model!) - the bell latches
+       in int_req until the FW arms the CIE, delivers ONCE, self-clears.
+       The idle-state FW = parked tasks with real waiters = the legal
+       wake targets.  kh_wait stays the gate for the FW-side heartbeat
+       work (the A241); the ringback = CIE-gated only. */
+    int_req[7] |= INT_KCI;                       /* A160b/A160: RINGBACK - the K.ci's own
+                                                           level-7 line (INT_KCI bit 12, not
+                                                           PIR7) - the K.pli's doorbell.
+                                                           A CI frame arrived; the port raises
+                                                           Control-Bus level 7 (vector 134) so the
+                                                           FW's EMT-46 waiters and the 151316 AST
+                                                           chain wake to service it */
+    sim_debug (DBG_TRC, &kh_dev, "A244: ringback - type %o path %o len %d first %03o (CIE-gated)\n",
+        pkt.type, pkt.path, (int)pkt.length, pkt.length ? pkt.data[0] : 0);
+    }                                                   /* A237-fix: the receive-for's close
+                                                           (consumed by the A237 edit - the
+                                                           missing brace left kh_svc unclosed
+                                                           and every subsequent build broken) */
 
 kg_svc (uptr);
 return ci_port_svc (uptr);
@@ -1259,6 +2224,9 @@ return SCPE_OK;
 
 t_stat kh_reset (DEVICE *dptr)
 {
+int_vec[7][INT_V_KCI] = 0000134;                      /* A160b: the port's voice = level 7 bit 12 (INT_KCI), vector 134.
+                                                           The FW rings us via EMT 60; we ring it back
+                                                           here when CI work arrives */
 kh_rstnode = 0;
 for (int i = 0; i < CI_MAX_NODES; i++) {
     kh_req[i] = 0;

@@ -664,7 +664,7 @@ if (act == K_RUN) {
     ks_dib.cma = kg_init (&run);
     sim_debug (DBG_TRC, &ks_dev, "K.sdi %d startup: KH = %06o at %o\n", req, ks_dib.cma, (uint16)inst_pc);
     PUTW (ks_dib.cma + KG_RSL, 1);                      /* KG$RSL - result of self test */
-    PUTW (ks_dib.cma + KG_VRS, 01452);                  /* KG$VRS - version (DS = 3, MC = 42) */
+    PUTW (ks_dib.cma + KG_VRS, 01452);                  /* KG$VRS - version (DS = 3, MC = 42) - A248 ROLLED BACK per Kyle: the original ran every healthy gen since Burke; the fault-2 decode = possibly a fluke */       /* KG$VRS - A248: the versioned format (45=2, 44=52) */
     if (!run)
         return SCPE_OK;
     sim_clock_coschedule (&ks_unit[0], tmxr_poll);      /* activate */
@@ -1010,7 +1010,20 @@ switch (opc) {
         break;
 
     default:
+        /* A247: THE MISROUTE DUMP.  Gen 108: 80x "0x33" during the
+           early SDI scan - 0x33 = half of 0x3333 = the FW's free-pool
+           POISON (the notebook: the 0o31463/146314 patterns), and the
+           CI's DGREC opcode is ALSO 0x33 - two candidates: (a) the
+           DC_CMD pointer = poison-decoded -> reading a poison cell as
+           the opcode (the A217 wild-deref class!), or (b) real CI
+           DGREC traffic routed into the SDI command path (Kyle's
+           wrong-packet read).  Dump the evidence: the cmd buffer's
+           address + its first bytes + the DC's own address - the next
+           run names the source. */
         sim_printf ("Unknown SDI level 2 command: 0x%02X\n", opc);
+        sim_debug_unit (DBG_SDI, uptr,
+            "A247: misroute - dc %o cmd %o first %o %o\n",
+            cmd, cmd, GETW (cmd), GETW (cmd + 002));
         PUTW (rsp, 0x7E);                               /* response opcode */
         rsz = 2;
         break;
@@ -1054,6 +1067,23 @@ for (int j = 0; j < 20; j++) {
         break;
 
     dc = kg_receive (ksa + KSA_DHD);                    /* dequeue from drive state area */
+    /* A249: THE DRIVE-PULL SANITY GATE.  Gen 112's three-boot dice:
+       the 108-era "Unknown SDI level 2 command: 0x33" (the A247 dump
+       proved 0x33 = the LOW BYTE of the poison 031463 = 0x3333!) and
+       the 112-era 0x00 flood = the SAME race: the KS pulls "DCBs"
+       from the drive queue BEFORE the FW stages it - the poison/
+       zero cells decode as commands (the A247: "dc 32020 cmd 32020
+       first 0 146314" = 146314 = 0xCCCC POISON!).  The A217 class:
+       a real DCB is nonzero, even-word-aligned, inside CM, above
+       the KI/pattern floor.  A poisoned head = the queue not staged
+       = BREAK (stop draining), never EXECUTE the garbage. */
+    if ((dc == 0) || (dc & 1) ||
+        (dc < 0400) || (dc >= CMEMSIZE)) {
+        sim_debug_unit (DBG_SDI, uptr,
+            "A249: GATED drive pull (ksa %06o, dc %06o - poison/zero/misaligned)\n",
+            ksa, dc);
+        break;
+        }
 
     kg_print_struct (NULL, uptr, dc, dc_stc);
 
@@ -1286,6 +1316,21 @@ trk = GETW (frb + F_TRK);                               /* track */
 scnt = GETB (frb + F_SCNT);                             /* sector count */
 rte = GETP (frb + F_RTE);                               /* get route */
 opc = GETB (rte + V_OPCD);                              /* get opcode from route */
+/* A249b: THE FRB/ROUTE SANITY GATE.  Gen 114: the SETSHO item-staging
+   poisons the FRB's region (0156232+ = 146314 fill!) BEFORE the route
+   tables land - our route decode read 314 (the poison byte!) as the
+   opcode -> the unknown-branch spam.  The A249 class: every pull from
+   a FW-staged queue = gated (the drive lane A249; this = the FRB
+   route lane).  A real route = nonzero, even, inside CM, above the
+   pattern floor; a poisoned route = not staged = SKIP the FRB
+   (return, never dispatch on garbage). */
+if ((rte == 0) || (rte & 1) ||
+    (rte < 0400) || (rte >= CMEMSIZE)) {
+    sim_debug_unit (DBG_SDI, uptr,
+        "A249b: GATED route (frb %06o, rte %06o - poison/zero/misaligned)\n",
+        frb, rte);
+    return;
+    }
 
 kg_print_struct (NULL, uptr, frb, frb_stc);
 sim_debug_unit (DBG_FRB, uptr, "%07o, %s: %d, CYL: %d, TRK: %d, SCT: %d, SCNT: %d, OPC: %o\n", frb, ot_names[ot], lbn, cyl, trk, sct, scnt, opc);
@@ -1389,7 +1434,8 @@ cnt = GETW (dt + DT_CNT);
 fc = 0;
 for (int j = 0; j < 50; j++) {                          /* prevent endless loop */
     frb = kg_receive (dt + DT_HST + 004);               /* get next FRB */
-    if (frb == 0)
+    if ((frb == 0) || (frb & 1) ||                     /* A249c: the gate */
+        (frb < 0400) || (frb >= CMEMSIZE))
         break;
     fc++;
     cq = GETP (dt + DT_HST + 002);
@@ -1402,10 +1448,14 @@ fc = 0;
 for (int k = 0; k < sect; k++) {                        /* for each sector */
     for (int j = 0; j < 50; j++) {                      /* prevent endless loop */
         frb = kg_receive (fq + (k << 2));               /* get next FRB */
-        if (frb == 0)
+        if ((frb == 0) || (frb & 1) ||                 /* A249c: the gate */
+            (frb < 0400) || (frb >= CMEMSIZE))
             break;
         PUTP (frb + F_DRAT, dt);
         rte = GETP (frb + F_RTE);                       /* get route */
+        if ((rte == 0) || (rte & 1) ||                 /* A249c: the route gate */
+            (rte < 0400) || (rte >= CMEMSIZE))
+            break;
         flg = GETB (rte + V_FLGS);                      /* get flags from route */
         ks_process_frb (uptr, frb, cyl, k);
         fc++;
@@ -1441,6 +1491,9 @@ ksa = ks + KS_S0 + (port * 16);                         /* drive state area */
 if (GETW (ks + KG_RSL) == 0) {                          /* test started? */
     PUTW (ks + KG_RSL, 1);                              /* KG$RSL - result of self test */
     dc = kg_receive (ksa + KSA_DHD);                    /* get DCB from drive state area */
+    if ((dc == 0) || (dc & 1) ||                         /* A249: the same sanity gate */
+        (dc < 0400) || (dc >= CMEMSIZE))
+        dc = 0;
     if (dc) {
         cq = GETP (dc + DC_0CQ);                        /* get completion queue */
         kg_send (cq, dc);                               /* put DCB to completion queue */

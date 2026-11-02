@@ -26,6 +26,26 @@
 */
 
 #include "pdp11_defs.h"
+#include "hsc_kg.h"
+
+/* A160b: THE K.CI's OWN LEVEL-7 LINE (see hsc_kg.h for the define).
+   A160 originally rang the port's doorbell as int_req[7] |= INT_PIR7 -
+   bit 0 of level 7 - which is the CPU core's PIR7 SOFTWARE interrupt
+   line: put_PIRQ() (pdp11_cpu.c:3309, invoked on every PIRQ register
+   write AND on every interrupt entry/return context swap) does
+   CLR_INT(PIR7) whenever the PIRQ register does not request level 7,
+   silently WIPING our pending request.  Gen 58 proved it end to end:
+   the FW serviced 3776 clock (level 6) takes plus console BR4s, our
+   bells rang 69 times at ipl 0/2/6 - all deliverable priorities - and
+   our bit was taken ZERO times.  The K.ci is a DEVICE on the Control
+   Bus, not a software interrupt: it now has its own request line at
+   level 7 bit 12 (untouched by the PIR machinery and every simh
+   device), added below to THIS file's int_internal[7] mask (hsc70
+   links this copy of calc_ints/get_vector, not PDP11/pdp11_io.c) so
+   it is deliverable at any priority <= 6; its vector 134 is
+   registered there (hsc_kh.c kh_init).  get_vector auto-clears the
+   bit on take, so the FW's dispatch clears the line exactly like
+   real hardware. */
 
 extern uint16 *M;
 extern int32 int_req[IPL_HLVL];
@@ -54,7 +74,8 @@ static const int32 pirq_bit[7] = {
 
 static const int32 int_internal[IPL_HLVL] = {
     0,             INT_INTERNAL1, INT_INTERNAL2, INT_INTERNAL3,
-    INT_INTERNAL4, INT_INTERNAL5, INT_INTERNAL6, INT_INTERNAL7
+    INT_INTERNAL4, INT_INTERNAL5, INT_INTERNAL6,
+    INT_INTERNAL7 | INT_KCI                         /* A160b: + the K.ci device line */
     };
 
 /* I/O page lookup and linkage routines
@@ -108,9 +129,33 @@ int32 calc_ints (int32 nipl, int32 trq)
 {
 int32 i, t;
 t_bool all_int = (UNIBUS || (nipl < IPL_HMIN));
+extern int32 PCSR;                                      /* A243: the PIO's control/status
+                                                           (hsc70_pio.c) - the FW's interrupt
+                                                           gate lives here */
+#define PCSR_CIE 0000002                                /* A243: control mem interrupt enable
+                                                           (hsc70_defs.h's value, mirrored to
+                                                           avoid the header drag) */
 
 for (i = IPL_HLVL - 1; i > nipl; i--) {
     t = all_int? int_req[i]: (int_req[i] & int_internal[i]);
+    /* A243: THE CIE GATE - THE ONE-SHOT INTERRUPT MODEL.  Gen 103's
+       trail: our bell was taken at IPL 0 MID-TASK (pc 144350), the FW's
+       handler found NO WAITER PARKED (the L7 task = running!), and fell
+       back to the inline serve - the report's EMT 66 at IPL 7 = the
+       fork-discipline 40 (the bare HALT at 025734, no OCP dump - the
+       crash path itself cut short).  The real port's model (TM 9.15.4,
+       the scout's decode): a CB interrupt = set CNT IE (PIOCSR<1>) +
+       write the interrupt mask to any CM address; CNT IE SELF-CLEARS
+       at completion - the FW arms interrupts ONLY when it wants them
+       (the log's 100211/100212 writes = those exact arm cycles!) and
+       the events latch until the next arm.  Our bell = level-triggered,
+       always-deliverable = the nesting that real hardware cannot
+       produce.  Gate the K.ci bell on the FW's own IE: no CIE = the
+       event stays latched in int_req (the FW's polls see the queues
+       anyway); CIE set = the bell delivers ONCE and the CIE
+       self-clears (in get_vector). */
+    if ((t & INT_KCI) && !(PCSR & PCSR_CIE))
+        t &= ~INT_KCI;                                  /* the FW has not armed interrupts */
     if (t)
         return (trq | TRAP_INT);
     }
@@ -127,8 +172,50 @@ t_bool all_int = (UNIBUS || (nipl < IPL_HMIN));
 for (i = IPL_HLVL - 1; i > nipl; i--) {                 /* loop thru lvls */
     t = all_int? int_req[i]: (int_req[i] & int_internal[i]);
     for (j = 0; t && (j < 32); j++) {                   /* srch level */
-        if ((t >> j) & 1) {                             /* irq found? */
+        if ((t >> j) & 1) {                           /* irq found? */
             int_req[i] = int_req[i] & ~(1u << j);       /* clr irq */
+            if ((i == 7) && (j == INT_V_KCI)) {         /* A243: the CIE SELF-CLEARS at
+                                                           completion (TM 9.15.4) - the
+                                                           delivery consumed the FW's arm */
+                extern int32 PCSR;
+                extern DEVICE kh_dev;                   /* the kh's device for the trace */
+                PCSR &= ~0000002;
+                sim_debug (KG_DBG_TRC, &kh_dev,
+                    "A243: bell delivered - the CIE self-cleared (PCSR <- %o)\n", PCSR);
+                }
+#ifdef HSC                                              /* A208b (v2, the LIVE copy -
+                                                           the hsc70 links THIS
+                                                           get_vector, not
+                                                           PDP11/pdp11_io.c): trace
+                                                           every take of the K.ci
+                                                           bell (level 7 bit 0 =
+                                                           INT_PIR7, vector 134 per
+                                                           A160) and every take at
+                                                           all, so gen 57 shows
+                                                           whether the FW's J-11
+                                                           EVER services anything.
+                                                           A208b v3: routed through
+                                                           sim_debug on kh_dev (bit
+                                                           DBG_TRC = KG_DBG_TRC =
+                                                           0x1000, hsc_kg.h) so the
+                                                           trace lands in the
+                                                           console DEBUG LOG
+                                                           (ReproKH_NN.txt), NOT the
+                                                           raw console - Dana's
+                                                           tmux stays clean and
+                                                           the trace is greppable. */
+#include "hsc_kg.h"
+extern DEVICE kh_dev;
+#define DBG_CWIN_TRC KG_DBG_TRC
+            if ((i == 7) && (j == INT_V_KCI))
+                sim_debug (DBG_CWIN_TRC, &kh_dev,
+                    "A208b: BR7 take -> vec %o at ipl %d\n",
+                    int_vec[7][INT_V_KCI], nipl);
+            else
+                sim_debug (DBG_CWIN_TRC, &kh_dev,
+                    "A208b: take lvl %d bit %d -> vec %o at ipl %d\n",
+                    i, j, int_vec[i][j], nipl);
+#endif
             if (int_ack[i][j])
                 vec = int_ack[i][j]();
             else vec = int_vec[i][j];

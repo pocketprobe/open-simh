@@ -64,7 +64,11 @@
 #define PUTDW(off, val) WrxMemW (DM, off, val)
 
 #define Q_LOCKED(q)     (GETW (q) == 0100000)
-#define Q_EMPTY(q)      (GETW (q) == 0)
+#define Q_EMPTY(q)      ((GETW (q) == 0) || (GETW (q) == 0031463) || (GETW (q) == 0146314))
+                                                       /* A171: the FW's empties - the CIMGR
+                                                           sentinel-stocks 031463, the first
+                                                           pass writes 146314; popping either
+                                                           through GETP delivers garbage */
 
 /* transmission queue */
 
@@ -213,6 +217,21 @@
 
 #define KG_DBG_TRC      0x1000                          /* trace routine calls */
 #define KG_DBG_STRUCT   0x2000                          /* dump structures */
+
+/* A160b: THE K.CI's OWN LEVEL-7 INTERRUPT LINE.
+   A160 originally rang the port's doorbell as int_req[7] |= INT_PIR7
+   (bit 0 of level 7) - the CPU core's PIR7 SOFTWARE interrupt line.
+   put_PIRQ() (pdp11_cpu.c:3309, run on every PIRQ write and every
+   interrupt entry/return context swap) CLR_INT(PIR7)s it away whenever
+   the PIRQ register does not request level 7.  Gen 58: 3776 clock
+   takes + console BR4s serviced by the FW, our 69 bells at ipl
+   0/2/6 all deliverable, ZERO takes of our bit.  The K.ci is a
+   Control-Bus DEVICE: it gets its own request line, level 7 bit 12,
+   added to hsc_io.c's int_internal[7] mask (hsc70 links THAT copy of
+   calc_ints/get_vector), vector 134 registered in hsc_kh.c kh_init. */
+
+#define INT_V_KCI       12                              /* K.ci request bit, level 7 */
+#define INT_KCI         (1u << INT_V_KCI)
 
 /* structure definitions */
 

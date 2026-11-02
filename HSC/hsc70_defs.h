@@ -105,21 +105,37 @@ void hsc_WrMemB (int32 pa, int32 d);
 extern uint16 *CM;                                      /* Control memory */
 extern uint16 *DM;                                      /* Data memory */
 
-/* P.ioj control/status register */
+/* P.ioj control/status register — names cross-checked against the ROM's
+   own symbol table (EP-HS574-TM-001 ch. 4, "HSC70 ROM Bootstrap X83-01
+   MACRO V05.03b": the author's OP1OCS bit definitions, Nov-85):
+     004000 SWGC   when Swap control memory banks   (= our CBK-family reads)
+     002000 SWPB   when Swap Private memory banks
+     000400 SELP1  P.ioj interrupt code bit 1
+     000200 SELP0  P.ioj interrupt code bit 0
+     000200 ENCARB 1 when enable bus arbitration
+     000100 CLRBIT 1 when clear I/O page device registers
+     000040 HIPTST high byte parity test enable
+     000020 LOPTST low byte parity test enable
+     000010 LEDBIT light STATE LED
+     000002 CMTIE  control memory interrupts enabled
+     000001 LCKBIT control memory lock cycle
+   NOTE the two faces of bit 004000: the ROM WRITES it as the SWGC swap
+   command; the pio READS the type identity back (040000-family = the
+   HSC40/60/90 controller type codes).  Both languages are real. */
 
 #define PCSR_ENA        0100000                         /* OCP secure/enable */
-#define PCSR_HSC40      0040000                         /* HSC40 controller type */
+#define PCSR_HSC40      0040000                         /* HSC40 controller type (read identity; the ROM's SWGC write command) */
 #define PCSR_HSC90      0010000                         /* HSC90 controller type */
 #define PCSR_HSC60      0050000                         /* HSC60 controller type */
-#define PCSR_CBK        0004000                         /* control mem bank swap */
-#define PCSR_PBK        0002000                         /* program mem bank swap */
+#define PCSR_CBK        0004000                         /* control mem bank swap (the ROM's SELP1 interrupt-code bit) */
+#define PCSR_PBK        0002000                         /* program mem bank swap (the ROM's SWPB - swap private memory banks) */
 #define PCSR_PG2        0000400                         /* boot ROM page select */
 #define PCSR_CBE        0000200                         /* control bus enable */
-#define PCSR_HIP        0000040                         /* high byte parity */
-#define PCSR_LOP        0000020                         /* low byte parity */
-#define PCSR_LED        0000010                         /* P.ioj module LED */
+#define PCSR_HIP        0000040                         /* high byte parity (the ROM's HIPTST) */
+#define PCSR_LOP        0000020                         /* low byte parity (the ROM's LOPTST) */
+#define PCSR_LED        0000010                         /* P.ioj module LED (the ROM's LEDBIT) */
 #define PCSR_NMA        0000004                         /* non-memory access */
-#define PCSR_CIE        0000002                         /* control mem interrupt enable */
-#define PCSR_LCK        0000001                         /* control mem lock enable */
+#define PCSR_CIE        0000002                         /* control mem interrupt enable (the ROM's CMTIE - the A243 gate, author-confirmed) */
+#define PCSR_LCK        0000001                         /* control mem lock enable (the ROM's LCKBIT - our Q_LOCKED bit) */
 
 #endif

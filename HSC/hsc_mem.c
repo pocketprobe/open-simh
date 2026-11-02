@@ -223,6 +223,21 @@ if (ADDR_IS_CMEM (pa)) {
     if (sim_log)
         fprintf (sim_log, "CMEM wr (%s): %07o = %06o at %o\n", cycles[CCYCLE >> 1], pa, data, (uint16)inst_pc);
     PCSR = PCSR & ~(PCSR_NMA | PCSR_CIE | PCSR_LCK);    /* reset special cycle */
+    kg_poll (pa, 300);                                 /* A208i v3: notify K devices of
+                                                           EVERY control-memory WRITE,
+                                                           not just the LCK read cycles.
+                                                           The FW's work-queue inserts (the
+                                                           CMDQ posts, pcs 12246/12254: the
+                                                           TAS-locked window writes) complete
+                                                           with the HEAD cell write - without
+                                                           the write-side poll the port never
+                                                           sees the fresh command (gen 72:
+                                                           the insert ran, our A208i dump never
+                                                           fired, the request hung -> the
+                                                           12-second watchdog -> bugcheck 40).
+                                                           The read path has polled since
+                                                           Burke (hsc_mem.c:98); give the
+                                                           writes the same voice. */
     return;
     }
 if (ADDR_IS_PMEM (pa)) {                                /* program memory address? */

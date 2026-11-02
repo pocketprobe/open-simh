@@ -582,7 +582,7 @@ if (act == K_RUN) {
     kt_dib.cma = kg_init (&run);
     sim_debug (DBG_TRC, &kt_dev, "K.sti %d startup: KH = %06o at %o\n", req, kt_dib.cma, (uint16)inst_pc);
     PUTW (kt_dib.cma + KG_RSL, 1);                        /* KG$RSL - result of self test */
-    PUTW (kt_dib.cma + KG_VRS, 01452);                    /* KG$VRS - version (DS = 3, MC = 42) */
+    PUTW (kt_dib.cma + KG_VRS, 01452);                    /* KG$VRS - version (DS = 3, MC = 42) - A248 rolled back */
     if (!run)
         return SCPE_OK;
     sim_clock_coschedule (&kt_unit[0], tmxr_poll);        /* activate */
