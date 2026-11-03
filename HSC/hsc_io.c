@@ -168,11 +168,37 @@ int32 get_vector (int32 nipl)
 {
 int32 i, j, t, vec;
 t_bool all_int = (UNIBUS || (nipl < IPL_HMIN));
+extern DEVICE kh_dev;                                   /* A256: the kh's device for the trace */
+extern int32 PCSR;
+#define PCSR_CIE 0000002                                /* A243/A256: control mem interrupt enable */
 
 for (i = IPL_HLVL - 1; i > nipl; i--) {                 /* loop thru lvls */
     t = all_int? int_req[i]: (int_req[i] & int_internal[i]);
     for (j = 0; t && (j < 32); j++) {                   /* srch level */
         if ((t >> j) & 1) {                           /* irq found? */
+            /* A256: THE VECTOR GATE - get_vector MUST MATCH calc_ints.
+               Gen 122's INTERRUPT THEFT (the scout's decode): our A244/A255
+               ringback latched INT_KCI (correctly CIE-held by calc_ints -
+               the FW disarmed CIE at DBG 11432444 and NEVER re-armed it; its
+               late era = polled), but get_vector has NO CIE gate: when the
+               KW clock came due at EXACTLY 18520191 (17772401 + 747790),
+               get_vector's level-7-first scan found our latched bit and
+               DELIVERED vec 134 to the CIE-unarmed FW parked in "BR ." at
+               VA 016266 with NULL active -> the universal K-int handler
+               (001066) ran with no active task -> "User Pc: 016266 caused
+               by (134) Kint" -> SUBSYSTEM EXCEPTION, deterministic.  A real
+               K.chip's attention line CANNOT reach the J-11 with CNT IE
+               clear: our latch = a bit that outlives the gate, and the
+               clock's dispatch = the door it walked through.  THE FIX:
+               the same CIE check calc_ints makes - skip INT_KCI in vector
+               selection when the CIE is clear; the clock then dispatches
+               cleanly (vec 100) and the FW wakes into its own poll loop. */
+            if ((i == 7) && (j == INT_V_KCI) &&
+                !(PCSR & PCSR_CIE)) {
+                sim_debug (KG_DBG_TRC, &kh_dev,
+                    "A256: vector gate - INT_KCI held (CIE clear, the FW unarmed)\n");
+                continue;
+                }
             int_req[i] = int_req[i] & ~(1u << j);       /* clr irq */
             if ((i == 7) && (j == INT_V_KCI)) {         /* A243: the CIE SELF-CLEARS at
                                                            completion (TM 9.15.4) - the
