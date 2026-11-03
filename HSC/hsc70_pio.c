@@ -29,8 +29,13 @@
 #include "hsc_hsc70_bin.h"
 #include "hsc_kg.h"
 
-extern UNIT kh_unit;                                 /* A182: the K.pli's unit - the
-                                                       request-bell wakes it */
+/* A182 RETIRED (the A254 sweep): the WADR7 0165000 request-bell latch
+   once lived here (the FW's "posted AND slept" heuristic that armed
+   the A237 one-per-wait bell gate).  The A254 bell follows the
+   response queue state (the RSPQ cells at CM 015000/015004, raised
+   in hsc_kh.c kh_process_queue, dropped by the A160c KSTR service
+   below) - the 165xxx window write is just a window write again.
+   Full history: the ledger (session 19 cont33 + close). */
 
 /* switch/display register */
 
@@ -436,11 +441,25 @@ switch (rg) {                                           /* decode pa<2:1> */
                                                            10720 (inside the EMT, the
                                                            interrupted-EMT re-dispatch), ->
                                                            the power-fail dump 25734 -> HALT.
-                                                           The FW's service action = the
-                                                           KSTR poll (this case): drop our
-                                                           line here, so a pending bell is
-                                                           consumed exactly once per
-                                                           service. */
+                                                            The FW's service action = the
+                                                            KSTR poll (this case): drop our
+                                                            line here, so a pending bell is
+                                                            consumed exactly once per
+                                                            service. */
+                                                        /* A254: this drop is the OTHER HALF
+                                                           of the bell-follows-the-queue
+                                                           contract: the raise (hsc_kh.c
+                                                           kh_process_queue) arms the line
+                                                           ONLY while a real entry sits on
+                                                           the response queue (CM
+                                                           015000/015004, the A181 lane);
+                                                           the FW's service of the module =
+                                                           the take - drop the line here,
+                                                           and the next completion re-raises
+                                                           it only if entries remain.  The
+                                                           bell follows the RSPQ state,
+                                                           never leads it (CI Port
+                                                           Architecture 8.2.2, PSR <0> RQA). */
         extern int32 int_req[];
         if (int_req[7] & INT_KCI)
             sim_debug (DBG_REG, &pio_dev,
@@ -516,27 +535,14 @@ switch (rg) {                                           /* decode pa<2:1> */
             sim_debug (DBG_CWIN, &pio_dev,
                 "WADR%d wr (set %o): %o\n", rg, WINDR, data);
         WADR[WINDR][rg] = data;
-        if ((data & 0177600) == 0165000) {              /* A182: THE REQUEST-BELL.  The EMT-40
-                                                           flow: the exec builds the DPB (the
-                                                           request block), posts its pointer
-                                                           HERE (WADR7, the 165xxx window-form),
-                                                           then sleeps via EMT-14 (R0 preset
-                                                           -1, the 12-second clock node).  The
-                                                           port's job: wake, service, complete.
-                                                           This bell = the K.pli's inbox flag. */
-            extern int32 kh_wait;                       /* A237: the FW's explicit-wait flag */
-            sim_debug (KG_DBG_TRC, &pio_dev,
-                "A182: request-bell (WADR7 = %o) - the FW is WAITING\n", data);
-            kh_wait = 1;                                /* A237: the FW's explicit wait = the only
-                                                           honest bell-timing gate: the bells
-                                                           (the A179 sweep + the A160b ringback)
-                                                           ring ONLY while the FW has asked to be
-                                                           woken; the spontaneous heartbeat bells
-                                                           during the FW's active phases carried
-                                                           no task context for the report's EMT
-                                                           66 = the gens 88-98 crash family */
-            sim_activate_abs (&kh_unit, 0);
-            }
+        /* A182 RETIRED (the A254 sweep): the 0165000 WADR7 request-bell
+           latch (the wait flag + the instant kh wake) stood here - the
+           EMT-40/EMT-14 "posted AND slept" heuristic that armed the
+           A237 one-per-wait bell gate.  The A254 bell follows the
+           RSPQ state instead (raised in hsc_kh.c kh_process_queue,
+           dropped by the A160c KSTR service); the 165xxx write is
+           just a window write.  History: the ledger (session 19
+           cont33 + close). */
         return SCPE_OK;
 
     case 010:                                           /* WINDR */

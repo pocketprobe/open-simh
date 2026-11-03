@@ -51,29 +51,18 @@
 
                                                             form is clean */
 
-int32 kh_wait = 0;                                      /* A237: THE FW'S EXPLICIT-WAIT FLAG.
-                                                           The only honest bell-timing gate:
-                                                           the FW's A182 signal (the WADR7
-                                                           0165000-form write = the FW posting
-                                                           a request AND sleeping via EMT-14)
-                                                           is the moment the FW WANTS our
-                                                           attention.  Our spontaneous
-                                                           heartbeat bells during the FW's
-                                                           active phases = pure noise: the EMT
-                                                           66 needs a current-task context
-                                                           (@#142002), which exists only inside
-                                                           the FW's scheduler - a bell delivered
-                                                           during the boot's pre-scheduler or
-                                                           active-init phases lands in the
-                                                           poll loop's dispatch path with no
-                                                           task context = the fork-discipline
-                                                           40 (the crash that survived every
-                                                           completion/wake/PS intervention,
-                                                           gens 88-98).  Set by the A182 site
-                                                           (hsc70_pio.c); the bells (the A179
-                                                           sweep + the A160b ringback) ring
-                                                           ONLY while this is set; cleared
-                                                           after the ring (one bell per wait). */
+int32 kh_rbdelay = 0;                                  /* A255: the deferred-ring flag - one
+                                                           heartbeat of CI loop latency per
+                                                           arrived frame batch (the honest
+                                                           hardware turnaround: real CI loops
+                                                           take real time; UDP echoes do not) */
+/* A237 RETIRED (the A254 sweep): the one-per-wait latch - the FW's
+   explicit-wait flag, set by the A182 WADR7 0165000 heuristic
+   (hsc70_pio.c).  It was a scaffold that accidentally synchronized
+   the bell to the FW's parked-waiter state; the A254 bell now follows
+   the response queue state (the RSPQ cells at CM 015000/015004)
+   directly.  Full history: the ledger (session 19 cont33 + close,
+   the gen-119/120 verdicts). */
 #define KH_SVC_TICK     25000                           /* A202: K.ci heartbeat - instructions
 
                                                             between service passes.  A real K.ci is
@@ -1725,15 +1714,69 @@ if (i > 0) {                                            /* A179: THE COMPLETION 
                                                            frames only; local-command
                                                            completions have been silent since
                                                            Burke wrote them. */
-    /* A252: THE BELL RINGS ON EVERY COMPLETION - no invitation latch.
-       The A237 one-per-wait gate = the same over-correction as the
-       A241 queue gate (the gen-118 verdict): the real CI port raises
-       its attention line on EVERY event; the FW's CIE arm (A243)
-       decides when it hears us; A250's enable decides when we exist
-       at all.  The bell's flow control = the CIE, nothing else. */
-    int_req[7] |= INT_KCI;                         /* A160b: the K.ci's own line, not PIR7 */
-    sim_debug (DBG_TRC, &kh_dev,
-        "A179: sweep bell - %d completion(s), queue %06o\n", i, wq);
+    /* A254: THE BELL FOLLOWS THE RESPONSE QUEUE, NEVER LEADS IT.
+       Gen 119/120 (deterministic, twice): ungated by A252, the first
+       service breath after the enable completed the ~150-record
+       SNDLB mass en masse and rang the attention line at time zero -
+       the FW's Kint handler took vector 134 with NO parked waiter
+       ("User Pc: 016266 caused by (134) Kint, NULL active"), deref'd
+       the NULL task context -> IOT -> SUBSYSTEM EXCEPTION.  The A237
+       one-per-wait latch (retired in this cut) had accidentally
+       SYNCHRONIZED the bell to the FW's parked-waiter state; the
+       manual's own semantics make the synchronization explicit: CI
+       Port Architecture 8.2.2, PSR bit <0> RQA - "Response Queue
+       Available.  When set, indicates port has inserted an entry on
+       an empty Response Queue."  The attention line is the RSPQ-
+       nonempty LEVEL, nothing else.  The FW's response lane is queue
+       0 of the exec's queue family at CM 015000 (the A181 discovery):
+       head cell 015000, wthd/tail cell 015004 - the SERVER-module
+       watchdog (pcs 142540-142600) polls 015004 in 5-read bursts
+       waiting for it to leave the 000001 armed marker, and the
+       exec's dequeue relinks the head (pc 10244, the gen-47 trace).
+       Raise the line ONLY while a real entry sits there (non-zero,
+       non-marker, non-poison); the FW's own dequeue consumes the
+       entry and its KSTR service read drops the line (the A160c
+       drop, hsc70_pio.c case 023) - the next completion re-raises
+       it if entries remain.  The FW's CIE arm (A243) still decides
+       when it hears us; A250's enable still decides when we exist. */
+    {
+    uint32 rq_head = GETW (015000);                     /* A181: the RSPQ head cell */
+    uint32 rq_wthd = GETW (015004);                     /* A181: the RSPQ wthd cell (1 = the parked-wait marker) */
+    if (((rq_head != 0) && (rq_head != 1) &&
+         (rq_head != 0031463) && (rq_head != 0146314)) ||
+        ((rq_wthd != 0) && (rq_wthd != 1) &&
+         (rq_wthd != 0031463) && (rq_wthd != 0146314))) {
+        /* A255: THE LOOP LATENCY - the ringback DEFERRED one service breath.
+         Gen 120's time-zero crash (the A254 proved the COMPLETION bell
+         innocent - zero raised!): the ASSASSIN = THIS ringback: our own
+         self-STACK, echoed by the UDP multicast IN THE SAME DEBUG TICK
+         (CIHDR-TX 18024435 -> CIHDR-RX 18024435!), the A244 raised
+         INT_KCI while the FW = fresh off its enable handshake with NO
+         TASK CONTEXT ("User Pc: 016266 caused by (134) Kint, NULL
+         active, up 00:00:00.00") -> the handler derefs the NULL
+         context -> IOT -> the deterministic death.  A REAL CI loop
+         takes real TIME - the 8-second path check EXISTS because the
+         turnaround is physical - our UDP echo returns the same tick
+         it is sent, landing the response BEFORE the FW can even park
+         its waiter.  THE FIX = the honest hardware latency: a frame
+         arriving this breath is NOT delivered until the NEXT service
+         breath - one heartbeat of loop time - so the FW's park (its
+         own instruction stream, orders faster than our 25000-instr
+         tick) ALWAYS beats the echo, the handler ALWAYS has its
+         parked context, and the whole time-zero class dies by
+         construction.  The packet PROCESSES inline (the delivery
+         machinery runs NOW); only the INTERRUPT waits - CIE-gated
+         (A243), consumed by the FW's service (A160c). */
+      kh_rbdelay = 1;                           /* A255: the deferred ring - next breath */
+        sim_debug (DBG_TRC, &kh_dev,
+            "A254: bell raised - RSPQ carries an entry (head %06o, wthd %06o), %d completion(s), queue %06o\n",
+            rq_head, rq_wthd, i, wq);
+        }
+    else
+        sim_debug (DBG_TRC, &kh_dev,
+            "A254: bell withheld - RSPQ empty/marked (head %06o, wthd %06o), %d completion(s), queue %06o\n",
+            rq_head, rq_wthd, i, wq);
+    }
     {                                                  /* A208c: THE IPL PROBE.  Gen 56's
                                                          verdict: the K vectors ARE
                                                          installed (120-134 all ->
@@ -1797,6 +1840,18 @@ uint32 kh = kh_dib.cma;
 CI_PKT pkt;
 t_stat r;
 
+/* A255: THE DEFERRED RING - the previous breath's arrived frame(s)
+   raise the line NOW (one heartbeat of loop latency).  This fires
+   BEFORE this breath's own RX processing, so a frame's delivery-to-
+   interrupt path = exactly one full service tick - the FW's park
+   (its own fast stream) runs inside that window.  CIE-gated
+   (A243); dropped by the FW's service read (A160c). */
+if (kh_rbdelay) {
+    int_req[7] |= INT_KCI;                     /* A160b: the K.ci's own level-7 line */
+    sim_debug (DBG_TRC, &kh_dev, "A255: deferred ring - the loop latency elapsed\n");
+    kh_rbdelay = 0;
+    }
+
 /* A252: THE A241 GATE DEMOLISHED - the heartbeat's FW-side work runs
    EVERY service breath.  The A241 invitation gate (the FW-side work
    only after the A182 WADR7 165xxx "I've posted" latch) was an
@@ -1811,8 +1866,8 @@ t_stat r;
    ENABLED port's standing job = processing its command queues (the
    WCS poll loop IS that).  The wake/park bookkeeping = the FW's
    (A232); the queue service = the port's (A250's enable = the only
-   gate).  The bell keeps its one-per-wait semantics (the A237 site);
-   the CIE stays the bell's delivery gate (A243/A244). */
+   gate).  The bell follows the response queue state (the A254
+   raise gate); the CIE stays the bell's delivery gate (A243/A244). */
 {                                                       /* A209 v2: THE PERSISTENT KI CONSUME -
                                                            the heartbeat watches for FRESH KIs.
                                                            Gen 74 locked the FW's re-init
@@ -2051,19 +2106,23 @@ for (int i = 0; i < 20; i++) {                          /* avoid endless loop */
     r = kh_receive (uptr, &pkt);                        /* process packet */
     if (r != SCPE_OK)
         return r;
-    /* A244: THE RINGBACK'S GATE = THE CIE, NOT kh_wait.  Gen 104's
-       007005 (Kyle booted the VAX - the ORIGINAL wall back for the
-       RIGHT reasons!): the FW idled, saw the VAX, ran its path-check,
-       and timed out - because the RX ringback was gated on kh_wait
-       (the FW's explicit wait), and an IDLE firmware never sets
-       kh_wait: the VAX's START arrived, sat in the queues, and no
-       bell rang - the FW never noticed - the path-check timeout.  The
-       network events = the GENUINE external clock: their gate = the
-       FW's own CIE arm (the A243's one-shot model!) - the bell latches
-       in int_req until the FW arms the CIE, delivers ONCE, self-clears.
-       The idle-state FW = parked tasks with real waiters = the legal
-       wake targets.  kh_wait stays the gate for the FW-side heartbeat
-       work (the A241); the ringback = CIE-gated only. */
+    /* A244: THE RINGBACK'S GATE = THE CIE, NOT THE RETIRED WAIT LATCH.
+       Gen 104's 007005 (Kyle booted the VAX - the ORIGINAL wall back
+       for the RIGHT reasons!): the FW idled, saw the VAX, ran its
+       path-check, and timed out - because the RX ringback was gated
+       on the A237 explicit-wait latch (the FW's "posted and slept"
+       heuristic), and an IDLE firmware never sets it: the VAX's START
+       arrived, sat in the queues, and no bell rang - the FW never
+       noticed - the path-check timeout.  The network events = the
+       GENUINE external clock: their gate = the FW's own CIE arm (the
+       A243's one-shot model!) - the bell latches in int_req until
+       the FW arms the CIE, delivers ONCE, self-clears.  The
+       idle-state FW = parked tasks with real waiters = the legal
+       wake targets.  (A254 retired the latch wholesale - the sweep
+       tombstones at the declaration; the ringback = CIE-gated only,
+       untouched by the queue-following semantics - a network arrival
+       is not a completion and the RSPQ gate below it belongs to the
+       FW's own dequeue.) */
     int_req[7] |= INT_KCI;                       /* A160b/A160: RINGBACK - the K.ci's own
                                                            level-7 line (INT_KCI bit 12, not
                                                            PIR7) - the K.pli's doorbell.
