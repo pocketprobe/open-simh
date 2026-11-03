@@ -579,54 +579,28 @@ uint8 node = ci_get_node (&kh_unit);
 uint32 kg_new;                                          /* A224: the scan's result */
 t_bool run;
 if (act == K_RUN) {
-    /* A224: ONLY A SANE KG BASE MAY (RE)HOME THE PORT.  kg_init's
-       return is now trustworthy (the A224 continue fixed the
-       CHK-failure leak), but a FAILED scan (no valid KI yet - the FW
-       may still be building) returns 0, and clobbering kh_dib.cma to
-       0 here unhouses a port that was already home.  Accept only a
-       base big enough to be a KG (>= 0100000, the same floor the
-       heartbeat's rehome uses); otherwise keep the current home -
-       zero stays zero (the KI watch will home us when a real KI
-       appears), and an existing 144xxx home survives the scan.  One
-       call only - kg_init CONSUMES the KI it accepts, and a second
-       call would find it already negated and return 0. */
+    /* A224: only a sane KG base (>= 0100000) may (re)home the port;
+       a failed scan keeps the current home (one kg_init call - it
+       consumes the KI it accepts).  History: the ledger. */
     kg_new = kg_init (&run);
     if (kg_new >= 0100000)
         kh_dib.cma = kg_new;                            /* the FW's assignment wins */
     sim_debug (DBG_TRC, &kh_dev, "K.ci startup: KH = %06o at %o\n", kh_dib.cma, (uint16)inst_pc);
-    /* A242: THE PRE-SEEDING RETIRED - THE FW OWNS ITS HEADS.  Kyle's
-       audit point: our pre-stocking = the same disease as the async
-       timer - we write OUR assumptions into the FW's structures before
-       (and during!) the FW's own init.  The A209 head-zeroing was cut
-       for the 5301 checker (the "pattern garbage" theory), but the
-       greens prove the FW initializes its own heads (the FW's diag =
-       the tests we watched = the FW writing/reading the cells!) and
-       the 5301's real root = the KI handshake's retry starvation, not
-       the head values.  Every consume re-zeroing the heads = racing
-       the FW's own init writes.  The kh writes ONLY what is OURS: the
-       identity cells (KH$NAD/KG$VRS - the port's identity = the port's
-       cells!) and the completion statuses (the A235/A236 - the records'
-       fields = ours to fill).  The WK/EQ heads = the FW's.  If the
-       5301 ever returns with THIS discipline, the heads = the next
-       dig - with the FW's own values on camera. */
+    /* A242: no pre-seeding - the FW owns its queue heads; the port
+       writes only its identity cells (KH$NAD/KG$VRS).  History: the
+       ledger (session 19, the A242 audit). */
     PUTW (kh_dib.cma + KH_NAD, node);                   /* KH$NAD - CI node address */
     PUTW (kh_dib.cma + KG_VRS, (3 << 8) | 73);          /* KG$VRS - version (DS = 3, MC = 73) */
-    /* A209 v3: ARM THE HEARTBEAT ON EVERY K_RUN, run-flag or not.
-       Gen 75: the FW's re-init KI sits at ki=0, and kg_init's run flag
-       is (ki == 4) - so kh_init consumed the fresh KI (kg_init's -kg
-       write, the FW's poll saw -2 twice) and then returned HERE,
-       before the A202 arm.  The KI watch (A209 v2) lives inside
-       kh_svc - no arm, no watch - and the FW's next rebuild pass
-       erased our -2 (+4 = 2 rewritten), after which the FW polled
-       CM 4 = 000002 thirty-five times waiting for a re-consume that
-       never came: retry budget exhausted, bugcheck 005301 again.
-       The heartbeat must live from the FIRST consume onward: the
-       port-side machine (and the KI watch with it) arms on every
-       K_RUN regardless of which KI slot carried the handshake.  The
-       run-flag gate now only skips the rx enable below (the diagnostic
-       startup path); the heartbeat's KG-change bring-up (A209 v2)
-       handles the rest of the re-init era. */
-    sim_activate_abs (&kh_unit, KH_SVC_TICK);           /* A202+A209 v3: arm the heartbeat */
+    /* A250: ARM ONLY ON THE REAL ENABLE - a K_RUN that HOMED the port
+       (kg_init returned a sane KG base = a consumable KI was found).
+       The FW's true enable = the K-bus handshake at the end of CIMGR
+       staging (KI assignment + KINI slot-1 K_RUN at PC 147000, then
+       proof-of-life: negated KIA, KH$NAD, KG$VRS).  Earlier K_RUNs
+       legitimately find no KI and must leave the port DEAD - the
+       manual's Uninitialized/Disabled states.  Full history: the
+       ledger (session 19 cont28). */
+    if (kg_new >= 0100000)                             /* A250: homed = enabled */
+        sim_activate_abs (&kh_unit, KH_SVC_TICK);       /* A202+A209 v3+A250: arm on the REAL enable */
     if (!run)
         return SCPE_OK;
     ci_rx_enable (&kh_unit, (CI_PATH_A | CI_PATH_B));   /* rx on (the run path) */
@@ -634,17 +608,9 @@ if (act == K_RUN) {
 else {
     sim_debug (DBG_TRC, &kh_dev, "K.ci halt at %o\n", (uint16)inst_pc);
     ci_rx_enable (&kh_unit, 0);
-    /* A208e: DO NOT zero kh_dib.cma and DO NOT cancel the heartbeat.
-       The K.ci's control-memory area (kh_dib.cma) is assigned by the
-       hardware/kg_init at slot assignment - the FW's KINI polling has
-       no authority to erase it, and every later kh+offset deref was
-       landing on address 0 after the old suicide.  The heartbeat
-       (A202) stays armed too: a real FW park (INIT-button style)
-       stops the PORT (rx) but the K.ci module stays alive on the
-       backplane - the next K_RUN (the FW's next enable walk) just
-       re-enables rx and the service resumes.  Gen 63's halt came from
-       a ROUTINE select-none poll (KINI=0) dismantling the port
-       mid-handshake; A208e kills that path at the decode. */
+    /* A208e: K_HLT stops the PORT (rx) but not the module: keep cma
+       and the heartbeat - the next K_RUN re-enables.  History: the
+       ledger. */
     }
 return SCPE_OK;
 }
