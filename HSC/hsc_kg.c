@@ -364,6 +364,24 @@ uint32 kg_receive (uint32 q)
 {
 uint32 itm;
 
+/* A253: THE QUEUE-ADDRESS GATE.  Gen 119's SEGV (kg_receive <-
+   ks_process_drat, the same site as gen 115): the A249d fence gates
+   the ITEM (itm) but NOT the queue address - the DRAT lane computes
+   fq = dt - (sect*4) from a possibly-wild dt, and Q_LOCKED(q +
+   Q_HEAD) derefs BEFORE the fence runs (GETW = RdxMemW(CM, off) =
+   UNMASKED: a wild q segfaults at the head-cell read).  The lane
+   gates (A249) were never redundant - the DRAT-head gate (A249c)
+   never landed in the cleanup era and its absence re-opened the
+   class.  THE FIX AT THE CHOKE POINT: a queue head cell must live
+   in CM, word-aligned, above the pattern floor - else the queue =
+   not staged = EMPTY (return 0, never deref).  This subsumes the
+   per-lane dt/frb checks AND protects every future caller. */
+if ((q < 0400) || (q >= CMEMSIZE) || (q & 1)) {
+    sim_debug (KG_DBG_TRC, &pio_dev,
+        "A253: GATED queue (q %06o - poison/zero/misaligned)\n", q);
+    return 0;
+    }
+
 if (Q_LOCKED (q + Q_HEAD)) {                            /* check if queue locked */
     sim_printf ("kg_receive: queue at address %06o is locked\n", q);
     return 0;
