@@ -1725,11 +1725,13 @@ if (i > 0) {                                            /* A179: THE COMPLETION 
                                                            frames only; local-command
                                                            completions have been silent since
                                                            Burke wrote them. */
-    if (kh_wait) {                                     /* A237: ring ONLY on the FW's explicit wait */
-        int_req[7] |= INT_KCI;                         /* A160b: the K.ci's own line, not PIR7 */
-        kh_wait = 0;                                   /* one bell per wait */
-        sim_debug (DBG_TRC, &kh_dev, "A237: bell on the FW's explicit wait\n");
-        }
+    /* A252: THE BELL RINGS ON EVERY COMPLETION - no invitation latch.
+       The A237 one-per-wait gate = the same over-correction as the
+       A241 queue gate (the gen-118 verdict): the real CI port raises
+       its attention line on EVERY event; the FW's CIE arm (A243)
+       decides when it hears us; A250's enable decides when we exist
+       at all.  The bell's flow control = the CIE, nothing else. */
+    int_req[7] |= INT_KCI;                         /* A160b: the K.ci's own line, not PIR7 */
     sim_debug (DBG_TRC, &kh_dev,
         "A179: sweep bell - %d completion(s), queue %06o\n", i, wq);
     {                                                  /* A208c: THE IPL PROBE.  Gen 56's
@@ -1795,25 +1797,22 @@ uint32 kh = kh_dib.cma;
 CI_PKT pkt;
 t_stat r;
 
-if (kh_wait) {                                          /* A241: THE FW INVITES - the heartbeat's
-                                                           FW-side work runs ONLY when the FW
-                                                           has explicitly waited (the A182's
-                                                           WADR7 0165000 write = "I've posted a
-                                                           request and gone to sleep").  The
-                                                           card has its own clock (Kyle's frame!):
-                                                           our async batch-processing = the
-                                                           source of the timing races (the
-                                                           completions en masse = the bell =
-                                                           the nested K-ints = the report with
-                                                           the wrong context = the gens 88-98
-                                                           crash family) AND of the pre-seeding
-                                                           races (our writes stomping the FW's
-                                                           own init).  The network RX below =
-                                                           the genuine external clock and stays
-                                                           ungated.  kh_wait = cleared by each
-                                                           bell ring (one bell per wait); the
-                                                           FW-side work here = the invited
-                                                           service turn. */
+/* A252: THE A241 GATE DEMOLISHED - the heartbeat's FW-side work runs
+   EVERY service breath.  The A241 invitation gate (the FW-side work
+   only after the A182 WADR7 165xxx "I've posted" latch) was an
+   over-correction of the gen-99/100 race era: the gen-118 fresh-eyes
+   verdict - the FW posts its path-status query + the SNDLB series
+   into the 2WK (the TAIL advances while the HEAD stays frozen!) and
+   parks on the response lane; our port's service turns never came
+   because the maintenance-era FW writes its request pointers to
+   WADR0-6, not WADR7 - the invitation NEVER latches - the port
+   idles for ~45M ticks - the 8-second timer expires - the honest
+   007005.  The CI Port Architecture's own state machine: the
+   ENABLED port's standing job = processing its command queues (the
+   WCS poll loop IS that).  The wake/park bookkeeping = the FW's
+   (A232); the queue service = the port's (A250's enable = the only
+   gate).  The bell keeps its one-per-wait semantics (the A237 site);
+   the CIE stays the bell's delivery gate (A243/A244). */
 {                                                       /* A209 v2: THE PERSISTENT KI CONSUME -
                                                            the heartbeat watches for FRESH KIs.
                                                            Gen 74 locked the FW's re-init
@@ -2043,14 +2042,6 @@ if (r != SCPE_OK)
 r = kh_process_queue (kh, kh + KH_3WK);
 if (r != SCPE_OK)
     return r;
-}                                                       /* A241: closes the FW-invited region -
-                                                           the A209v2 KI scan, the A235/A239
-                                                           answer-drain blocks, the A19x-era
-                                                           cells, and ALL the work-queue pulls
-                                                           ran ONLY when the FW explicitly
-                                                           waited (kh_wait); the network RX
-                                                           below = the genuine external clock,
-                                                           ungated. */
 
 for (int i = 0; i < 20; i++) {                          /* avoid endless loop */
     r = ci_receive (uptr, &pkt);                        /* get next packet */

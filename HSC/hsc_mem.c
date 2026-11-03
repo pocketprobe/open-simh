@@ -27,6 +27,10 @@
 #include "pdp11_defs.h"
 #include "hsc_kg.h"
 
+/* A251: the PSW mirror needs the pio's debug flag */
+#define DBG_CWIN        0x0002                          /* window-translation trace (mirrored from hsc70_pio.c) */
+extern DEVICE pio_dev;
+
 const char *cycles[] = {
     "STD",
     "INT",
@@ -177,6 +181,43 @@ ABORT (TRAP_NXM);
 
 void hsc_WrMemW (int32 pa, int32 data)
 {
+if ((pa & 0177777) == 0177776) {                    /* A251: THE PSW MIRROR - the
+                                                           FW's priority writes must reach
+                                                           the REAL PSW.  The FW manages
+                                                           its own priority via MOVB
+                                                           #xx,@#177776 (the PSW alias at
+                                                           the top of its 16-bit space):
+                                                           raise-to-work (146314 = 0xCCCC
+                                                           = priority 6), lower-to-idle
+                                                           (031463 = 0x3333 = priority 1),
+                                                           the fork protocol's MOVB #300 =
+                                                           priority 6.  Its PAR setup moves
+                                                           the VA between boots (the entropy!)
+                                                           - gen 115 = the CM path, gen 116 =
+                                                           the DM path - and BOTH swallowed
+                                                           the writes into the array cells:
+                                                           the FW's priority = STUCK AT 7,
+                                                           every EMT from the park-wake path
+                                                           (the IOT at 15442 -> the CIMGR's
+                                                           alloc at 36224) fired AT IPL 7 =
+                                                           the fork-discipline = 007005 EVERY
+                                                           TIME (gen 116's pre-verdict breath:
+                                                           the tick's 146314/031463 writes at
+                                                           pcs 34152/34270, swallowed!).  THE
+                                                           FIX: mirror the priority bits
+                                                           <7:5> into the CPU's ipl on every
+                                                           write to the 177776 cell, any
+                                                           path, any bank; the cell keeps the
+                                                           FW's PSW image for its own
+                                                           read-backs (the reads stay as-is).
+                                                           The A233's window intercept = the
+                                                           same mirror for the window path. */
+    extern int32 ipl;                                   /* pdp11_cpu.c's priority */
+    int32 npri = (data >> 5) & 7;
+    sim_debug (DBG_CWIN, &pio_dev,
+        "A251: PSW mirror (pa %07o, data %06o -> priority %d)\n", pa, data, npri);
+    ipl = npri;
+    }
 if (PCSR & (PCSR_HIP | PCSR_LOP)) {                     /* setting wrong parity? */
     pe_addr = pa;
     PCSR = PCSR & ~(PCSR_HIP | PCSR_LOP);               /* reset test bits */
@@ -254,6 +295,43 @@ ABORT (TRAP_NXM);
 
 void hsc_WrMemB (int32 pa, int32 data)
 {
+if ((pa & 0177777) == 0177776) {                    /* A251: THE PSW MIRROR - the
+                                                           FW's priority writes must reach
+                                                           the REAL PSW.  The FW manages
+                                                           its own priority via MOVB
+                                                           #xx,@#177776 (the PSW alias at
+                                                           the top of its 16-bit space):
+                                                           raise-to-work (146314 = 0xCCCC
+                                                           = priority 6), lower-to-idle
+                                                           (031463 = 0x3333 = priority 1),
+                                                           the fork protocol's MOVB #300 =
+                                                           priority 6.  Its PAR setup moves
+                                                           the VA between boots (the entropy!)
+                                                           - gen 115 = the CM path, gen 116 =
+                                                           the DM path - and BOTH swallowed
+                                                           the writes into the array cells:
+                                                           the FW's priority = STUCK AT 7,
+                                                           every EMT from the park-wake path
+                                                           (the IOT at 15442 -> the CIMGR's
+                                                           alloc at 36224) fired AT IPL 7 =
+                                                           the fork-discipline = 007005 EVERY
+                                                           TIME (gen 116's pre-verdict breath:
+                                                           the tick's 146314/031463 writes at
+                                                           pcs 34152/34270, swallowed!).  THE
+                                                           FIX: mirror the priority bits
+                                                           <7:5> into the CPU's ipl on every
+                                                           write to the 177776 cell, any
+                                                           path, any bank; the cell keeps the
+                                                           FW's PSW image for its own
+                                                           read-backs (the reads stay as-is).
+                                                           The A233's window intercept = the
+                                                           same mirror for the window path. */
+    extern int32 ipl;                                   /* pdp11_cpu.c's priority */
+    int32 npri = (data >> 5) & 7;
+    sim_debug (DBG_CWIN, &pio_dev,
+        "A251: PSW mirror (pa %07o, data %06o -> priority %d)\n", pa, data, npri);
+    ipl = npri;
+    }
 if (ADDR_IS_DMEM (pa)) {
     pa = pa & DMEMMASK;
     DADR = pa;
