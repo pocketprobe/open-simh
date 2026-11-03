@@ -1222,8 +1222,22 @@ else {
    place, the CRC intact!).  The record returns on the response lane
    (the A181/A208h contract) + the bell: the FW's parked task wakes,
    reads the LBREC, and the path check PASSES. */
-if ((pkt.node == (uint32) ci_get_node (&kh_unit)) &&
-    (GETB (hm + HM_MSG + 2) == 13)) {                  /* SNDLB, self-addressed */
+if (pkt.node == (uint32) ci_get_node (&kh_unit)) {      /* A257: ANY self-addressed
+                                                       send loops internally - the
+                                                       transceiver does not check
+                                                       opcodes!  Gen 123: the soak-era
+                                                       path check = the self-STACK
+                                                       (PPD opcode 01), the A246 gate
+                                                       matched only opcode 13 (SNDLS)
+                                                       - the self-op escaped to UDP,
+                                                       ONE echo came back, and the
+                                                       answer sat behind the CIE gate
+                                                       the FW disarmed - 3 minutes of
+                                                       soak, then the honest 007005.
+                                                       THE SPEC: CI 7.8 - "the local
+                                                       port sending itself a loopback
+                                                       packet" - the loop = the
+                                                       ADDRESS, not the opcode. */
     uint32 a12 = GETW (hm + HM_MSG + 2);              /* the command's high A+12 half */
     uint32 rp = (a12 >> 9) & 3;                       /* the PS field <26:25> = the echo's RP */
     uint32 port = GETB (hm + HM_MSG);                 /* the PORT field <7:0> */
@@ -1642,6 +1656,24 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
         }
 
     if (cq) {
+        /* A258: THE LANE POST - the completed record goes onto the
+           response lane (RESTORED - the A232 cut removed the
+           kg_send splice with the wake-writes and threw out the
+           delivery mechanism with the bathwater!).  Gen 123: the
+           FW polled 015000/015004 for THREE MINUTES of soak and
+           found nothing - the answer NEVER POSTED (the A232-era
+           "record + bell only" left the record in place but never
+           enqueued it).  The gen-47 evidence = the delivery
+           mechanism: the FW's dequeue at pc 10244 RELINKS the
+           lane's head - the lane post IS the response contract.
+           The post goes BEFORE the bell so the A254 check finds
+           the entry and raises honestly (the RQA semantics:
+           "an entry inserted on an empty Response Queue").  The
+           WAKE-WRITES stay retired (A231 - the machinery owns the
+           wake); the lane post = the port's own half. */
+        kg_send (cq, rsc);                             /* A258: the record onto the response lane */
+        sim_debug (DBG_TRC, &kh_dev,
+            "A258: lane post (record %06o -> lane %06o)\n", rsc, cq);
         /* A232: RECORD + BELL ONLY.  Scout-2's verdict (the exec's trap
            machinery, EXEC.INI 6742-7546/11114-11274/5414/12174-12262):
            the machinery NEVER runs the dispatcher inline by design - it
@@ -2123,13 +2155,14 @@ for (int i = 0; i < 20; i++) {                          /* avoid endless loop */
        untouched by the queue-following semantics - a network arrival
        is not a completion and the RSPQ gate below it belongs to the
        FW's own dequeue.) */
-    int_req[7] |= INT_KCI;                       /* A160b/A160: RINGBACK - the K.ci's own
-                                                           level-7 line (INT_KCI bit 12, not
-                                                           PIR7) - the K.pli's doorbell.
-                                                           A CI frame arrived; the port raises
-                                                           Control-Bus level 7 (vector 134) so the
-                                                           FW's EMT-46 waiters and the 151316 AST
-                                                           chain wake to service it */
+    kh_rbdelay = 1;                             /* A255: the deferred ring - the frame
+                                                       processed inline; the INTERRUPT
+                                                       waits one heartbeat of CI loop
+                                                       latency (the A255 at kh_svc's head
+                                                       raises it CIE-gated).  The old
+                                                       same-tick raise = the gen-120
+                                                       time-zero assassin (see the A255
+                                                       block above for the full history). */
     sim_debug (DBG_TRC, &kh_dev, "A244: ringback - type %o path %o len %d first %03o (CIE-gated)\n",
         pkt.type, pkt.path, (int)pkt.length, pkt.length ? pkt.data[0] : 0);
     }                                                   /* A237-fix: the receive-for's close
