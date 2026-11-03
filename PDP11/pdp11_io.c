@@ -166,6 +166,25 @@ for (i = IPL_HLVL - 1; i > nipl; i--) {                 /* loop thru lvls */
     for (j = 0; t && (j < 32); j++) {                   /* srch level */
         if ((t >> j) & 1) {                             /* irq found? */
             int_req[i] = int_req[i] & ~(1u << j);       /* clr irq */
+#ifdef HSC                                              /* A208b: the K.ci bell trace.
+                                                           The HSC70's kh raises
+                                                           int_req[7] |= INT_PIR7 (vector
+                                                           134) on every port completion,
+                                                           but gen 55 showed ZERO runtime
+                                                           K-status polls - the FW's
+                                                           Control-Bus dispatcher never
+                                                           ran after boot.  This trace
+                                                           settles whether the FW's J-11
+                                                           takes the BR7s at all (and
+                                                           get_vector's auto-clear
+                                                           explains why a taken-but-
+                                                           unhandled bell leaves no
+                                                           storm).  Expected volume:
+                                                           one line per port completion
+                                                           (~200/boot). */
+            if ((i == 7) && (j == INT_V_PIR7))
+                sim_printf ("A208b: BR7 take\n");
+#endif
             if (int_ack[i][j])
                 vec = int_ack[i][j]();
             else

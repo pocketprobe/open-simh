@@ -713,13 +713,30 @@ BRKTYPTAB cpu_breakpoints [] = {
     { 0 }
     };
 
+/* A208d v2 (Kyle's call): the dispatch trace = sim_debug, not sim_printf.
+   The fake-era trace flooded the console; the debug-flag idiom routes it
+   to the debug sink (the console debug file) under its own switch -
+   "set cpu debug=DISPATCH" - and silences it on the console. */
+#define DBG_DISPATCH    0x0001                          /* trap/vector dispatch */
+
+static DEBTAB cpu_debug[] = {
+    { "DISPATCH", DBG_DISPATCH, "trap/vector dispatch trace" },
+    { NULL }
+    };
+
 DEVICE cpu_dev = {
     "CPU", &cpu_unit, cpu_reg, cpu_mod,
     1, 8, 22, 2, 8, 16,
     &cpu_ex, &cpu_dep, &cpu_reset,
     &cpu_boot, NULL, NULL,
-    NULL, DEV_DYNM, 0,
-    NULL, &cpu_set_size, NULL,
+    NULL, DEV_DYNM | DEV_DEBUG, 0,               /* A208d v3: + DEV_DEBUG - the
+                                                           flag-less cpu_dev silently
+                                                           rejected "set cpu debug=
+                                                           DISPATCH" (the dctrl stayed
+                                                           0 = zero dispatch traces in
+                                                           ReproKH_110 while the takes
+                                                           were live!) */
+    cpu_debug, &cpu_set_size, NULL,
     &cpu_help, NULL, NULL, &cpu_description,
     cpu_breakpoints
     };
@@ -919,6 +936,37 @@ while (reason == 0)  {
 */
 
         wait_state = 0;                                 /* exit wait state */
+#ifdef HSC
+{                                                       /* A208d: THE TRAP/VECTOR
+                                                           DISPATCH TRACE.  Gen 60
+                                                           HALTed the FW at PC
+                                                           025734 (the power-fail-
+                                                           style dump path: TSTB
+                                                           @#7520 ... MOV @#177572,
+                                                           @#13742 = the KW clock
+                                                           save) with no visible
+                                                           route - the exec's
+                                                           report stamped 13400
+                                                           (36202) then EMT 66,
+                                                           then SOMETHING vectored
+                                                           there.  Print every
+                                                           trap/interrupt DISPATCH
+                                                           (the vector + the trap
+                                                           class) so the next gen
+                                                           names the road to the
+                                                           halt.  trapnum < 
+                                                           TRAP_V_MAX = a trap
+                                                           (red/yel/nxm/par/emt/
+                                                           iot/...); TRAP_V_MAX = 
+                                                           an interrupt via 
+                                                           get_vector.  Volume: a
+                                                           few lines/boot - the
+                                                           traps are rare and the
+                                                           takes are A208b-traced. */
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A208d: dispatch vec=%o trapnum=%d ipl=%d pc_was=%o\n",
+                    trapea, trapnum, ipl, PC);
+}
+#endif
         STACKFILE[cm] = SP;
         PSW = get_PSW ();                               /* assemble PSW */
         oldrs = rs;

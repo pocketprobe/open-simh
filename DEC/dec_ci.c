@@ -343,8 +343,22 @@ switch (opcode) {
         sim_debug_unit (DBG_WRN, uptr, "Invalid opcode %d in ci_send()\n", opcode);
         r = CISE_INVOPC;
         }
-if (r == SCPE_OK)
+if (r == SCPE_OK) {
+    sim_debug (DBG_TRC, uptr->dptr, "CIHDR-TX: dest=%03o notdest=%03o src=%03o opc=%02o len=%ld own_node=%d\n",
+        pkt->data[CI_DEST], pkt->data[CI_NOT_DEST], pkt->data[CI_SRC], pkt->data[CI_OPC],
+        (long)pkt->length, (int)ci_get_node (uptr));
+    ci_dump_pkt (DBG_PKT, uptr, pkt->data, pkt->length);    /* A206: TX payload dump -
+                                                           symmetrical with the receive
+                                                           dump: the FW's error-log
+                                                           datagrams and any future
+                                                           traffic it originates now
+                                                           show their full bytes on
+                                                           the wire, not just the
+                                                           header.  ERRFMT eats the
+                                                           ELOG on the VAX side; we
+                                                           keep the raw copy here. */
     r = ci_send_packet (uptr, pkt);
+    }
 return r;
 }
 
@@ -362,6 +376,9 @@ pkt->path = (pkt->data[CI_LEN_HI] & CI_M_PATH) >> CI_V_PATH;
 pkt->data[CI_LEN_HI] &= ~CI_M_PATH;                     /* clear reserved bits */
 pkt->node = pkt->data[CI_SRC];
 opcode = pkt->data[CI_OPC];
+sim_debug (DBG_TRC, uptr->dptr, "CIHDR-RX: dest=%03o notdest=%03o src=%03o opc=%02o len=%ld own_node=%d\n",
+    pkt->data[CI_DEST], pkt->data[CI_NOT_DEST], pkt->data[CI_SRC], pkt->data[CI_OPC],
+    (long)pkt->length, (int)ci_get_node (uptr));
 
 /* Hardware filters arriving packets whose Source Node ID matches own node */
 /* before they reach a host response queue (evil twin/own echo). The LB     */
