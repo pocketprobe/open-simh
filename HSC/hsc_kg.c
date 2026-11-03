@@ -434,6 +434,7 @@ if (Q_LOCKED (q + Q_HEAD)) {
     return;
     }
 qh = GETP (q + Q_HEAD);
+uint32 was_waiter = (qh == 1);                          /* A259: the parked-waiter case */
 if (qh == 1) {                                          /* software process waiting on queue */
     qh = 0;
     qf = GETB (q - Q_FLGS);                             /* get queue flags */
@@ -471,6 +472,25 @@ if (qh == 1) {                                          /* software process wait
 if (qh == 0) {                                          /* queue empty */
     PUTP (q + Q_HEAD, itm);                             /* set head */
     PUTP (q + Q_TAIL, itm);                             /* set tail */
+    /* A259: THE WTHD WRITE - the parked waiter's polled cell.  Gen 124:
+       the FW's park = WTHD (015004) = 000001 + HEAD = 000001 (the
+       markers); the FW's watchdog polls THE WTHD "in 5-read bursts,
+       exiting when it LEAVES 000001" (the scout's gen-118 decode)
+       - but kg_send's insert wrote only the head/tail pair, NEVER
+       the WTHD: the waiter polled forever, the 8-second EMT-14
+       timer expired, verdict 007005 - with our answer sitting ON
+       THE LANE THE WHOLE TIME (the A258 post, correct bits, correct
+       lane!).  Burke's qh==1 branch READ the WTHD as the parked PCB
+       but the wake ritual (the CB-line SET_INTs) = dead cells (the
+       flags/mask at q-1/q-4 = 0, the FW staged a plain queue) - so
+       no interrupt either.  THE HONEST CONTRACT: a post to a
+       waiter-marked queue updates the WTHD too - the insert IS the
+       wake for a polled waiter (the RQA semantics: the entry
+       appearing = the wake).  Write the record pointer; the
+       watchdog exits (the cell left the marker), the task runs,
+       dequeues the head, reads the answer. */
+    if (was_waiter)
+        PUTP (q + Q_WTHD, itm);                     /* A259: the waiter's cell = the record */
     kg_poll (q + Q_HEAD, 0);                            /* poll devices */
     }
 else {                                                  /* queue is not empty */
