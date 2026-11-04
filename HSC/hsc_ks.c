@@ -661,11 +661,28 @@ t_stat ks_init (uint16 req, uint16 act)
 {
 t_bool run;
 if (act == K_RUN) {
-    ks_dib.cma = kg_init (&run);
-    sim_debug (DBG_TRC, &ks_dev, "K.sdi %d startup: KH = %06o at %o\n", req, ks_dib.cma, (uint16)inst_pc);
-    PUTW (ks_dib.cma + KG_RSL, 1);                      /* KG$RSL - result of self test */
-    PUTW (ks_dib.cma + KG_VRS, 01452);                  /* KG$VRS - version (DS = 3, MC = 42) - A248 ROLLED BACK per Kyle: the original ran every healthy gen since Burke; the fault-2 decode = possibly a fluke */       /* KG$VRS - A248: the versioned format (45=2, 44=52) */
+    uint32 kg_new = kg_init (&run);
+    /* A295: ONLY HOME/ARM ON A VALID KG.  A K_RUN that finds no consumable
+       KI (kg_init < 0o100000) must leave the port DEAD - the same rule as
+       the K.ci side (hsc_kh.c kh_init).  Before this, ks_dib.cma = 0 on a
+       failed scan and the KG_RSL/KG_VRS PUTWs landed at CM 0-relative
+       addresses (poison in the exec's low-CM table), AND all four units
+       were coscheduled (a disk armed with no home).  Gen 170: the premature
+       floppy vec-230 start at t=14.6M gave "K.sdi 2 startup: KH = 000000"
+       and wrote CM 74/44; the real home (155040) only came at t=41.6M. */
+    if (kg_new >= 0100000) {
+        ks_dib.cma = kg_new;
+        sim_debug (DBG_TRC, &ks_dev, "K.sdi %d startup: KH = %06o at %o\n", req, ks_dib.cma, (uint16)inst_pc);
+        PUTW (ks_dib.cma + KG_RSL, 1);                  /* KG$RSL - result of self test */
+        PUTW (ks_dib.cma + KG_VRS, 01452);              /* KG$VRS - version (DS = 3, MC = 42) - A248 ROLLED BACK per Kyle: the original ran every healthy gen since Burke; the fault-2 decode = possibly a fluke */       /* KG$VRS - A248: the versioned format (45=2, 44=52) */
+        }
+    else
+        sim_debug (DBG_TRC, &ks_dev,
+            "K.sdi %d startup: no KG (%06o) - port stays DEAD (A295)\n",
+            req, kg_new);
     if (!run)
+        return SCPE_OK;
+    if (kg_new < 0100000)                              /* A295: no home -> do not arm */
         return SCPE_OK;
     sim_clock_coschedule (&ks_unit[0], tmxr_poll);      /* activate */
     sim_clock_coschedule (&ks_unit[1], tmxr_poll);      /* activate */
@@ -686,7 +703,7 @@ return SCPE_OK;
 t_stat ks_poll (DEVICE *dptr, uint32 addr, int32 interval)
 {
 HDIB *dibp = (HDIB *)dptr->ctxt;
-uint32 ksh, ksa, dt, i;
+uint32 ksh, dt, i;                                      /* A306: ksa gone with the trigger */
 
 for (i = 0; i < dptr->numunits; i++) {
     ksh = dibp->cma + KS_0HD + (i * 4);
@@ -699,11 +716,11 @@ for (i = 0; i < dptr->numunits; i++) {
         sim_activate_abs (&dptr->units[i], interval);   /* yes, activate unit */
         break;
         }
-    ksa = dibp->cma + KS_S0 + KSA_DHD + (i * 16);       /* drive state area */
-    if (addr == ksa) {
-        sim_activate_abs (&dptr->units[i], interval);   /* yes, activate unit */
-        break;
-        }
+    /* A306: the KSA write trigger is GONE.  KG+0140+ = the FW's fork
+       blocks (see ks_svc); the FW's own staging writes there must not
+       arm the unit - the arming was the first half of the anchor-eat
+       (stage -> poll fires -> kg_receive dequeues the anchor).  The
+       KS wakes on DRAT traffic only. */
     }
 return SCPE_OK;
 }
@@ -1032,7 +1049,18 @@ switch (opc) {
 PUTB (rsp + 1, 0x71);                                   /* start of frame */
 for (int i = 3; i < (rsz << 1); i = i + 2)
     PUTB (rsp + i, 0xD4);                               /* continue frame */
-PUTW (rsp + ((rsz - 1) << 1), 0xB200);                  /* end of frame */
+/* A266: THE EOF MARKER MUST NOT CLOBBER THE LAST DATA BYTE.  The old
+   PUTW wrote the whole word rsz-1: data byte <- 0x00, tag <- 0xB2.  For
+   GET SUBUNIT CHARACTERISTICS (rsz=050=40) the builder's LAST field is
+   PUTW(rsp+0116, dcyl>>8) = the SAME offset (39*2=78=0o116) - the DBN
+   space-in-cylinders HIGH BYTE was being zeroed by our own frame
+   marker.  The SDI task builds drive geometry from that response; a
+   truncated cylinder count poisons every bounds-checked walk that
+   follows (the gen-141 CMP -(R4) scan that ran off into 177777x).
+   GET STATUS's last field is already 0, so its EOF write LOOKED
+   harmless - which is why the crash tracked the SUBUNIT-response era.
+   Write ONLY the tag byte; the data byte stays what the builder wrote. */
+PUTB (rsp + ((rsz - 1) << 1) + 1, 0xB2);                /* end of frame tag only */
 return rsz;
 }
 
@@ -1077,6 +1105,34 @@ for (int j = 0; j < 20; j++) {
     kg_print_struct (NULL, uptr, dc, dc_stc);
 
     rsp = GETP (dc + DC_RSB);                           /* get response buffer */
+    /* A281: THE RSB CONTRACT.  The FW's GET STATUS DCBs carry real
+       PUTP-encoded response pointers (e.g. 11354<<2 = the DC's own
+       IRT at dc+DC_IRT) - those decode and work.  But the GET
+       COMMON/SUBUNIT DCBs carry SMALL RSBs (the ladder: 3, 031,
+       057, 105 / 133, 200, 226, 254), which GETP<<2 maps to CM
+       12..0o1250 - the FW's OWN low-CM pointer table + KI zone
+       (gen 155's A280 LOW ledger: our response bytes sprayed at CM
+       12+, then the FW's builder (pcs 144452/144454) ZEROES and
+       REBUILDS the table right over them - the sprayed responses
+       DESTROYED, the table corrupted in the window).  A281 v1 tried
+       an FCB-queue route - gen 156 proved the queue is never staged
+       (zero A281 lines, silent fallback, spray continued).
+       A281 v2 - THE DU$ ROUTE: the small RSB = a PUTP-encoded offset
+       RELATIVE TO THE DC's DATA-UNIT POINTER (DC$DUC, the raw CM
+       pointer to the drive-unit structure): the drive
+       characteristics belong IN THE DU$ - the task's whole world is
+       the DU$ (its dispatch gifts: R2 = 043000 = the DUC, R3 = 043066
+       = a cell INSIDE the first COMMON response block if written at
+       DUC + 3<<2 = 043012).  The response goes at DUC + rsb. */
+    {
+    extern uint32 ks_rsp_route (uint32 rsp, uint32 dc);
+    uint32 rsp2 = ks_rsp_route (rsp, dc);
+    if (rsp2 != rsp) {
+        sim_debug_unit (DBG_SDI, uptr,
+            "A281: small RSB rsp %06o (dc %06o) -> DU$ %06o\n", rsp, dc, rsp2);
+        rsp = rsp2;
+        }
+    }
     opc = GETW (dc + DC_STA);
     rsz = 0;
     switch (opc & 0177400) {
@@ -1103,6 +1159,27 @@ for (int j = 0; j < 20; j++) {
     PUTW (dc + DC_FCT, fct);                            /* set response length */
     kg_send (cq, dc);                                   /* send to completion queue */
     }
+}
+
+/* A281 v2: the small-RSB DU$ router.  A decoded RSB >= 040000 is a
+   real buffer (the GET STATUS inline buffers) - used as-is.  A small
+   decoded RSB is a PUTP-encoded offset RELATIVE to the DC's DU$
+   pointer (DC$DUC, a RAW CM pointer): the drive characteristics
+   belong in the drive-unit structure - the task's world is the DU$.
+   The FW's handler and the task both read the DU$; the low-CM
+   (the old spray target) is the FW's builder table.  If the DUC is
+   not a sane raw pointer, fall back to the old decoded address. */
+
+uint32 ks_rsp_route (uint32 rsp, uint32 dc)
+{
+uint32 duc;
+
+if (rsp >= 040000)                                      /* a real buffer? */
+    return rsp;
+duc = GETW (dc + DC_DUC);                              /* the DU$ pointer (raw) */
+if ((duc < 0400) || (duc >= CMEMSIZE) || (duc & 1))     /* A253-style sanity gate */
+    return rsp;                                         /* not sane - fall back */
+return duc + rsp;                                       /* DU$ + the decoded offset */
 }
 
 void ks_read_fct (UNIT *uptr, uint32 dma)
@@ -1466,10 +1543,27 @@ if (GETW (ks + KG_RSL) == 0) {                          /* test started? */
         kg_send (cq, dc);                               /* put DCB to completion queue */
         }
     }
-else if (!Q_LOCKED (ksa + KSA_IND)) {                   /* drive state area locked? */
-    if ((GETB (ksa + KSA_STA) & FLGS_SVC) == 0)         /* drive not known to system? */
-        ks_notify (uptr, ks, port);                     /* notify drive present */
-    ks_process_dcb (uptr, ks, port);                    /* process DCB queue */
+else {
+    /* A306: THE KSA REGION IS THE FW'S FORK BLOCKS - HANDS OFF.
+       Gen 184's A305 census nailed it: KG+0140+020*n is the exec's
+       per-port fork block, not Burke's drive state area.  The kernel
+       stages {+0 = fork link 013174 (an EXEC CODE ADDRESS), +2 =
+       020000 flags, +0o12 = the dispatch-gift DUC (043000, the value
+       A281 met as R2!), +0o16 = the IND lock} at t=19.475M; MSCP
+       (base 040000) stages the DHD/DTL anchors (011344-family =
+       PUTP-encoded pointers to the per-port blocks 045620/046000/
+       046120/046220, chained via +000) at t=26.12M; the fork scanner
+       (pcs 35754/36002/36106) then reads fork-tag 0120000 from the
+       flags cells.  Our old path here was pure cannibalism:
+       ks_notify read the fork LINK as a service-queue pointer
+       (GETP(013174) = 054760 = the exec's own internal queue!),
+       sent the fork block there, zeroed the link and stamped the
+       priority byte; kg_receive then dequeued the MSCP anchor as a
+       "DCB" and answered GET COMMON into the live DU$ - and the
+       scheduler's later context restore (the cont131-133 "wrong
+       frame") resumed from registers WE had corrupted.  Every
+       KSA-region write and dequeue is GONE; the KS keeps only the
+       DRAT path (KG+0000-0037, the documented K-chip interface). */
     ks_process_drat (uptr, ks, port);                   /* process DRAT queue */
     }
 kg_svc (uptr);

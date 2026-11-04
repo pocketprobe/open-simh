@@ -82,10 +82,43 @@ KG_LKQ kg_lkq[KG_MAX_QUEUE];
 extern int32 trap_req;
 
 extern DEVICE pio_dev;
+extern DEVICE kh_dev;
 extern int32 ipl;
 extern HDIB *KSTS[10];
 
 extern int32 calc_ints (int32 nipl, int32 trq);
+
+/* A270: THE C-SIDE CM WRITE LEDGER.  Every PUTB/PUTW (the kh/ks/kg
+   C-side control-memory writes) logs its raw CM byte offset and value
+   here, under the kh's TRACE flag.  The hsc_mem.c fprintf lines cover
+   ONLY the FW-CPU-driven paths (hsc_RdMemW/hsc_WrMemW); the C-side
+   writes bypass them straight into the CM array (WrxMemW = a bare
+   macro), so no gen ever showed who wrote what.  With this, "did OUR
+   writes touch the FW's dispatch/PCB region" becomes a grep.
+   Session 21 cont78 context: the FW's crash dump says "SDI active,
+   PCB addr = 033574", which = cma+KG_RSL (0074) if the FW granted
+   the KS its KG home at 033500 - and the A258 lane-post records
+   (032400-034000, 0o120 stride) live in the same arena.  PUTP/PUTL
+   route through PUTW and are covered automatically; the kh's HMB
+   payload memcpys stay untraced (their ranges name themselves in
+   the existing "Host message: %07o" lines). */
+void hsc_cmw_note (uint32 off, uint32 val, int w)
+{
+/* A280: the low-CM response-pool window.  The ks's GET COMMON/SUBUNIT
+   responses land at rsp = GETP(DC_RSB<<2) = CM 12..0o1250 - the same
+   region as the FW's 152xxx pointer table and the KI.  Whether the FW
+   ever consumes those bodies (the handler at pc 51532 reads SOMETHING
+   there), whether the table gets restored over them, and whether the
+   C-side bank matches the FW's read bank - all visible from the write
+   side.  The reads are covered by the cmemwr log's CMEM rd lines. */
+if (off < 02000)
+    sim_debug (KG_DBG_TRC, &kh_dev, "KGW%d: LOW %06o = %0*o\n",
+        w, off, w == 1 ? 3 : 6, val);
+if (w == 1)
+    sim_debug (KG_DBG_TRC, &kh_dev, "KGWB: %06o = %03o\n", off, val);
+else
+    sim_debug (KG_DBG_TRC, &kh_dev, "KGWW: %06o = %06o\n", off, val);
+}
 
 /* Search control memory to find the KI structure.
  * This starts with a pattern of alternating
@@ -98,12 +131,28 @@ extern int32 calc_ints (int32 nipl, int32 trq);
 
 uint32 kg_init (t_bool *run)
 {
-uint32 ki, kg = 0, chk;
+uint32 ki, kg = 0, chk, kia;
 
+*run = 0;                                               /* A282: no match yet - the
+                                                           caller's t_bool was
+                                                           UNINITIALIZED when no KI
+                                                           matched (a stack-garbage
+                                                           run flag!) */
 for (ki = 0; ki < 20; ki = ki + 2) {                    /* search for KI structure */
     if ((GETW (ki) == 0125252) && (GETW (ki + 2) == 052525)) {
-        kg = GETW (ki + KI_KIA);                        /* get offset to KG structure */
-        if (GETW (ki + KI_CHK) != (kg - 1))             /* verify offset */
+        kia = GETW (ki + KI_KIA);                       /* get offset to KG structure */
+        /* A282: THE STALE-KG BUG.  The old code assigned kg from the
+           KIA before the gates; the A224 fix (break->continue) never
+           cleared it, so a token KI (KIA=2, CHK=1: signature OK,
+           verify OK, sane-base REJECT) left kg = 2 - and if no later
+           KI matched, kg_init RETURNED THE RAW UNSHIFTED 2.  Gen
+           157's startup ledger caught it live: "K.sdi 2 startup:
+           KH = 000002" - the ks homed at CM 2 and its DIB/KSA init
+           writes landed across the FW's low-CM builder table (the
+           zero+rebuild collateral at pcs 144452/144454).  The raw
+           KIA now lives in kia; kg only ever holds a verified,
+           shifted, sane base. */
+        if (GETW (ki + KI_CHK) != (kia - 1))            /* verify offset */
             continue;                                   /* A224: REJECT, don't return it!
                                                            The old `break` exited the scan
                                                            with the UNVERIFIED, UNSHIFTED
@@ -155,7 +204,7 @@ for (ki = 0; ki < 20; ki = ki + 2) {                    /* search for KI structu
            020000 (a real KG word-offset) names an assignment; a
            negative KIA = consumed, skip; a tiny positive = the ki=0
            handshake token, skip. */
-        if ((int32) kg <= 0 || (int32) kg < 020000)     /* consumed, or the ki=0 token
+        if ((int32) kia <= 0 || (int32) kia < 020000)   /* consumed, or the ki=0 token
                                                            (A216: the A215 gate was inverted -
                                                            it REJECTED the real KI (0o51070 >=
                                                            020000) and PASSED the token (KIA=2,
@@ -166,8 +215,8 @@ for (ki = 0; ki < 20; ki = ki + 2) {                    /* search for KI structu
                                                            KIA = consumed; a tiny positive =
                                                            the handshake token. */
             continue;                                   /* keep scanning for the real KI */
-        PUTW (ki + KI_KIA, -kg);
-        kg = kg << 2;                                   /* convert to byte offset */
+        PUTW (ki + KI_KIA, -kia);
+        kg = kia << 2;                                  /* convert to byte offset */
         *run = (ki == 4);                               /* run if not diagnostic startup */
         break;
         }
@@ -386,6 +435,19 @@ if (Q_LOCKED (q + Q_HEAD)) {                            /* check if queue locked
     sim_printf ("kg_receive: queue at address %06o is locked\n", q);
     return 0;
     }
+/* A305: THE C-SIDE HALF OF THE DANCE.  Same ranges as hsc_mem.c's
+   a305_note: any dequeue attempt on the KG/KSA/queue structures gets
+   the full state (raw head/tail words, the decoded item, its link)
+   with a sim_gtime stamp (sim_debug carries DBG(t) into ReproKH_*),
+   so the anchor-consumption race is visible against the FW's staging
+   writes in cmemwr's A305 lines. */
+if ((q >= 0155040 && q <= 0155377) ||
+    (q >= 0045620 && q <= 0046377) ||
+    (q >= 0043000 && q <= 0043100)) {
+    uint32 h = GETW (q), t = GETW (q + 2);
+    sim_debug (KG_DBG_TRC, &pio_dev,
+        "A305: RCV q=%06o head=%06o tail=%06o\n", q, h, t);
+    }
 if (Q_EMPTY (q + Q_HEAD))                               /* check if queue empty */
     return 0;
 itm = GETP (q + Q_HEAD);
@@ -406,6 +468,11 @@ if ((itm == 0) || (itm & 1) ||
         q, itm);
     return 0;
     }
+if ((q >= 0155040 && q <= 0155377) ||
+    (q >= 0045620 && q <= 0046377) ||
+    (q >= 0043000 && q <= 0043100))                     /* A305: the dequeue detail */
+    sim_debug (KG_DBG_TRC, &pio_dev,
+        "A305: DEQ q=%06o itm=%06o link=%06o\n", q, itm, GETP (itm));
 PUTP (q + Q_HEAD, GETP (itm));                          /* point queue head to next item */
 if (GETP (itm) == 0)                                    /* no next item? */
     PUTP (q + Q_TAIL, 0);                               /* queue now empty */
@@ -419,6 +486,13 @@ return itm;
 void kg_send (uint32 q, uint32 itm)
 {
 uint32 qh, qt, qn, qf, tq, sq, mask, pcb, i;
+
+if ((q >= 0155040 && q <= 0155377) ||
+    (q >= 0045620 && q <= 0046375) ||
+    (q >= 0043000 && q <= 0043100))                     /* A305: the enqueue detail */
+    sim_debug (KG_DBG_TRC, &pio_dev,
+        "A305: SND q=%06o itm=%06o head=%06o tail=%06o\n",
+        q, itm, GETW (q), GETW (q + 2));
 
 if (Q_LOCKED (q + Q_HEAD)) {
     sim_debug (KG_DBG_TRC, &pio_dev, "kg_send: queue at %06o locked (latched)\n", q);

@@ -177,6 +177,7 @@ DIB cwin_dib = { IOBA_CWIN, IOLN_CWIN, &cwin_rd, &cwin_wr, 0 };
 DEBTAB pio_debug[] = {
     { "REG",  DBG_REG,   "register access" },
     { "CMWIN", DBG_CWIN, "window translation + WADR/doorbell trace" },
+    { "TRC",  KG_DBG_TRC, "A305: C-side queue ops + the A249d/A253 gates (hsc_kg.c)" },
     { 0 }
 };
 
@@ -353,7 +354,6 @@ switch (rg) {                                           /* decode pa<2:1> */
         *data = (EADR >> 16) & 077;
         sim_debug (DBG_REG, &pio_dev, "high error rd: %o\n", *data);
         return SCPE_OK;
-
     case 020:                                           /* Pio CSR */
         *data = PCSR | PCSR_ENA;
         if (CPUT (CPUT_HSC40))                          /* set HSC type bits */
@@ -362,6 +362,19 @@ switch (rg) {                                           /* decode pa<2:1> */
             *data = *data | PCSR_HSC60;
         if (CPUT (CPUT_HSC90))
             *data = *data | PCSR_HSC90;
+        /* A287 v2 (Dana's "are we playing with the lock before we're
+           up?"): PIOCSR<0> = LCK ENA = an ENABLE, per iopage.md ("Control-
+           Bus lock cycle / atomic TAS") and svc.txt: the FW sets it to
+           request that the NEXT Control-Bus cycle be a lock cycle, and
+           it is HARDWARE that performs the atomic TAS on the window
+           access.  The enable bit belongs to the FW - it clears it
+           itself (BIC #1,@#170040).  v1 cleared it on the CSR READ-back,
+           so the FW's poll saw the bit self-clear and could read that as
+           a lock failure; interfering with a register the FW owns is the
+           same class of bug as the old WADR echo.  DO NOT auto-clear on
+           CSR read: echo the bit as the FW set it.  The lock/grant
+           behavior lives ONLY on the window access (cwin_rd), where the
+           FW actually performs the TAS. */
         sim_debug (DBG_REG, &pio_dev, "Pio CSR rd: %o\n", *data);
         return SCPE_OK;
 
@@ -372,6 +385,32 @@ switch (rg) {                                           /* decode pa<2:1> */
         if (pio_unit.flags & UNIT_ONL)                  /* HSC online? */
             *data = *data | SDR_SW2;                    /* online switch pressed */
         sim_debug (DBG_REG, &pio_dev, "SDR rd: %o\n", *data);
+        {                                               /* A289: THE PARK-PC WITNESS.
+                                                           The OCP fault blink loop polls SDR
+                                                           with no trap/memory activity, so
+                                                           neither the dispatch trace nor the
+                                                           memory-write log names its PC.  When
+                                                           the same SDR value is read back N
+                                                           times in a row (a spin, not a poll
+                                                           of a changing register), print the
+                                                           CPU PC ONCE - that is the blink-loop
+                                                           location, which tells us whether we
+                                                           are in the ROM ERRDISP (0174xxx) or
+                                                           somewhere else. */
+            extern int16 inst_pc;
+            static int32 a289_last = -1, a289_count = 0, a289_done = 0;
+            if ((int32) *data == a289_last && !a289_done) {
+                if (++a289_count == 2000) {
+                    sim_debug (DBG_REG, &pio_dev,
+                        "A289: SDR spin at pc=%o val=%o (blink-loop witness)\n",
+                        (unsigned) inst_pc, *data);
+                    a289_done = 1;
+                    }
+                }
+            else if ((int32) *data != a289_last)
+                a289_count = 0;
+            a289_last = *data;
+            }
         return SCPE_OK;
 
     case 022:                                           /* K init reg - NI */
@@ -657,6 +696,43 @@ else {
     sim_printf ("Error: %o is not mem addr\n", pa);
     return SCPE_NXM;
     }
+/* A287 v2 (Dana's "are we playing with the lock before we're up?"):
+   PIOCSR<0> (LCK ENA) asks hardware to make the next Control-Bus cycle
+   a lock cycle.  On real hardware the atomic TAS happens INSIDE the
+   window access; the enable bit is the FW's to set and clear (BIC #1).
+   This box has a single Control-Bus requester (the one emulated port),
+   so the window read always wins the lock immediately and returns the
+   real cell - the SDILAMP "NEG; BVS" retry never fires, which is the
+   real single-requester fast path.  CRITICAL: do NOT touch PCSR here or
+   on the CSR read (v1 did, and clearing a FW-owned enable is the same
+   class as the old WADR echo - interference).  If the lock enable is
+   set we log it once for visibility but leave the register alone. */
+if (PCSR & PCSR_LCK) {
+    sim_debug (DBG_CWIN, &pio_dev,
+        "A287v2: window rd pa=%o under LCK-ENA (passthrough, PCSR untouched)\n", pa);
+    }
+/* A291: THE WALKER TRACE.  The SDI task's structure walk lives in the
+   0400-0416 loop (cont68/71: 0400 CMP -(R4),-(R4) ; 0410 CMP -(R4),-(R4) ;
+   0412 MOV (R4)+,R1 ; 0414 BIT (R4)+,R3).  It reads CM through window 0
+   and, at the crash, jumps from the window's HEAD (155000-155022, values
+   100000/0) to the window's TAIL (155774/155776 = 031463 free-fill) and
+   dies.  We need the register state (R4 = the walking pointer) and the
+   cell value that drives the jump.  Log every window read made from the
+   0400-0416 loop with inst_pc, R4, R1, R3 and the value: the transition
+   from head to tail will show whether a link in a head cell pointed at
+   155774 or R4 wrapped/decremented past the window base.  (inst_pc is
+   int16 -> cast to uint16; pcs 0400-0416 are small so no overflow, but
+   keep the idiom.) */
+{
+    extern int16 inst_pc;
+    extern int32 R[];                                   /* R[4] = the walk pointer */
+    uint16 pc16 = (uint16) inst_pc;
+    if (pc16 >= 0400 && pc16 <= 0416) {
+        sim_debug (DBG_CWIN, &pio_dev,
+            "A291: walker pc=%o pa=%o val=%o R4=%o R1=%o R3=%o\n",
+            (unsigned) pc16, pa, *data, (unsigned) R[4], (unsigned) R[1], (unsigned) R[3]);
+        }
+    }
 {                                                       /* A160f: DROP THE BELL ON THE HANDLER'S
                                                            FIRST REACH INTO OUR CONTROL AREA.
                                                            Gen 64's A208d trace: our completion
@@ -697,6 +773,65 @@ else {
 sim_debug (DBG_CWIN, &pio_dev, "CWIN rd va=%o pa=%o = %o (set=%o wadr=%o)\n",
     va, pa, *data, WINDR, WADR[WINDR][rg]);
 return SCPE_OK;
+}
+
+/* A301 v2 (EXPERIMENT - THEORY VALIDATION, NOT THE FIX): gen 175's
+   history ring + the FW crash dump proved the exec dispatcher resumes
+   SRV$EVTGO by design at pc 0376 with R4 = the window-segment top,
+   R3 = 043066, R1 = 160200 (a deliberately cooked frame from the VA
+   142630 context restorer) - the backward walk is MEANT to descend the
+   whole CM window page skipping zero/non-matching (name,mask) pairs
+   down to the 7174 sentinel.  But CMSPLIT clears only its allocated
+   block (~182 words of the 512-word page), leaving boot mem-test
+   residue 031463 at the page tail (155774/155776): the walk reads it,
+   its BIT vs R3 matches, the pass dispatches EMT 60 on a garbage name,
+   and the window-interlock read protocol (BIS #1,@#170040 then
+   MOV @R1,R5 at 11770) wraps.  If this theory is right, a tail that is
+   zero on healthy hardware lets the boot sail past the vec-4.
+   v1 lesson (gen 177): at CALL EXIT the window registers hold count
+   garbage, so translating R3 there is useless - capture the page DURING
+   the clear.  This tracker rides CMSPLIT's own CLR (R3)+ (pcs
+   0144452/0144454) in cwin_wr: the zero-word write pa IS the true CM
+   cell; on every write we remember (page base, next free offset), on a
+   page CROSSING we zero the previous page's remainder, and at the call
+   epilogue (a301_flush_clear_tail, called from pc 0144464 in
+   pdp11_cpu.c) we flush the final page.  SCAFFOLDING ONLY - the real
+   fix is block-size / KG-pool related; this experiment exists to close
+   the causal chain, and ships off. */
+static int32 a301_base = -1;                            /* tracked CM page base */
+static int32 a301_nextw = 0;                            /* next free word offset */
+static void a301_flush_page (int32 base, int32 nextw)
+{
+int32 w;
+if (base < 0) return;
+/* GEN178 lesson: NOT every CMSPLIT clear wants a full-page zero.  The
+   very first call cleared a block at CM page 0, and the flush zeroed
+   0144..01776 - right over the exec's low-CM KG/KSA builder table (and
+   the boot fell into the OCP maintenance loop: KINI reset + SDR spin
+   forever).  The window-walk wake segments live in the pool ARENA at
+   CM >= 0100000 (the 155000 family) - flush only those pages. */
+if (base < 0100000) {
+    sim_debug (DBG_CWIN, &pio_dev,
+        "A301: page %o below pool arena - tail left alone\n", base);
+    return;
+    }
+/* WITNESS ONLY (gen 179 verdict): the blanket fill keeps stomping live
+   structures the FW deliberately left in place (page 0 KG table in gen
+   178 -> maintenance loop; page 100000 KSA neighbourhood in gen 179 ->
+   maintenance loop again).  CMSPLIT's clear boundary IS deliberate:
+   the FW clears exactly the block it owns and the residue beyond was
+   never its business.  The wake-walk hitting residue is therefore NOT
+   a missing-tail problem; the size/shape mismatch is upstream (what
+   the walk expects of the segment vs what CMSPLIT was asked to build).
+   Log what we WOULD zero, change nothing. */
+sim_debug (DBG_CWIN, &pio_dev,
+    "A301: (witness) would zero page %o CM %o..%o\n", base, nextw, base + 01776);
+}
+void a301_flush_clear_tail (void)
+{
+a301_flush_page (a301_base, a301_nextw);
+a301_base = -1;
+a301_nextw = 0;
 }
 
 t_stat cwin_wr (int32 data, int32 va, int32 access)
@@ -744,10 +879,47 @@ if (ADDR_IS_CMEM (pa)) {                                /* memory address? */
         KINI = data & 0177777;
         sim_debug (DBG_CWIN, &pio_dev, "A238: KINI mirror (window wr 142000 <- %o)\n", KINI);
         }
+    /* A302: WHO GAVE THE SWEEP A CM WINDOW?  Hypothesis: the boot mem-
+       test sweep (VA 034140-034276) destructively fills all it can map -
+       on real hardware its scratch window NXMs (or maps nowhere useful),
+       so CM pool pages stay power-on zero, which is WHY CMSPLIT can get
+       away with clearing only its own block and nobody cares about the
+       tail.  On our sim the sweep writes CM (the 'CMEM wr = 146314/
+       031463 at 34270' stream) THROUGH a WADR binding - trace exactly
+       which binding it uses, once per binding change, so we can compare
+       against what the ROMs/INIPIO would have set. */
+    if ((uint16) inst_pc >= 034140 && (uint16) inst_pc <= 034276) {
+        static int32 a302_last = -1;
+        int32 key = (WINDR << 20) | (rg << 17) | WADR[WINDR][rg];
+        if (key != a302_last) {
+            a302_last = key;
+            sim_debug (DBG_CWIN, &pio_dev,
+                "A302: sweep CM map: win=%o rg=%o WADR=%o -> pa=%o at pc=%o\n",
+                WINDR, rg, WADR[WINDR][rg], pa, (unsigned)(uint16) inst_pc);
+            }
+        }
     if (access == WRITEB)
         hsc_WrMemB (pa, data);
     else
         hsc_WrMemW (pa, data);
+    /* A301 v2: ride CMSPLIT's own CLR (R3)+ (pcs 0144452/0144454): the
+       write's pa IS the true CM cell - no register guessing.  Track
+       (page base, next free offset); page-crossing flushes the previous
+       page's remainder; the call epilogue (a301_flush_clear_tail at pc
+       0144464) flushes the final page.  See the A301 v2 block below. */
+    if (data == 0 && (((uint16) inst_pc == 0144452) ||
+                      ((uint16) inst_pc == 0144454))) {
+        int32 off = pa - CMEMBASE;                      /* CM array offset (pa is global) */
+        int32 base = off & ~01777;
+        int32 nextw = (off - base) + ((access == WRITEB) ? 1 : 2);
+        if (a301_base >= 0 && base != a301_base) {
+            a301_flush_page (a301_base, a301_nextw);
+            sim_debug (DBG_CWIN, &pio_dev,
+                "A301: page cross %o -> %o\n", a301_base, base);
+            }
+        a301_base = base;
+        a301_nextw = nextw;
+        }
     }
 else {
     sim_printf ("Error: %o is not mem addr\n", pa);
@@ -795,10 +967,11 @@ if (mapen) {                                            /* use reloc? */
         fbuf[(da + i)] = ReadB ((ma + i));
     }
 else {
-    for (i = 0; i < ln; i++)
+	for (i = 0; i < ln; i++)
         fbuf[(da + i)] = PReadB ((ma + i));
     }
 }
+
 
 void fl_read (UNIT *uptr, int32 blk, int32 sz, int32 ma, t_bool mapen)
 {

@@ -52,8 +52,8 @@
 #define GETB(off)       RdxMemB (CM, off)
 #define GETW(off)       RdxMemW (CM, off)
 #define GETL(off)       ((GETW (off + 2) << 16) | GETW (off))
-#define PUTB(off, val)  WrxMemB (CM, off, val)
-#define PUTW(off, val)  WrxMemW (CM, off, val)
+#define PUTB(off, val)  (hsc_cmw_note (off, val, 1), WrxMemB (CM, off, val))
+#define PUTW(off, val)  (hsc_cmw_note (off, val, 2), WrxMemW (CM, off, val))
 #define PUTL(off, val)  PUTW (off + 2, (val >> 16)); PUTW (off, (val & 0177777))
 #define GETP(off)       ((GETW (off) & 0077776) ? (GETW (off) << 2) : GETW (off))
 #define PUTP(off, val)  PUTW (off, (val >> 2))
@@ -217,6 +217,10 @@
 
 #define KG_DBG_TRC      0x1000                          /* trace routine calls */
 #define KG_DBG_STRUCT   0x2000                          /* dump structures */
+
+/* A270: the C-side CM write ledger (the trace lives in hsc_kg.c) */
+
+void hsc_cmw_note (uint32 off, uint32 val, int w);
 
 /* A160b: THE K.CI's OWN LEVEL-7 INTERRUPT LINE.
    A160 originally rang the port's doorbell as int_req[7] |= INT_PIR7

@@ -143,11 +143,33 @@ extern t_stat APR_rd (int32 *data, int32 addr, int32 access);
 extern t_stat APR_wr (int32 data, int32 addr, int32 access);
 extern t_stat MMR012_rd (int32 *data, int32 addr, int32 access);
 extern t_stat MMR012_wr (int32 data, int32 addr, int32 access);
+extern int32 MMR0;                                      /* A265: HSC MMR3 gate (MMR0<MME>) */
 extern t_stat MMR3_rd (int32 *data, int32 addr, int32 access);
 extern t_stat MMR3_wr (int32 data, int32 addr, int32 access);
 extern t_stat ubm_rd (int32 *data, int32 addr, int32 access);
 extern t_stat ubm_wr (int32 data, int32 addr, int32 access);
 extern void put_PIRQ (int32 val);
+
+#ifdef HSC
+/* A307: THE CACHE-TEST OBSERVER.  The boot's SINI "J11 cache disabled
+   due to failure" = one of INICAC's CCR/CHMR diagnostics failing.  Our
+   CPUJ CCR is a bare RW register and CHMR reads as HITMISS|010 (the
+   11/8X crutch) - which accidentally satisfies the STATIC checks but
+   not the DYNAMIC ones (the bulk read loops that expect the hit
+   pattern to MOVE).  Before modeling the real 4Kword direct-mapped
+   cache (HS571 TM 9.4.5: 12-bit index / 9-bit label, 29-bit entries,
+   Table 9-7 response matrix), watch the dialogue: every CCR write and
+   every CHMR/MSER access with the pc and live value.  These registers
+   are touched ONLY by the diagnostics, so the volume is tiny. */
+extern int16 inst_pc;
+extern FILE *sim_log;
+static void a307_note (const char *what, int32 pa, int32 val)
+{
+if (sim_log)
+    fprintf (sim_log, "A307: %s %06o = %06o at %o\n",
+        what, pa, val & 0177777, (uint16) inst_pc);
+}
+#endif
 
 /* Fixed I/O address table entries */
 
@@ -756,10 +778,16 @@ t_stat CPUJ_rd (int32 *data, int32 pa, int32 access)
 switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
 
     case 002:                                           /* MEMERR */
+#ifdef HSC
+        a307_note ("MSER rd", pa, MEMERR);              /* A307: INICAC's MSER checks */
+#endif
         *data = MEMERR;
         return SCPE_OK;
 
     case 003:                                           /* CCR */
+#ifdef HSC
+        a307_note ("CCR rd", pa, CCR);                  /* A307: the readback walk */
+#endif
         *data = CCR;
         return SCPE_OK;
 
@@ -778,6 +806,9 @@ switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
         return SCPE_OK;
 
     case 005:                                           /* Hit/miss */
+#ifdef HSC
+        a307_note ("CHMR rd", pa, HITMISS | 010);       /* A307: the value the FW sees */
+#endif
         if (CPUT (CPUT_73B))                            /* must be 0 for 73B */
             *data = 0;
         else *data = HITMISS | 010;                     /* must be nz for 11/8X */
@@ -790,10 +821,20 @@ switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
     case 015:                                           /* PIRQ */
         *data = PIRQ;
         return SCPE_OK;
+
+    /* A268: 17777774 IS ABSENT ON THE J-11 - PER THE J-11 PR.  The
+           J-11 Programmers Reference sec 11.0 lists the Stack Limit
+           Register (17777774) and Micro Break Register (17777770) among
+           the 11/70 features "the J-11 does NOT contain".  The HSC's
+           P.ioj IS a J-11, so both cells are absent -> NXM in every
+           state (MMU off or on).  A263's MMR3 alias (and its A265 MMU
+           gate) are retired: the boot test's @#177774 probe needs the
+           NXM (SP 774->770 + error-addr latch), and the SDI task's
+           register-page scan expects absent cells as it walks down. */
         }                                               /* end switch PA */
 
-*data = 0;
-return SCPE_NXM;                                        /* unimplemented */
+    *data = 0;
+    return SCPE_NXM;                                        /* unimplemented */
 }
 
 t_stat CPUJ_wr (int32 data, int32 pa, int32 access)
@@ -801,10 +842,16 @@ t_stat CPUJ_wr (int32 data, int32 pa, int32 access)
 switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
 
     case 002:                                           /* MEMERR */
+#ifdef HSC
+        a307_note ("MSER wr", pa, MEMERR);              /* A307: the clear + prior state */
+#endif
         MEMERR = 0;
         return SCPE_OK;
 
     case 003:                                           /* CCR */
+#ifdef HSC
+        a307_note ("CCR wr", pa, data);                 /* A307: every diagnostic write */
+#endif
         ODD_MRG (CCR, data);
         CCR = data;
         return SCPE_OK;
@@ -824,9 +871,10 @@ switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
         ODD_SHF (data);
         put_PIRQ (data);
         return SCPE_OK;
+
         }                                               /* end switch pa */
 
-return SCPE_NXM;                                        /* unimplemented */
+    return SCPE_NXM;                                        /* unimplemented */
 }
 
 /* Board control registers - KDF11B */

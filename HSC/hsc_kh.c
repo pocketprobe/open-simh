@@ -56,6 +56,11 @@ int32 kh_rbdelay = 0;                                  /* A255: the deferred-rin
                                                            arrived frame batch (the honest
                                                            hardware turnaround: real CI loops
                                                            take real time; UDP echoes do not) */
+int32 kh_ki_ack = 0;                                   /* A276: the KI-ack toggle (GEN 151 = 0
+                                                          = THE NO-TOUCH TEST; flip to 1 to
+                                                          restore the A275 acks) (1 = ack
+                                                          the KI handshakes, 0 = the no-touch
+                                                          test - see the consume site) */
 /* A237 RETIRED (the A254 sweep): the one-per-wait latch - the FW's
    explicit-wait flag, set by the A182 WADR7 0165000 heuristic
    (hsc70_pio.c).  It was a scaffold that accidentally synchronized
@@ -575,11 +580,25 @@ if (act == K_RUN) {
     if (kg_new >= 0100000)
         kh_dib.cma = kg_new;                            /* the FW's assignment wins */
     sim_debug (DBG_TRC, &kh_dev, "K.ci startup: KH = %06o at %o\n", kh_dib.cma, (uint16)inst_pc);
-    /* A242: no pre-seeding - the FW owns its queue heads; the port
-       writes only its identity cells (KH$NAD/KG$VRS).  History: the
-       ledger (session 19, the A242 audit). */
-    PUTW (kh_dib.cma + KH_NAD, node);                   /* KH$NAD - CI node address */
-    PUTW (kh_dib.cma + KG_VRS, (3 << 8) | 73);          /* KG$VRS - version (DS = 3, MC = 73) */
+    /* A295: ONLY WRITE THE IDENTITY CELLS ON A VALID HOME.  A K_RUN that
+       finds no consumable KI (kg_new < 0o100000) leaves cma at its POWER-UP
+       value 0 - and the two PUTWs below then land at CM 0+KH_NAD / 0+KG_VRS,
+       spraying the port's identity over the exec's low-CM builder table.
+       Gen 170 caught the premature start live: the floppy/K.rx vec-230 storm
+       at t=11.4M fires the K-module init EARLY, before the exec has built
+       the KG home; kg_init fails, cma stays 0, "K.ci startup: KH = 000000"
+       and KGW2 writes 000044=001511 / 000164=000002 - poison in low CM.
+       The REAL home (KH=144400) only appears at t=17.7M.  The A250 rule
+       already says a failed K_RUN "must leave the port DEAD" - honour it for
+       the writes too: no valid home, no cma-relative writes.  (The port
+       arms and rx-enables below are already gated on kg_new >= o100000.) */
+    if (kg_new >= 0100000) {                            /* A295: homed -> write identity */
+        /* A242: no pre-seeding - the FW owns its queue heads; the port
+           writes only its identity cells (KH$NAD/KG$VRS).  History: the
+           ledger (session 19, the A242 audit). */
+        PUTW (kh_dib.cma + KH_NAD, node);               /* KH$NAD - CI node address */
+        PUTW (kh_dib.cma + KG_VRS, (3 << 8) | 73);      /* KG$VRS - version (DS = 3, MC = 73) */
+        }
     /* A250: ARM ONLY ON THE REAL ENABLE - a K_RUN that HOMED the port
        (kg_init returned a sane KG base = a consumable KI was found).
        The FW's true enable = the K-bus handshake at the end of CIMGR
@@ -1961,8 +1980,37 @@ if (kh_rbdelay) {
                                                            < 0200000 guard keeps a
                                                            bogus high KIA from the
                                                            rehome arithmetic below) */
-                (GETW (ki + KI_CHK) == (kia - 1))) {    /* the check value guards the pair */
-                PUTW (ki + KI_KIA, -kia);              /* THE CONSUME - what the FW polls for */
+                ((GETW (ki + KI_CHK) == (kia - 1)) ||   /* the check value guards the pair */
+                 /* A275: THE REBUILT-FORM HANDSHAKE.  The FW's later rebuilds
+                    change the CHK convention: the frozen KI@4 carries
+                    (KIA=144570, CHK=033207) - the KIA names a K-region
+                    pointer, the CHK names the descriptor-arena (the same
+                    033xxx the FW's window table targets) - CHK != KIA-1 BY
+                    DESIGN, and the FW still polls the KIA cell for the
+                    negation (its handshake contract, unchanged).  Our old
+                    guard rejected the rebuilt form forever: the handshake
+                    starved, and the FW's SDI-era dispatch degraded to
+                    handing the UN-ACKED TOKEN (KIA=2) to the task (the
+                    A271 ledger's r4=2 at the fatal RTI!), whose walk then
+                    probed from R4=2, wrapped into the I/O-page top, and
+                    hit the arbiter's repeat-violation on the boot-seeded
+                    record (PA 26726 = 177774) - THE CRASH WALL.  The
+                    rebuilt form: a KIA in the K-region range with a CHK
+                    naming a real low-CM structure.  The consume = the ack
+                    ONLY - no rehome (A269 stands: the KG base never moves). */
+                 ((kia >= 0140000) && (kia < 0170000) &&
+                  (GETW (ki + KI_CHK) >= 010000) && (GETW (ki + KI_CHK) < 040000)))) {
+                if (kh_ki_ack)                         /* A276: THE ACK TOGGLE - the
+                                                          "should we touch the pool at
+                                                          all" A/B.  Gen 150: 1334 acks
+                                                          into CM 010, t=17.6M to 50.8M
+                                                          (the crash tail), never converging.
+                                                          OFF = the FW starves (the
+                                                          005301-class = keep it) or the
+                                                          wall shifts (the touch = a live
+                                                          variable) or nothing (the token-
+                                                          gift = the FW's own bookkeeping). */
+                    PUTW (ki + KI_KIA, -kia);          /* THE CONSUME - what the FW polls for */
                 /* A210: ONLY A SANE KG BASE REASSIGNS THE PORT.  Gen 76:
                    the FW's re-init KI carries KIA=2 -> 2<<2 = CM 8, which
                    is NOT a KG base (a KG spans thousands of bytes; CM 8
@@ -1982,19 +2030,18 @@ if (kh_rbdelay) {
                    the rehome gate now carries the >= 020000 KIA floor
                    itself (a token KIA=2 lands here and is rejected
                    BEFORE the base test - the consume already fired). */
-                if ((kia >= 020000) &&                  /* A218: a REAL KG word-offset... */
-                    ((kia << 2) >= 0100000) &&          /* a KG needs real space */
-                    ((uint32)(kia << 2) != kh_dib.cma)) {
-                    kh_dib.cma = kia << 2;             /* the FW's assignment wins */
-                    kh = kh_dib.cma;
-                    PUTW (kh + KH_3WK, 0);             /* A209: the work/event queue heads */
-                    PUTW (kh + KH_2WK, 0);             /*        are the port's bring-up duty */
-                    PUTW (kh + KH_1WK, 0);             /*        (empty = low byte 0 = the FW's */
-                    PUTW (kh + KH_0WK, 0);             /*        checker's requirement); the FW's */
-                    PUTW (kh + KH_EQ, 0);              /*        inserts repopulate from scratch */
-                    PUTW (kh + KH_NAD, ci_get_node (&kh_unit));
-                    PUTW (kh + KG_VRS, (3 << 8) | 73);
-                    }
+                /* A269: THE REHOME IS JETTISONED (Kyle's call - "another
+                   scaffold causing a pressure point").  The greens proved
+                   the KG base NEVER moves (the diagnostic-era KG stayed
+                   at 144xxx through the FW's whole init cascade), so a
+                   legitimate reassignment has never been observed - the
+                   rehome is a standing corruption risk (A209 v2's cma=8
+                   moved KH$NAD/KG$VRS into the FW builder's stride and
+                   bugchecked 005301; only the A210/A218 gates kept it
+                   leashed).  The heartbeat keeps ONLY the consume (the
+                   handshake the FW polls for).  If the FW ever genuinely
+                   reassigns the KG base, the logs will show an unconsumed
+                   KI polling loop and we revisit with evidence. */
                 }
             }
         }
