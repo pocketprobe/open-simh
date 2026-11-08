@@ -1324,6 +1324,35 @@ while (reason == 0)  {
             (unsigned) R[6], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
 #endif
 #ifdef HSC
+    /* A348 (gen-273 CAMERA): THE LOAD ABORT LANDS - THE ERROR CLASS +
+       THE BOUND CHECK.  The gen-272 film (fl lane) + the parked RAM:
+       EXEC.INI loads sector-by-sector at PM 044000 (LBN 77 onward,
+       MADR-DMA byte-exact in RAM - the cache/DMA path exonerated
+       twice), EXEC RUNS (the A347 "land" = EXEC's arriving image; it
+       rebuilds per boot because it IS the file), the loader probes the
+       next files' headers (SUBLBI LBN 139, HSCODT LBN 154 - the
+       track-4/5 single-sector reads), then the FW's own driver raises
+       an error: force-ints from pcs 041236/042724 (INIKLD's driver
+       land, the CONSEQUENCE not the cause), the error dispatcher at
+       041212-041244 (CMPB #15/#16,R4 - error-class counters at
+       044237/044240/044241), the error report at 041264 (R1=[0412],
+       R4=[0410] - THE ERROR CODE CELLS - then the ROM service JSR),
+       and the 042660 land's bound check: JSR @#041754 / BCC /
+       SUB #6,R3 / CMP (R3),#156000 / BGT 042710 - a backward walk of
+       6-byte entries below 043704 demanding <= 0o156000 (the manual's
+       fault-22 "below address 00160000" family).  The failing cells
+       are zeroed post-mortem at the park - film them in flight: the
+       041264 fetch prints R4 = the class, R1 = the arg; the 042732
+       fetch prints R3 = the offending entry.  */
+    if (sim_log &&
+        ((((uint16) inst_pc >= 041200) && ((uint16) inst_pc <= 041330)) ||
+         (((uint16) inst_pc >= 042600) && ((uint16) inst_pc <= 042770))))
+        fprintf (sim_log, "A348: abort pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o\n",
+            (uint16) inst_pc, IR & 0177777,
+            (unsigned) R[6], (unsigned) R[0], (unsigned) R[1],
+            (unsigned) R[2], (unsigned) R[3], (unsigned) R[4]);
+#endif
+#ifdef HSC
     /* A347 (gen-271 CAMERA): THE EMT-14 LOADER LAND - THE VERSION GATE.
        The gen-270 film + the parked-sim RAM dump: after the staging payoff
        (RTI-launched service at 031636) the FW runs the second K-walk (all
