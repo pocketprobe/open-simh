@@ -3308,6 +3308,22 @@ if ((va & 1) && CPUT (HAS_ODD)) {                       /* odd address? */
 pa = relocR (va);                                       /* relocate */
 #ifdef HSC
 hsc_cur_va = va;                                        /* A261: for the NXM witness */
+/* A353 (gen-278 CAMERA): THE ANSWER WINDOW, READ SIDE.  The gen-277
+   film: after the command block lands in the 060000 window (the MOV
+   (R1)+,(R2)+ block move at 040456 - 7 words from [40510]:
+   240,240,240,240,13705,177752 - the -26 is a COMMAND WORD, not a
+   seed!), the loop at 040462-040470 does TST x(R3) / TST (R3)+ /
+   JSR the waiter per word, R3 walking va 020000-020016 (the A344
+   K-structure land!) and R4 walking a 7-entry table at 040526 (+4).
+   THE ANSWERS ARE EXPECTED IN THE 020000 WINDOW.  This trap prints
+   every READ of va 020000-020030 (value+pc) - the TSTs themselves
+   fuel it; the cells' values per poll, and the moment one changes
+   (or never does), go on film.  A351's echo RETRACTED this gen (the
+   block move re-owns the 060012 word every round; an echo there can
+   only corrupt a command). */
+if (((va & 0177777) >= 020000) && ((va & 0177777) < 020030) && sim_log)
+    fprintf (sim_log, "A353: ansrd va=%o = %o at pc=%o\n",
+        va & 0177777, PReadW (pa), (uint16) inst_pc);
 #endif
 if (BPT_SUMM_RD &&
     (sim_brk_test (va & 0177777, BPT_RDVIR) ||
@@ -3559,11 +3575,14 @@ if (((va & 0177777) >= 060000) && ((va & 0177777) < 060100) && sim_log)
    VANISH, the 7 rounds collapse to first-try passes, and the boot
    proceeds into the WCS download proper (the .WCS bytes finally
    read - the vec-100 count jumps; 013440 microwords appear in PM). */
-if (((va & 0177777) == 060012) && ((data & 0177777) == 0177752)) {
-    PWriteW (026, pa);                                 /* the echo: NEG(-0o26) */
-    if (sim_log)
-        fprintf (sim_log, "A351: WCS seed-echo pa=%o 177752 -> 000026 at pc=%o\n",
-            pa, (uint16) inst_pc);
+if (((va & 0177777) == 060012) && ((data & 0177777) == 0177752) && sim_log) {
+    /* A351 RETRACTED (gen-278): the gen-277 film proved 040456 = the
+       command block MOVE (MOV (R1)+,(R2)+, 7 words from [40510]) - the
+       -26 is a COMMAND WORD, not a seed; the echo could only corrupt
+       it (and the gen-276 boot confirmed: the echo fired 7/7 and the
+       handshake still failed).  Print-only now. */
+    fprintf (sim_log, "A351: (retracted) cmdword 177752 -> 060012 at pc=%o\n",
+        (uint16) inst_pc);
     }
 #endif
 if (BPT_SUMM_WR &&
