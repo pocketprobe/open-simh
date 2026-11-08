@@ -692,6 +692,56 @@ switch (rg) {                                           /* decode pa<2:1> */
                         kstr_ack[slot] = 1;
                         sim_debug (DBG_REG, &pio_dev,
                             "A343: run-ack armed slot %o\n", slot);
+                        /* A344: THE SATELLITE'S PROOF-OF-LIFE DMA (the
+                           handshake's second half).  Live-examined on the
+                           parked gen-266 sim (Dana's tmux 40:1.0): R4 =
+                           020004 (the seed cell), R5 = 177776 (-R3) -
+                           the CMP R5,(R4) at 040430 passes only when the
+                           satellite echoes the seed back NEGATED.  THE
+                           FILM FACT (264b census): the fills (40266/
+                           40272) and the CMP reads (40430/40456) are
+                           CMEM cycles - the walk's "buffer" is WINDOW 0
+                           into control memory, NOT program memory (124
+                           CMEM-STD reads vs 9 PM-MIR at the CMPs).  The
+                           geometry closes it completely: fills put
+                           125252/052525 at window words 0-1, the seed at
+                           word 2 = THE KI STRUCTURE'S KIA CELL (Burke's
+                           2023 k_init_common scanned this same structure
+                           and negated word 2 as the "consume" - an
+                           independent derivation from the FAILSAFE boot;
+                           his era's sim never passed INICAC, so his
+                           notes are hints, while OUR real-boot film is
+                           the authority - Dana's strata caution).  The
+                           v1 relocW translation was WRONG (VA 0o20004
+                           maps the IO window, not mem).  v2: perform the
+                           consume through the FW's OWN path - cwin_rd/
+                           cwin_wr with va 0o20004 (rg 0, word 2) - the
+                           same window, the same live WADR set the FW's
+                           own next CMP read uses, so coherency is by
+                           construction.  Expected shape (falsifiable,
+                           gen-267): the 040430 CMP takes the BEQ 04464
+                           fast path on the first try - the gen-266 retry
+                           storms (the 0o702 loop, 10.75M polls) VANISH.
+                           The follow-on: the version/revision cells the
+                           FW reads back after the consume - Burke's
+                           failsafe-era candidates (KH+044 = version >=
+                           2.44/3.00, KH+0164, KH+074) and his CI-port
+                           read-back shape (vax780_ci.c MDATR synthesized
+                           revisions) are the hints; the real boot's film
+                           rules the values. */
+                        {
+                        int32 seed;
+                        if (cwin_rd (&seed, 0020004, 0) == SCPE_OK) {
+                            int32 neg = ((~seed) + 1) & 0177777;
+                            cwin_wr (neg, 0020004, 0);
+                            sim_debug (DBG_REG, &pio_dev,
+                                "A344: KIA consume (negate) slot %o seed=%o -> %o\n",
+                                slot, seed, neg);
+                            }
+                        else
+                            sim_debug (DBG_REG, &pio_dev,
+                                "A344: seed read failed - no consume\n");
+                        }
                         }
                     else if (action == K_HALT)
                         kstr_ack[slot] = 0;
