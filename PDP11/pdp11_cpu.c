@@ -1341,6 +1341,25 @@ while (reason == 0)  {
             (unsigned) R[2], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
 #endif
 #ifdef HSC
+    /* A354 (gen-279 CAMERA): THE WINDOW STUB.  The gen-278 film: the
+       65,536x poll of the identity cells executes FROM THE WINDOW
+       ITSELF - pcs 020006/020012 reading [020010]=0o177600 and
+       [020014]=0o177 - the satellite-side stub (in the window's CM
+       view) spinning until the module-structure cells get filled.
+       The KG grammar (hsc_kg.h): KG$TLK/SLT/TYP/VRS(=0o44, the
+       microcode version - the banked "KH+044 >= 2.44 K.ci"
+       candidate); the old A202 note: the FW builder's 0o26-strided
+       table across the same low-CM region.  Film the stub's own
+       instruction stream (fetches 020000-020030) - its compare
+       constants state the demanded identity values directly. */
+    if (sim_log &&
+        (((uint16) inst_pc >= 020000) && ((uint16) inst_pc <= 020030)))
+        fprintf (sim_log, "A354: stub pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
+            (uint16) inst_pc, IR & 0177777,
+            (unsigned) R[6], (unsigned) R[0], (unsigned) R[1],
+            (unsigned) R[2], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
+#endif
+#ifdef HSC
     /* A348 (gen-273 CAMERA): THE LOAD ABORT LANDS - THE ERROR CLASS +
        THE BOUND CHECK.  The gen-272 film (fl lane) + the parked RAM:
        EXEC.INI loads sector-by-sector at PM 044000 (LBN 77 onward,
@@ -3321,7 +3340,7 @@ hsc_cur_va = va;                                        /* A261: for the NXM wit
    (or never does), go on film.  A351's echo RETRACTED this gen (the
    block move re-owns the 060012 word every round; an echo there can
    only corrupt a command). */
-if (((va & 0177777) >= 020000) && ((va & 0177777) < 020030) && sim_log)
+if (((va & 0177777) >= 020000) && ((va & 0177777) < 020100) && sim_log)
     fprintf (sim_log, "A353: ansrd va=%o = %o at pc=%o\n",
         va & 0177777, PReadW (pa), (uint16) inst_pc);
 #endif
