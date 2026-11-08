@@ -728,9 +728,17 @@ BRKTYPTAB cpu_breakpoints [] = {
    to the debug sink (the console debug file) under its own switch -
    "set cpu debug=DISPATCH" - and silences it on the console. */
 #define DBG_DISPATCH    0x0001                          /* trap/vector dispatch */
+#define DBG_RELTRC      0x0002                          /* A342 (the film diet): the MMU/
+                                                           relocation cameras (A316/A325/
+                                                           A327PQR/A328b/A329) that used to
+                                                           fprintf the sim_log unconditionally
+                                                           (A333b alone was 7.5M lines of the
+                                                           gen-264b film) - forensic, off by
+                                                           default; see hsc70_defs.h */
 
 static DEBTAB cpu_debug[] = {
     { "DISPATCH", DBG_DISPATCH, "trap/vector dispatch trace" },
+    { "RELTRC", DBG_RELTRC, "A342: MMU/relocation cameras - forensic; off by default" },
     { NULL }
     };
 
@@ -3548,7 +3556,7 @@ else
         if (hsc_cch_byp != hsc_cch_byp_cam) {
             hsc_cch_byp_cam = hsc_cch_byp;
             if (sim_log)
-                fprintf (sim_log, "A333b: byp<-%d va=%o pdr=%06o pc=%o\n",
+                sim_debug (DBG_RELTRC, &cpu_dev, "A333b: byp<-%d va=%o pdr=%06o pc=%o\n",
                     hsc_cch_byp, va,
                     (MMR0 & MMR0_MME)?
                         (APRFILE[(va >> VA_V_APF) & 077] & 0177777): 0,
@@ -3585,7 +3593,7 @@ if ((va & 0177777) == 0177774) {
    consulted, and the pa it produced.  One run settles it. */
 if ((va & 0170000) == 0160000) {
     if (sim_log)
-        fprintf (sim_log, "A325: relocR va=%o mme=%d m22e=%d apridx=%o apr=%06o -> pa=%o at pc=%o\n",
+        sim_debug (DBG_RELTRC, &cpu_dev, "A325: relocR va=%o mme=%d m22e=%d apridx=%o apr=%06o -> pa=%o at pc=%o\n",
             va, (MMR0 & MMR0_MME) ? 1 : 0, (MMR3 & MMR3_M22E) ? 1 : 0,
             (va >> VA_V_APF) & 077, APRFILE[(va >> VA_V_APF) & 077],
             pa, (uint16) inst_pc);
@@ -3600,7 +3608,7 @@ if ((va & 0170000) == 0160000) {
   if (a316_now != a316_last) {
       a316_last = a316_now;
       if (sim_log)
-          fprintf (sim_log, "A316: MMU mode %s%s at va=%o pc=%o\n",
+          sim_debug (DBG_RELTRC, &cpu_dev, "A316: MMU mode %s%s at va=%o pc=%o\n",
               (a316_now & 1)? "ON": "off", (a316_now & 2)? " 22bit": " 18bit",
               va, (uint16) inst_pc);
       }
@@ -3615,7 +3623,7 @@ if ((va & 0170000) == 0160000) {
    APR file index consulted, the APR contents, and the resulting pa.
    One run settles the whole question. */
 if ((cm == MD_USR) && sim_log)
-    fprintf (sim_log, "A327Q: relocR va=%o mme=%d apridx=%o apr=%o -> pa=%o pc=%o\n",
+    sim_debug (DBG_RELTRC, &cpu_dev, "A327Q: relocR va=%o mme=%d apridx=%o apr=%o -> pa=%o pc=%o\n",
         va, (MMR0 & MMR0_MME) ? 1 : 0, (va >> VA_V_APF) & 077,
         APRFILE[(va >> VA_V_APF) & 077], pa, (uint16) inst_pc);
 #endif
@@ -3631,7 +3639,7 @@ if ((cm == MD_USR) && sim_log)
    PAR field ((apr >> 10) & 017777700) - straight from the code, no
    bit-math by hand. */
 if ((cm == MD_USR) && sim_log)
-    fprintf (sim_log, "A327R: relocR va=%o off=%o parfld=%o mme=%d at pc=%o\n",
+    sim_debug (DBG_RELTRC, &cpu_dev, "A327R: relocR va=%o off=%o parfld=%o mme=%d at pc=%o\n",
         va, va & VA_DF,
         (APRFILE[(va >> VA_V_APF) & 077] >> 10) & 017777700,
         (MMR0 & MMR0_MME) ? 1 : 0, (uint16) inst_pc);
@@ -3646,7 +3654,7 @@ if ((cm == MD_USR) && sim_log)
    and its word-idx at each user fetch: the cache can only confuse
    the two passes if the indexes collide, and the column decides. */
 if ((cm == MD_USR) && sim_log)
-    fprintf (sim_log, "A328b: relocR va=%o -> pa=%o (idx %o) pc=%o\n",
+    sim_debug (DBG_RELTRC, &cpu_dev, "A328b: relocR va=%o -> pa=%o (idx %o) pc=%o\n",
         va, pa, (pa >> 1) & 07777, (uint16) inst_pc);
 #endif
 return pa;
@@ -3775,7 +3783,7 @@ else
         if (hsc_cch_byp != hsc_cch_byp_cam) {
             hsc_cch_byp_cam = hsc_cch_byp;
             if (sim_log)
-                fprintf (sim_log, "A333b: byp<-%d va=%o pdr=%06o pc=%o\n",
+                sim_debug (DBG_RELTRC, &cpu_dev, "A333b: byp<-%d va=%o pdr=%06o pc=%o\n",
                     hsc_cch_byp, va,
                     (MMR0 & MMR0_MME)?
                         (APRFILE[(va >> VA_V_APF) & 077] & 0177777): 0,
@@ -3806,7 +3814,7 @@ if ((va & 0177777) == 0177774) {
    (the mirror) or something else entirely settles where the write lands. */
 if ((va & 0160000) == 0160000) {
     if (sim_log)
-        fprintf (sim_log, "A325W: relocW va=%o mme=%d m22e=%d apridx=%o apr=%06o -> pa=%o at pc=%o\n",
+        sim_debug (DBG_RELTRC, &cpu_dev, "A325W: relocW va=%o mme=%d m22e=%d apridx=%o apr=%06o -> pa=%o at pc=%o\n",
             va, (MMR0 & MMR0_MME) ? 1 : 0, (MMR3 & MMR3_M22E) ? 1 : 0,
             (va >> VA_V_APF) & 077, APRFILE[(va >> VA_V_APF) & 077],
             pa, (uint16) inst_pc);
@@ -3961,7 +3969,7 @@ switch ((pa >> 1) & 3) {                                /* decode pa<2:1> */
     extern void hsc_cch_pipe_kill (void);
     hsc_cch_pipe_kill ();                               /* the 5.4 PB fault, every MMR0 write */
     if (sim_log)
-        fprintf (sim_log, "A329: MMR0 wr kill data=%o at pc=%o\n",
+        sim_debug (DBG_RELTRC, &cpu_dev, "A329: MMR0 wr kill data=%o at pc=%o\n",
             data & 0177777, (uint16) inst_pc);
     }
 #endif
@@ -3990,7 +3998,7 @@ t_stat MMR3_wr (int32 data, int32 pa, int32 access)     /* MMR3 */
 extern void hsc_cch_pipe_kill (void);
 hsc_cch_pipe_kill ();                                   /* the 5.4 PB fault, every MMR3 write */
 if (sim_log)
-    fprintf (sim_log, "A329: MMR3 wr kill data=%o at pc=%o\n",
+    sim_debug (DBG_RELTRC, &cpu_dev, "A329: MMR3 wr kill data=%o at pc=%o\n",
         data & 0177777, (uint16) inst_pc);
 }
 #endif
@@ -4050,7 +4058,7 @@ int32 left, idx, curr;
 extern void hsc_cch_pipe_kill (void);
 hsc_cch_pipe_kill ();                                   /* the 5.4 PB fault, every PAR/PDR write */
 if (sim_log)
-    fprintf (sim_log, "A329: PAR/PDR wr kill pa=%o at pc=%o\n",
+    sim_debug (DBG_RELTRC, &cpu_dev, "A329: PAR/PDR wr kill pa=%o at pc=%o\n",
         pa & 017777777, (uint16) inst_pc);
 }
 #endif
@@ -4073,7 +4081,7 @@ if (access == WRITEB)
    engineered by the FW on purpose; the cross-gen va-100000 ->
    pa-100-vs-44000 divergence = the KIPAR4 story this films. */
 if (sim_log)
-    fprintf (sim_log, "A316: %s wr pa=%06o idx=%02o: %06o -> %06o at %o\n",
+    sim_debug (DBG_RELTRC, &cpu_dev, "A316: %s wr pa=%06o idx=%02o: %06o -> %06o at %o\n",
         left ? "PAR" : "PDR", pa, idx, curr,
         left ? (data & cpu_tab[cpu_model].par)
              : (data & cpu_tab[cpu_model].pdr), (uint16) inst_pc);
@@ -4098,7 +4106,7 @@ else *data = get_PSW ();
    here before their write-backs; the value returned determines whether
    the BIC computes a sane new mode. */
 if (sim_log)
-    fprintf (sim_log, "A327P: PSW_rd -> %o (cm=%o mme=%d) at pc=%o\n",
+    sim_debug (DBG_RELTRC, &cpu_dev, "A327P: PSW_rd -> %o (cm=%o mme=%d) at pc=%o\n",
         *data, cm, (MMR0 & MMR0_MME) ? 1 : 0, (uint16) inst_pc);
 #endif
 return SCPE_OK;
@@ -4128,7 +4136,7 @@ int32 i, curr, oldrs;
    silicon and in this sim.  The gen-239/240 films show the pass-2
    mode never flipping; this names what PSW_wr received and did. */
 if (sim_log)
-    fprintf (sim_log, "A327P: PSW_wr data=%o access=%d cm=%o->%o mme=%d at pc=%o\n",
+    sim_debug (DBG_RELTRC, &cpu_dev, "A327P: PSW_wr data=%o access=%d cm=%o->%o mme=%d at pc=%o\n",
         data, access, cm, (data >> PSW_V_CM) & 03,
         (MMR0 & MMR0_MME) ? 1 : 0, (uint16) inst_pc);
 #endif
@@ -4147,7 +4155,7 @@ if (access == WRITEC) {                                 /* console access? */
 extern void hsc_cch_pipe_kill (void);
 hsc_cch_pipe_kill ();                                   /* the 5.4 PB fault, every PS write */
 if (sim_log)
-    fprintf (sim_log, "A329: PS wr kill (PSW_wr) data=%o at pc=%o\n",
+    sim_debug (DBG_RELTRC, &cpu_dev, "A329: PS wr kill (PSW_wr) data=%o at pc=%o\n",
         data & 0177777, (uint16) inst_pc);
 }
 #endif
@@ -4170,7 +4178,7 @@ isenable = calc_is (cm);
 dsenable = calc_ds (cm);
 #ifdef HSC
 if (sim_log)
-    fprintf (sim_log, "A327P: PSW_wr done cm=%o ipl=%o sp=%o\n",
+    sim_debug (DBG_RELTRC, &cpu_dev, "A327P: PSW_wr done cm=%o ipl=%o sp=%o\n",
         cm, ipl, SP);
 #endif
 return SCPE_OK;

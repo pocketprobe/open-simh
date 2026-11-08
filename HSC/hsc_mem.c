@@ -182,12 +182,12 @@ static void hsc_pmem_trace (int32 pa, int32 data, int w, int iswr)
    any PC) to name the gift's origin. */
 if ((((uint32) (pa & ~1)) >= 0161500) && (((uint32) (pa & ~1)) <= 0161540)) {
     if (sim_log)
-        fprintf (sim_log, "PMEM %s (SPAWN): %07o = %0*o at %o\n",
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (SPAWN): %07o = %0*o at %o\n",
             iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
     }
 if ((((uint32) (pa & ~1)) >= 0206700) && (((uint32) (pa & ~1)) <= 0206740)) {
     if (sim_log)
-        fprintf (sim_log, "PMEM %s (ARB): %07o = %0*o at %o\n",
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (ARB): %07o = %0*o at %o\n",
             iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
     }
 /* A286: THE DU$-MIRROR WINDOW.  Gen 161's A285 verdict: the maintenance
@@ -200,7 +200,7 @@ if ((((uint32) (pa & ~1)) >= 0206700) && (((uint32) (pa & ~1)) <= 0206740)) {
    life (rd+wr, any PC): who stages it, who reads it. */
 if ((((uint32) (pa & ~1)) >= 042000) && (((uint32) (pa & ~1)) <= 046000)) {
     if (sim_log)
-        fprintf (sim_log, "PMEM %s (MIR): %07o = %0*o at %o\n",
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (MIR): %07o = %0*o at %o\n",
             iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
     }
 /* A278: THE TRUE RECORD CELLS.  Gen 149's DSPC write trace proved the
@@ -214,7 +214,7 @@ if ((((uint32) (pa & ~1)) >= 042000) && (((uint32) (pa & ~1)) <= 046000)) {
    tolerating its own deliberate probe), and the fatal CMP's reads. */
 if ((((uint32) (pa & ~1)) >= 026720) && (((uint32) (pa & ~1)) <= 026740)) {
     if (sim_log)
-        fprintf (sim_log, "PMEM %s (REC): %07o = %0*o at %o\n",
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (REC): %07o = %0*o at %o\n",
             iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
     }
 if (iswr) {
@@ -222,7 +222,7 @@ if (iswr) {
     if (((pc >= 011400) && (pc <= 014000)) ||
         ((pc >= 016400) && (pc <= 017000))) {
         if (sim_log)
-            fprintf (sim_log, "PMEM wr (DSPC): %07o = %0*o at %o\n",
+            sim_debug (DBG_MEMTRC, &pio_dev, "PMEM wr (DSPC): %07o = %0*o at %o\n",
                 pa, w, data, (uint16)inst_pc);
         }
     }
@@ -233,7 +233,7 @@ else {
     uint32 pc = (uint16) inst_pc;
     if ((pc >= 016400) && (pc <= 017000)) {
         if (sim_log)
-            fprintf (sim_log, "PMEM rd (ARBPC): %07o = %0*o at %o\n",
+            sim_debug (DBG_MEMTRC, &pio_dev, "PMEM rd (ARBPC): %07o = %0*o at %o\n",
                 pa, w, data, (uint16)inst_pc);
         }
     }
@@ -500,7 +500,7 @@ void hsc_cch_dump (void)                                /* the check-site dumps 
 int i, j;
 if (sim_log == NULL)
     return;
-fprintf (sim_log, "A320: ref ring (chmr=%06o):\n", hsc_chmr & 0177777);
+sim_debug (DBG_CCHTRC, &pio_dev, "A320: ref ring (chmr=%06o):\n", hsc_chmr & 0177777);
 /* A312: THE CACHE-LINE SNAPSHOT - the body's lines' valid/label state at
    the check site.  The gen216 ring showed [1] wr MISS @64010 (the copy
    allocates!) followed by [73] rd MISS @64010 (the fetch misses!) - the
@@ -508,18 +508,18 @@ fprintf (sim_log, "A320: ref ring (chmr=%06o):\n", hsc_chmr & 0177777);
    between.  The cache's own belief = the definitive answer. */
 {   uint32 base = 064000 & ~07;
     int k;
-    fprintf (sim_log, "A312: cache snapshot pa=64000..64016:\n");
+    sim_debug (DBG_CCHTRC, &pio_dev, "A312: cache snapshot pa=64000..64016:\n");
     for (k = 0; k < 8; k++) {
         uint32 lpa = base + (k << 1);
         uint16 ctl = hsc_cch_ctl[(lpa >> 1) & 07777];   /* A324: word-grain index */
-        fprintf (sim_log, "A312:   pa=%o ctl=%06o %s stored-lab=%o raw-lab=%o\n",
+        sim_debug (DBG_CCHTRC, &pio_dev, "A312:   pa=%o ctl=%06o %s stored-lab=%o raw-lab=%o\n",
             lpa, ctl, (ctl & 0100000) ? "VALID" : "INVAL",
             ctl & 0777, (lpa >> 13) & 0777);
         }
     }
 for (j = 0; j < 64; j++) {
     i = (hsc_cch_hix + j) & 077;                        /* oldest..newest */
-    fprintf (sim_log, "A320:   [%02o] pc=%o va=%o pa=%o ccr=%o %s%s%s%s%s %s%s\n",
+    sim_debug (DBG_CCHTRC, &pio_dev, "A320:   [%02o] pc=%o va=%o pa=%o ccr=%o %s%s%s%s%s %s%s\n",
         j, hsc_cch_hist[i].pc, hsc_cch_hist[i].va, hsc_cch_hist[i].pa,
         hsc_cch_hist[i].ccr,
         (hsc_cch_hist[i].flg & 1) ? "wr" : "rd",
@@ -651,7 +651,7 @@ if (r == 0) {
 if (sim_log && ((idx == 02000) || ((idx >= 02410) && (idx <= 02416))))
                                                        /* A324: the body arena's word-idx;
                                                           A326: + the 41020-block pull fills */
-    fprintf (sim_log, "A313F: RdW pullfill pc=%o pa=%o key=%o newctl=%06o ccr=%o\n",
+    sim_debug (DBG_CCHTRC, &pio_dev, "A313F: RdW pullfill pc=%o pa=%o key=%o newctl=%06o ccr=%o\n",
         (uint16) inst_pc, pa, key, hsc_cch_ctl[idx], CCR & 0177777);
 }
 
@@ -732,7 +732,7 @@ if (sim_log && ((idx == 02000) || ((idx >= 02410) && (idx <= 02416)) ||
                                                            0o3162 = pc 42344) - films the stuff theft,
                                                            the A336 bypass-miss fills, and every
                                                            killer, verdict by verdict */
-    fprintf (sim_log, "A313: idx4000 %s pc=%o pa=%o hit=%d ctl=%06o ccr=%o\n",
+    sim_debug (DBG_CCHTRC, &pio_dev, "A313: idx4000 %s pc=%o pa=%o hit=%d ctl=%06o ccr=%o\n",
         iswr ? "wr" : (isfetch ? "fetch" : "rd"),
         (uint16) inst_pc, pa, hit, *ctl, CCR & 0177777);
 mbit = hit;                                             /* every reference records its TRUE
@@ -856,7 +856,7 @@ else if (bypass) {                                      /* the reference goes to
                                                           at every fetch with the ctl FROZEN.
                                                           Cameras are free, zero behavior change
                                                           beyond A339 itself */
-            fprintf (sim_log, "A335: byp fetch pc=%o va=%o pa=%o idx=%o hit=%d rec=%d ctl=%06o ccr=%o\n",
+            sim_debug (DBG_CCHTRC, &pio_dev, "A335: byp fetch pc=%o va=%o pa=%o idx=%o hit=%d rec=%d ctl=%06o ccr=%o\n",
                 (uint16) inst_pc, (uint16) hsc_cur_va, pa, idx, hit, mbit,
                 *ctl, CCR & 0177777);
         }
@@ -1003,10 +1003,9 @@ h->ccr = (uint16) CCR;
 h->flg = 0100 | (iswr ? 1 : 0) | (isbyte ? 2 : 0);   /* I-class + wr/b; the verdict bit (4)
                                                           stays 0 = MISS */
 hsc_cch_hix = (hsc_cch_hix + 1) & 077;
-if (sim_log)
-    fprintf (sim_log, "A330: iopg %s%s pa=%o va=%o pc=%o\n",
-        iswr ? "wr" : "rd", isbyte ? "(b)" : "", pa,
-        (uint16) hsc_cur_va, (uint16) inst_pc);
+sim_debug (DBG_IOPG, &pio_dev, "A330: iopg %s%s pa=%o va=%o pc=%o\n",
+    iswr ? "wr" : "rd", isbyte ? "(b)" : "", pa,
+    (uint16) hsc_cur_va, (uint16) inst_pc);
 }
 
 /* A308b: THE CACHE KEY = THE POST-BANK-SWAP ADDRESS.  hsc_RdMemW/
@@ -1123,7 +1122,7 @@ if (take) {
                                                            A336: + the 42xxx code rows - films the
                                                            bypass-miss fills (r==0 now covers the
                                                            PDR-bypass miss) and every eviction */
-            fprintf (sim_log, "A313F: RdW fill pc=%o pa=%o key=%o oldctl=%06o newctl=%06o ccr=%o\n",
+            sim_debug (DBG_CCHTRC, &pio_dev, "A313F: RdW fill pc=%o pa=%o key=%o oldctl=%06o newctl=%06o ccr=%o\n",
                 (uint16) inst_pc, pa, key, prectl, hsc_cch_ctl[idx], CCR & 0177777);
         if (pf && (hsc_pipe_pull != HSC_PIPE_NONE))
             hsc_cch_pipe_pull_word (pa + 2);            /* the 5.4 fill lands after this slot's
@@ -1189,7 +1188,7 @@ d = hsc_RdMemB (pa);                                    /* the real bus cycle */
     if (sim_log && ((idx == 02000) || ((idx >= 02410) && (idx <= 02416))))
                                                        /* A324: the fill-site watch (word-idx);
                                                           A326: + the 41020-block byte fills */
-        fprintf (sim_log, "A313F: RdB fill pc=%o pa=%o key=%o oldctl=%06o newctl=%06o ccr=%o\n",
+        sim_debug (DBG_CCHTRC, &pio_dev, "A313F: RdB fill pc=%o pa=%o key=%o oldctl=%06o newctl=%06o ccr=%o\n",
             (uint16) inst_pc, pa, key, prectl, hsc_cch_ctl[idx], CCR & 0177777);
     if (pf && (hsc_pipe_pull != HSC_PIPE_NONE))
         hsc_cch_pipe_pull_word (pa + 2);
@@ -1206,7 +1205,7 @@ static void hsc_cch_pipe_ovw (uint32 key, int32 pa, int isbyte)
 {
 if ((hsc_pipe_pull != HSC_PIPE_NONE) && (key == hsc_pipe_pull)) {
     if (sim_log)
-        fprintf (sim_log, "A329: I-str OVRWRD kill pc=%o pa=%o%c pull=%o\n",
+        sim_debug (DBG_CCHTRC, &pio_dev, "A329: I-str OVRWRD kill pc=%o pa=%o%c pull=%o\n",
             (uint16) inst_pc, pa, isbyte ? 'b' : 'w', hsc_pipe_pull);
     hsc_cch_pipe_kill ();
     }
@@ -1285,7 +1284,7 @@ if (ADDR_IS_DMEM (pa)) {
     PCSR = PCSR & ~(PCSR_NMA | PCSR_CIE | PCSR_LCK);    /* reset special cycle */
     data = RdxMemW (DM, pa);
     if (sim_log)
-        fprintf (sim_log, "DMEM rd: %07o = %06o at %o\n", pa, data, (uint16)inst_pc);
+        sim_debug (DBG_MEMTRC, &pio_dev, "DMEM rd: %07o = %06o at %o\n", pa, data, (uint16)inst_pc);
     return data;
     }
 if (ADDR_IS_CMEM (pa)) {
@@ -1325,7 +1324,7 @@ if (ADDR_IS_CMEM (pa)) {
         }
     PCSR = PCSR & ~(PCSR_NMA | PCSR_CIE | PCSR_LCK);    /* reset special cycle */
     if (sim_log)
-        fprintf (sim_log, "CMEM rd (%s): %07o = %06o at %o\n", cycles[CCYCLE >> 1], pa, data, (uint16)inst_pc);
+        sim_debug (DBG_MEMTRC, &pio_dev, "CMEM rd (%s): %07o = %06o at %o\n", cycles[CCYCLE >> 1], pa, data, (uint16)inst_pc);
     a305_note (pa, data, 0, cycles[CCYCLE >> 1], 2);
     return data;
     }
@@ -1357,7 +1356,7 @@ if (ADDR_IS_DMEM (pa)) {
     PCSR = PCSR & ~(PCSR_NMA | PCSR_CIE | PCSR_LCK);    /* reset special cycle */
     data = RdxMemB (DM, pa);
     if (sim_log)
-        fprintf (sim_log, "DMEM rd: %07o = %03o at %o\n", pa, data, (uint16)inst_pc);
+        sim_debug (DBG_MEMTRC, &pio_dev, "DMEM rd: %07o = %03o at %o\n", pa, data, (uint16)inst_pc);
     return data;
     }
 if (ADDR_IS_CMEM (pa)) {
@@ -1396,7 +1395,7 @@ if (ADDR_IS_CMEM (pa)) {
         }
     PCSR = PCSR & ~(PCSR_NMA | PCSR_CIE | PCSR_LCK);    /* reset special cycle */
     if (sim_log)
-        fprintf (sim_log, "CMEM rd (%s): %07o = %03o at %o\n", cycles[CCYCLE >> 1], pa, data, (uint16)inst_pc);
+        sim_debug (DBG_MEMTRC, &pio_dev, "CMEM rd (%s): %07o = %03o at %o\n", cycles[CCYCLE >> 1], pa, data, (uint16)inst_pc);
     a305_note (pa, data, 0, cycles[CCYCLE >> 1], 1);
     return data;
     }
@@ -1463,7 +1462,7 @@ if (ADDR_IS_DMEM (pa)) {
     DADR = pa;
     PCSR = PCSR & ~(PCSR_NMA | PCSR_CIE | PCSR_LCK);    /* reset special cycle */
     if (sim_log)
-        fprintf (sim_log, "DMEM wr: %07o = %06o at %o\n", pa, data, (uint16)inst_pc);
+        sim_debug (DBG_MEMTRC, &pio_dev, "DMEM wr: %07o = %06o at %o\n", pa, data, (uint16)inst_pc);
     WrxMemW (DM, pa, data);
     return;
     }
@@ -1502,7 +1501,7 @@ if (ADDR_IS_CMEM (pa)) {
         WrxMemW (CM, pa, data);
         }
     if (sim_log)
-        fprintf (sim_log, "CMEM wr (%s): %07o = %06o at %o\n", cycles[CCYCLE >> 1], pa, data, (uint16)inst_pc);
+        sim_debug (DBG_MEMTRC, &pio_dev, "CMEM wr (%s): %07o = %06o at %o\n", cycles[CCYCLE >> 1], pa, data, (uint16)inst_pc);
     a305_note (pa, data, 1, cycles[CCYCLE >> 1], 2);
     PCSR = PCSR & ~(PCSR_NMA | PCSR_CIE | PCSR_LCK);    /* reset special cycle */
     kg_poll (pa, 300);                                 /* A208i v3: notify K devices of
@@ -1579,7 +1578,7 @@ if (ADDR_IS_DMEM (pa)) {
     DADR = pa;
     PCSR = PCSR & ~(PCSR_NMA | PCSR_CIE | PCSR_LCK);    /* reset special cycle */
     if (sim_log)
-        fprintf (sim_log, "DMEM wr: %07o = %03o at %o\n", pa, data, (uint16)inst_pc);
+        sim_debug (DBG_MEMTRC, &pio_dev, "DMEM wr: %07o = %03o at %o\n", pa, data, (uint16)inst_pc);
     WrxMemB (DM, pa, data);
     return;
     }
@@ -1623,7 +1622,7 @@ if (ADDR_IS_CMEM (pa)) {
         WrxMemB (CM, pa, data);
         }
     if (sim_log)
-        fprintf (sim_log, "CMEM wr (%s): %07o = %03o at %o\n", cycles[CCYCLE >> 1], pa, data, (uint16)inst_pc);
+        sim_debug (DBG_MEMTRC, &pio_dev, "CMEM wr (%s): %07o = %03o at %o\n", cycles[CCYCLE >> 1], pa, data, (uint16)inst_pc);
     a305_note (pa, data, 1, cycles[CCYCLE >> 1], 1);
     PCSR = PCSR & ~(PCSR_NMA | PCSR_CIE | PCSR_LCK);    /* reset special cycle */
     return;

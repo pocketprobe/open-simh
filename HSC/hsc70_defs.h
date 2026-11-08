@@ -36,6 +36,31 @@
 #define INIMEMSIZE      004000000                       /* 2**20 */
 #define ADDR_IS_MEM(x)  (((t_addr) (x)) < IOPAGEBASE)   /* All of memory space handled by hsc70_mem.c */
 
+/* A342: THE FILM DIET (Dana's call, post-INICAC-victory 2026-11-08: "quell
+   the debug prints past milestones").  The gen-264b census: the film
+   (cmemwr, the sim_log stream) carried 41.9M lines - A330 iopg alone
+   30.65M (73%: every I/O-page ref, pumped by the blink spin ~18.3M and
+   the K-walk KSTR spins), A333b 7.5M, DMEM 1.3M, the cache-era cameras
+   (A313/A313F/A320/A335/CMEM rd+wr) ~2.2M, the MMU cameras in
+   pdp11_cpu.c (A316/A325/A327PQR/A328b/A329) ~0.8M.  All of it evidence
+   for arcs already WON and committed (9a6ef3cb).  The diet: every
+   per-access camera becomes sim_debug under its own pio/cpu flag -
+   which buys the debug stream's run-length compaction ("same as above
+   (N times)") for the spins, and per-generation choice in the ini.
+   ALWAYS-ON stays the rare/standing-oracle family (A283 odd-abort,
+   A305 kg writes, A307 CCR/MSER/CHMR observer, A332 parity, A333 diag
+   era marks, A340 trap census, A341 loader-window fetch, A289 blink
+   witness): cheap, and each is a standing regression oracle.  Zero
+   behavior change - prints only; the laws live in the A-numbered
+   comments regardless. */
+#define DBG_IOPG        0x0004                          /* A342: I/O-page ref trace (A330) */
+#define DBG_MEMTRC      0x0010                          /* A342: PM/DM/CM word+byte traffic */
+#define DBG_CCHTRC      0x0020                          /* A342: cache-era per-access cameras
+                                                           (A312/A313/A313F/A320/A329-kill/A335) */
+/* the cpu-side cameras (A316/A325/A327PQR/A328b/A329) live under
+   DBG_RELTRC, defined in pdp11_cpu.c - every one of their print sites
+   is in that file */
+
 /* Other memory spaces */
 
 #define CMEMWIDTH       18                              /* Control memory addr width */

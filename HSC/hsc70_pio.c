@@ -177,6 +177,9 @@ DIB cwin_dib = { IOBA_CWIN, IOLN_CWIN, &cwin_rd, &cwin_wr, 0 };
 DEBTAB pio_debug[] = {
     { "REG",  DBG_REG,   "register access" },
     { "CMWIN", DBG_CWIN, "window translation + WADR/doorbell trace" },
+    { "IOPG",  DBG_IOPG, "A342: I/O-page ref trace (A330) - forensic; off by default" },
+    { "MEMTRC", DBG_MEMTRC, "A342: PM/DM/CM traffic traces - forensic; off by default" },
+    { "CCHTRC", DBG_CCHTRC, "A342: cache-era cameras - forensic; off by default" },
     { "TRC",  KG_DBG_TRC, "A305: C-side queue ops + the A249d/A253 gates (hsc_kg.c)" },
     { 0 }
 };
