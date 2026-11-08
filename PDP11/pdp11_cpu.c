@@ -1324,6 +1324,31 @@ while (reason == 0)  {
             (unsigned) R[6], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
 #endif
 #ifdef HSC
+    /* A347 (gen-271 CAMERA): THE EMT-14 LOADER LAND - THE VERSION GATE.
+       The gen-270 film + the parked-sim RAM dump: after the staging payoff
+       (RTI-launched service at 031636) the FW runs the second K-walk (all
+       nine slots, consumes on 1-2 - filmed) and then the loader service in
+       a RUNTIME-BUILT land at 044060+ (INIKLD.INI's file tail is zero
+       padding there - the land is constructed before use; dump it from a
+       parked sim, pdp11dis at base 044060).  The law on film-in-parked:
+       MOV 2(R3),R4 = the module descriptor; BIT #40,22(R4) = "carries a
+       version stamp"; MOV 44(R4),R1 = the stamp cell pointer; CMP #177771,
+       (R1) = THE GATE (~6 = the OLBV8N-shaped stamp, the manual's fault-26
+       version-mismatch class); BNE 044312 = the error path (the blink's
+       R0=26).  The boot media carries ALL 78 files incl. the .WCS
+       downloads (KCIFC2.WCS = the K.ci microcode, verified identical to
+       the corpus copy) - so the demanded stamp is the open question, not
+       the file's presence.  Cameras: pc 044060-044500, full registers; the
+       044152 fetch prints R1 = the stamp cell address (examine it at the
+       next park), the fetch after 044164 names the branch outcome. */
+    if (sim_log &&
+        (((uint16) inst_pc >= 044060) && ((uint16) inst_pc <= 044500)))
+        fprintf (sim_log, "A347: loader pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o\n",
+            (uint16) inst_pc, IR & 0177777,
+            (unsigned) R[6], (unsigned) R[0], (unsigned) R[1],
+            (unsigned) R[2], (unsigned) R[3], (unsigned) R[4]);
+#endif
+#ifdef HSC
     /* A345 (gen-270): THE TAS FIRE.  The countdown armed by the PIOCSR
        LCK 0->1 write (hsc70_pio.c) reaches zero here, BETWEEN the FW's
        sig-verify read (031004: must still see 125252) and its demand read
