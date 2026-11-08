@@ -119,6 +119,13 @@ extern int32 calc_ints (int32 ni, int32 trq);           /* A233: the PS write's 
 int32 WADR[128][8];                                     /* window address registers */
 int32 WINDR = 0;                                        /* window index register */
 int32 KINI = 0;                                         /* K init register */
+int32 hsc_tas_pa = -1;                                  /* A345: the armed TAS cell (PM pa,
+                                                           -1 = none) - the staged service's
+                                                           atomic answer; see the PIOCSR note */
+int32 hsc_tas_cnt = 0;                                  /* A345: instruction-fetch countdown
+                                                           to the transform - the satellite's
+                                                           DMA latency inside the FW's
+                                                           two-read demand window */
 HDIB *KSTS[10];
 int8 kstr_ack[10];                                      /* A343: per-slot run-ack reads
                                                            remaining - the K-chip presents
@@ -633,6 +640,38 @@ switch (rg) {                                           /* decode pa<2:1> */
     case 020:                                           /* Pio CSR */
         sim_debug (DBG_REG, &pio_dev, "Pio CSR wr: %o\n", data);
         sim_debug (DBG_CWIN, &pio_dev, "PIOCSR wr: %o\n", data);
+        /* A345 (gen-270 cut; VERDICT: never fired - the KG already owned
+           this law).  The gen-269 film + INIPIO static (the final copy, VA
+           030744-031046) pinned the FW's TAS demand: write 125252 to the
+           cell (R3 = [420]+10), set PIOCSR|=1 (LCK - filmed "Pio CSR wr:
+           100211" x2), read#1 must still see 125252, read#2 must see
+           0100000, stable, then the FW's CLR must read 0 twice.  The gen-
+           270 film: ALL PASSED with this hook unarmed - the sim's OWN KG
+           answered (Q_LOCKED(q) = GETW(q)==0100000, hsc_kg.h; kg_poll on
+           the window write - the A208i "TAS-locked window writes" note).
+           The real cell = a QUEUE HEAD in CM behind the KPAR2-mapped
+           window (VA 040010), which is why this hook's PM guard read 0
+           ("A345: LCK set but pa=40010 holds 0" - the stale-array side of
+           the FW's cached write).  KEPT as the documented fallback: it
+           implements the same 100000-on-lock law for any future LCK post
+           whose R3 cell is a plain PM 125252 cell; the guard makes it a
+           no-op otherwise (evidence: gen-270's full payoff land, pcs
+           031000-031156, linear, each fetched once). */
+        if (((PCSR & PCSR_LCK) == 0) && (data & PCSR_LCK)) {
+            extern int32 R[8];                          /* pdp11_cpu.c's live registers */
+            int32 cell = R[3] & 0177777;
+            int32 cur = hsc_RdMemW (cell);
+            if (cur == 0125252) {
+                hsc_tas_pa = cell;
+                hsc_tas_cnt = 4;                        /* I4's fetch: between the reads */
+                sim_debug (DBG_REG, &pio_dev,
+                    "A345: TAS armed pa=%o (cell=125252, fire in 4 fetches)\n", cell);
+                }
+            else
+                sim_debug (DBG_REG, &pio_dev,
+                    "A345: LCK set but pa=%o holds %o - not the TAS, no arm\n",
+                    cell, cur);
+            }
         PCSR = data;
         return SCPE_OK;
 

@@ -1324,21 +1324,50 @@ while (reason == 0)  {
             (unsigned) R[6], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
 #endif
 #ifdef HSC
-    /* A346 v2 (gen-269 CAMERA): THE STAGING SP-CHECKS - RE-KEYED TO THE
-       TRUE VA LAND.  The gen-268 film + the module identification:
-       the staging = INIPIO.INI (loads at PA 04000, EXECUTES at VA
-       024000+ - VA = PA + 020000; the fingerprint quartet CMP SP,
-       #774/#770/#764/#760 + the JSR @#040000 + the KI sig build are
-       all INIPIO's).  v1's range 014600-014760 filmed the wrong land
-       (the error tail at VA 014662 with R0=26).  The TRUE check land:
-       VA 034600-034760 - post the work order 017 (MOV #17,(R3) at
-       034644, R3 = [420]+10), then four times CLR PSW + CMP SP;
-       774/770/764/760 with results into [R0+k]; SP is RESTORED to
-       1000 after check 4 - the checks measure the service machinery's
-       nested interrupt depth.  Plus the IR-keyed net: any fetch of the
-       CMP opcode itself (020627) films regardless of relocation. */
+    /* A345 (gen-270): THE TAS FIRE.  The countdown armed by the PIOCSR
+       LCK 0->1 write (hsc70_pio.c) reaches zero here, BETWEEN the FW's
+       sig-verify read (031004: must still see 125252) and its demand read
+       (031014: must see 0100000) - the satellite's answer inside the FW's
+       own two-read window.  WrxMemW through hsc_WrMemW + hsc_cch_inval =
+       the A344/KG/KH foreign-write idiom (same M-array the FW reads;
+       the invalidation keeps a cached line from hiding the transform).
+       See the full law in the PIOCSR note. */
+    {
+    extern int32 hsc_tas_pa, hsc_tas_cnt;
+    extern void hsc_WrMemW (int32 pa, int32 d);
+    extern void hsc_cch_inval (uint32 pa);
+    if ((hsc_tas_cnt > 0) && (--hsc_tas_cnt == 0)) {
+        hsc_WrMemW (hsc_tas_pa, 0100000);              /* the atomic answer */
+        hsc_cch_inval ((uint32) hsc_tas_pa);
+        if (sim_log)
+            fprintf (sim_log, "A345: TAS transform pa=%o 125252 -> 100000 at pc=%o\n",
+                hsc_tas_pa, (uint16) inst_pc);
+        }
+    }
+#endif
+#ifdef HSC
+    /* A346 v3 (gen-269/270 CAMERA): THE STAGING SP-CHECKS + THE TAS DEMAND
+       LAND.  The gen-268 film + the module identification: the staging =
+       INIPIO.INI, the whole file loaded at VA 020000 (the early land at
+       024000+ = file offset 04000; the final copy's blocks at 030xxx =
+       file 010xxx, the scan/doorbell land at 034xxx = file 014xxx).  The
+       v2 keys: VA 034600-034760 (the scan storm + the quartet block of the
+       014xxx copy) + the IR net (any fetch of CMP SP,# = 020627) - which
+       filmed the FINAL quartet at 030652-030736 (all four passed: the
+       ladder takes are self-contained, the FW's own PIOCSR bell writes +
+       CLR-PSW windows) and the scan's ~198k fetches (R0 walking the window
+       space 04000->140000->160000, the doorbell MOV R3,@#172344 re-posted
+       per step - landing in PM, NOT the IO page: zero CWIN lines, the
+       22-bit identity proof).  v3 adds VA 030744-031160: the TAS demand
+       (LCK read-back 031000, sig verify 031004/031006, the 0100000 demand
+       031014/031016, stability 031026, the release CLR + zero reads
+       031036-031046) and the payoff land past it (config check 031050,
+       the 172304/172306 plants, the staged call JSR 032062, the gate
+       posts 400/600 at 031120/031130, the ROM service JSR) - the land the
+       A345 answer is supposed to unlock. */
     if (sim_log &&
         ((((uint16) inst_pc >= 034600) && ((uint16) inst_pc <= 034760)) ||
+         (((uint16) inst_pc >= 030744) && ((uint16) inst_pc <= 031160)) ||
          ((IR & 0177777) == 020627)))
         fprintf (sim_log, "A346: SP-check pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R4=%o\n",
             (uint16) inst_pc, IR & 0177777,
