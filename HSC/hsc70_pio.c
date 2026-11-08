@@ -120,6 +120,11 @@ int32 WADR[128][8];                                     /* window address regist
 int32 WINDR = 0;                                        /* window index register */
 int32 KINI = 0;                                         /* K init register */
 HDIB *KSTS[10];
+int8 kstr_ack[10];                                      /* A343: per-slot run-ack reads
+                                                           remaining - the K-chip presents
+                                                           KSTR=013 for the first poll(s)
+                                                           after the slot's K_RUN; see the
+                                                           A343 note at the KSTR read */
 int32 fl_csr = 0;
 int32 fl_madr0 = 0;
 int32 fl_madr1 = 0;
@@ -459,8 +464,39 @@ switch (rg) {                                           /* decode pa<2:1> */
         *data = K_NONE;                                 /* assume no requestor */
         dibp = KSTS[(KINI & 017)];
         if (dibp) {
-            *data = dibp->sts;
-            *data = *data | (parity (*data, 1) << 7);   /* odd parity bit */
+            /* A343: THE RUN-ACK PRESENTATION (the K-walk's missing answer).
+               Grounding = INIKLD.INI disassembled at its runtime base 040000
+               (floppy, 2560B) + the gen-264b/265 films.  The FW's K-walk
+               driver (040366-040604): BIC idle / CLR @#044052 / BIS run /
+               JSR PC,@#043606, retries 0124 (5 for slot 1), TST @#044052
+               BGT - the counter the WAITER bumps when it observes the ack.
+               The waiter (043606-043656): R0<-@#043660 timeout, R1<-&#170046,
+               then THE 0o043622 instruction - CMP #013,(R1) - executed
+               1,510,880 times in the 264b film (every slot timed out,
+               ~168k polls each; zero INC @#044052 = zero acks ever seen =
+               the 0o26 file-load-failed verdict).  Phase two ends the
+               handshake when KSTR leaves 013.  So the satellite's answer
+               to its K_RUN is: present KSTR=013 (the running/ack state)
+               for a poll, then return to the type.  013 = 0b1011:
+               popcount 3 = odd, so the odd-parity bit self-clears - the
+               raw word IS the bus value.  This is the K-chip's
+               PRESENTATION layer only (the selected slot's status bus);
+               the module's own guarded init (kh_init's A250/A295 course)
+               still runs untouched behind it.  The second half of the
+               handshake - the satellite writing the done-value R5 back
+               into the window-mapped command word (VA 020060, PM 0444xx
+               on film; the CMP R5,(R4) check at 040430) - is the NEXT
+               case: the port-side window service (A207's note). */
+            if (kstr_ack[KINI & 017] > 0) {
+                kstr_ack[KINI & 017]--;
+                *data = 013;
+                sim_debug (DBG_REG, &pio_dev,
+                    "A343: run-ack KSTR<-013 slot %o\n", KINI & 017);
+                }
+            else {
+                *data = dibp->sts;
+                *data = *data | (parity (*data, 1) << 7);   /* odd parity bit */
+                }
             }
 #ifdef HSC
 {                                                       /* A160c: DROP THE BELL ON SERVICE.
@@ -644,8 +680,23 @@ switch (rg) {                                           /* decode pa<2:1> */
                 action = K_NOACTION;                    /* select-none: not a halt */
             if (action) {                               /* action required? */
                 dibp = KSTS[slot];                      /* get DIB for this slot */
-                if (dibp)                               /* any requestor present? */
+                /* A343: arm/clear the run-ack presentation with the
+                   dispatch - K_RUN answers the FW's waiter (see the A343
+                   note at the KSTR read; the INIKLD driver BISes the run
+                   bit then immediately JSRs the 043606 waiter), K_HALT is
+                   the driver's idle BIC - drop any unobserved ack so a
+                   stale one can never leak into the next walk pass.  An
+                   empty slot never acks: no module, no presentation. */
+                if (dibp) {                             /* any requestor present? */
+                    if (action == K_RUN) {
+                        kstr_ack[slot] = 1;
+                        sim_debug (DBG_REG, &pio_dev,
+                            "A343: run-ack armed slot %o\n", slot);
+                        }
+                    else if (action == K_HALT)
+                        kstr_ack[slot] = 0;
                     dibp->init (slot, action);          /* send action */
+                    }
                 }
             }
         KINI = data;                                    /* update KINI register */
