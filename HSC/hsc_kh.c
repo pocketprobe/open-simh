@@ -830,6 +830,12 @@ PUTP (hm + HM_CQ, 0);
 PUTW (hm + HM_LOF, lof);
 
 memcpy (&CM[(hm + HM_MSG) >> 1], &pkt->data[SCS_APPL], len);
+{                                                       /* A308: bulk CM write = DMA to
+                                                           the J-11 cache: invalidate */
+uint32 a;
+for (a = (hm + HM_MSG) & ~1; a < (hm + HM_MSG) + len; a += 2)
+    hsc_cch_inval (CMEMBASE + a);
+}
 kg_print_struct (NULL, &kh_unit, hm, hmm_stc);
 
 kg_send (cq, hm);
@@ -924,6 +930,11 @@ PUTB (hm + HM_CB + 01, ~node);                          /* complement */
 if (((lof & 077) != 077) && (opc == OPC_MSG)) {
 //    sim_printf ("Receive packet to control memory\n");
     memcpy (&CM[(hm + HM_MSG) >> 1], &pkt->data[CI_TEXT], (pkt->length - CI_TEXT));
+    {                                                   /* A308: bulk CM write = DMA: invalidate */
+    uint32 a, n = pkt->length - CI_TEXT;
+    for (a = (hm + HM_MSG) & ~1; a < (hm + HM_MSG) + n; a += 2)
+        hsc_cch_inval (CMEMBASE + a);
+    }
     kg_print_struct (NULL, &kh_unit, hm, hmm_stc);
     }
 else {

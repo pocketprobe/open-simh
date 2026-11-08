@@ -566,7 +566,7 @@ switch (rg) {                                           /* decode pa<2:1> */
     case 005:                                           /* WADR5 */
     case 006:                                           /* WADR6 */
     case 007:                                           /* WADR7 */
-        sim_debug (DBG_REG, &pio_dev, "WADR%d wr: %o\n", rg, data);
+        sim_debug (DBG_REG, &pio_dev, "WADR%d wr: %o (pa=%o pc=%o)\n", rg, data, pa, (uint16) inst_pc);
         if (WADR[WINDR][rg] != data)                    /* A208a: log remappings only -
                                                            the FW re-arms the same window
                                                            value ~500k times per boot; the

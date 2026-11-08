@@ -85,15 +85,39 @@ struct hsc_dib {
 
 typedef struct hsc_dib HDIB;
 
-#define RdMemW(pa)      hsc_RdMemW (pa)
-#define RdMemB(pa)      hsc_RdMemB (pa)
-#define WrMemW(pa,d)    hsc_WrMemW (pa, d)
-#define WrMemB(pa, d)   hsc_WrMemB (pa, d)
+#define RdMemW(pa)      hsc_cch_RdW (pa)                /* A308: through the cache */
+#define RdMemB(pa)      hsc_cch_RdB (pa)
+#define WrMemW(pa,d)    hsc_cch_WrW (pa, d)
+#define WrMemB(pa, d)   hsc_cch_WrB (pa, d)
 
 int32 hsc_RdMemW (int32 pa);
 int32 hsc_RdMemB (int32 pa);
 void hsc_WrMemW (int32 pa, int32 d);
 void hsc_WrMemB (int32 pa, int32 d);
+
+/* A308 -> A320: the J-11 cache layer (hsc_mem.c).  The first-principles
+   rewrite: TM 9.4 text only - see /tmp/opencode/hsc70/REWRITE-SPEC.md. */
+int32 hsc_cch_RdW (int32 pa);
+int32 hsc_cch_RdB (int32 pa);
+void hsc_cch_WrW (int32 pa, int32 d);
+void hsc_cch_WrB (int32 pa, int32 d);
+void hsc_cache_flush (void);
+void hsc_cch_inval (uint32 pa);
+void hsc_cch_dump (void);
+extern int32 hsc_chmr;
+extern int32 hsc_cch_fetch;     /* the I-stream consume RING TAG (pdp11_cpu.c's fetch sites) */
+extern int32 hsc_cch_probe;     /* the phantom/instrument pass-through (console, probes) */
+extern int32 hsc_cch_byp;       /* 3.3.5.2: the PDR<15> latch, set by relocR/relocW */
+extern int32 hsc_cch_byp_cam;  /* A333b: the latch camera's shadow (the last seen value) */
+extern int32 hsc_cch_pend;      /* A321b: the mode-27 immediate one-shot (Getea case-2 reg 7
+                                   arms it; the next wrapper call consumes it; the IR site
+                                   clears it per instruction) - the 5.4 pipe runs at word
+                                   grain: op, imm and spec consumes are ALL stream slots */
+void hsc_cch_pipe_kill (void);   /* A321: the 5.4 PB fault - a CCR write drops the pipe's
+                                   speculative word (pdp11_cpumod.c's CCR write case) */
+void hsc_cch_iopg_ref (int32 pa, int iswr, int isbyte);   /* A330: 3.3.6's "all external I/O
+                                   microinstructions" - an explicit I/O-page reference shifts
+                                   its MISS verdict into the CHMR (the I/O page never caches) */
 
 #define RdxMemW(x,pa)   (x[(pa) >> 1])
 #define RdxMemB(x,pa)   ((((pa) & 1)? x[(pa) >> 1] >> 8: x[(pa) >> 1]) & 0377)

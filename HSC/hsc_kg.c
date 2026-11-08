@@ -104,6 +104,11 @@ extern int32 calc_ints (int32 nipl, int32 trq);
    the existing "Host message: %07o" lines). */
 void hsc_cmw_note (uint32 off, uint32 val, int w)
 {
+/* A308: COHERENCE - every C-side CM write is a DMA from the J-11
+   cache's view: invalidate the line so the FW's next read sees the
+   new value.  (The kh's DM memcpys never reach the cache - DM is
+   not cacheable.) */
+hsc_cch_inval (CMEMBASE + off);
 /* A280: the low-CM response-pool window.  The ks's GET COMMON/SUBUNIT
    responses land at rsp = GETP(DC_RSB<<2) = CM 12..0o1250 - the same
    region as the FW's 152xxx pointer table and the KI.  Whether the FW

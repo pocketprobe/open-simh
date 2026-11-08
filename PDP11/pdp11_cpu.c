@@ -985,10 +985,27 @@ while (reason == 0)  {
             trapea = get_vector (ipl);                  /* get int vector */
             trapnum = TRAP_V_MAX;                       /* defang stk trap */
             }                                           /* end else t */
-        if (trapea == 0) {                              /* nothing to do? */
-            trap_req = calc_ints (ipl, 0);              /* recalculate */
+        if (trapea == 0) {                             /* nothing to do? */
+            trap_req = calc_ints (ipl, 0);             /* recalculate */
             continue;                                   /* back to fetch */
             }                                           /* end if trapea */
+#ifdef HSC
+        /* A340 (gen-259 CAMERA): THE TRAP/ABORT DISPATCH WITNESS.  The
+           gen-258 boot died in the loader's NMA/window test: a trap at
+           pc 12226 pushed [PS=344, PC=12230] and landed on the DEFAULT
+           handler (01066) -> R0=21 -> the OCP blink - and NO witness
+           printed (the A261 NXM class prints exist, but this trap was a
+           SILENT class: odd-address or MMU-fault abort).  This camera
+           names EVERY trap dispatch: the vector, the class (trapnum, or
+           'dev' for a device interrupt), the interrupted PC, the PSW,
+           and the pushed pair.  Zero behavior change. */
+        if (sim_log)
+            fprintf (sim_log,
+                "A340: trap dispatch vec=%o cls=%s pc=%o PSW=%06o (trap_req=%o ipl=%o)\n",
+                trapea,
+                (trapnum < TRAP_V_MAX) ? "trap" : "dev",
+                (unsigned) PC, PSW & 0177777, trap_req, ipl);
+#endif
 
 /* Process a trap or interrupt
 
@@ -1140,25 +1157,16 @@ while (reason == 0)  {
        is visible. */
     {
         static int a298_armed = 0;
-        static int a298_emt_left = 256;
         extern DEVICE pio_dev;
         extern int32 relocC (int32 va, int32 sw);
         if ((uint16) inst_pc == 0352 && a298_armed == 0) {
             a298_armed = 512;
             sim_debug (0x0002, &pio_dev, "A298: PASS-TRACE ARMED\n");
             }
-        {
-            int32 a298_ir = ReadE (PC | isenable);      /* IR not fetched yet here */
-            if ((a298_ir & 0177000) == 0104000 &&
-                ((a298_ir & 077) == 4 || (a298_ir & 077) == 046 ||
-                 (a298_ir & 077) == 060) && a298_emt_left > 0) {
-                a298_emt_left--;
-                sim_debug (0x0002, &pio_dev,
-                    "A298: EMT %o at pc=%o R1=%o R3=%o R4=%o SP=%o MMR3=%o PSW=%o\n",
-                    a298_ir & 077, (unsigned)(uint16) inst_pc, R[1], R[3], R[4],
-                    SP, MMR3, PSW);
-                }
-            }
+        /* A320: the A298 phantom-IR probe (a ReadE of the not-yet-fetched
+           opcode EVERY instruction, cache-masked but a real PM-bus work +
+           MIR-trace echo) and its EMT gate are RETIRED with the EVTSCAN
+           crash hunt.  The pass-trace and flow gates below remain. */
         if (a298_armed > 0 && (uint16) inst_pc >= 0340 &&
             (uint16) inst_pc <= 0502) {
             if (--a298_armed == 0)
@@ -1278,7 +1286,40 @@ while (reason == 0)  {
         MMR1 = 0;
         MMR2 = PC;
         }
+#ifdef HSC
+    {   extern int32 hsc_cch_fetch;                     /* A308v2 -> A320: hsc_mem.c's cache layer */
+        extern int32 hsc_cch_probe;
+        extern int32 hsc_cch_pend;
+        hsc_cch_fetch = 1;                              /* the I-stream consume TAG (ring-only
+                                                           in V1: fetch consumes RECORD) */
+        hsc_cch_probe = 0;                              /* A320: the longjmp-out safety - the
+                                                           examine/deposit probe wrap can be
+                                                           aborted past its restore inside the
+                                                           memory layer; the loop re-arms it */
+        hsc_cch_pend = 0;                               /* A321b: same discipline for the mode-27
+                                                           immediate latch - a fault between
+                                                           Getea and the operand read must not
+                                                           leak the tag into the next word */
+        }
+#endif
     IR = ReadE (PC | isenable);                         /* fetch instruction */
+#ifdef HSC
+    /* A341 (gen-259 CAMERA): THE 12200-12240 WINDOW - the loader's
+       NMA/window-test land (the gen-258 death site: the PIOCSR INMA
+       walk at 12220-12224, the probe at 12226 whose trap pushed
+       [344,12230], the vector plants at 12066/12216).  Prints the
+       already-fetched IR (no extra reference - cameras are free) so
+       the exact probe instruction at 12226 is on film. */
+    if (sim_log && ((uint16) inst_pc >= 012200) && ((uint16) inst_pc <= 012240))
+        fprintf (sim_log, "A341: fetch pc=%o IR=%06o SP=%o R3=%o R4=%o R5=%o\n",
+            (uint16) inst_pc, IR & 0177777,
+            (unsigned) R[6], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
+#endif
+#ifdef HSC
+    {   extern int32 hsc_cch_fetch;
+        hsc_cch_fetch = 0;
+        }
+#endif
     sim_interval = sim_interval - 1;
     srcspec = (IR >> 6) & 077;                          /* src, dst specs */
     dstspec = IR & 077;
@@ -2233,7 +2274,19 @@ while (reason == 0)  {
         case 6:                                         /* CIS */
             if (CPUT (CPUT_60) && (cm == MD_KER) &&     /* 11/60 MED? */
                 (IR == 076600)) {
+#ifdef HSC
+    {   extern int32 hsc_cch_fetch;                     /* A308v2: hsc_mem.c's cache layer */
+        hsc_cch_fetch = 1;                              /* A308v3: the immediate operand = instruction
+                                                           stream (gen188's ring: the CMP's own #10
+                                                           immediate landed in CHMR bit 0!) */
+        }
+#endif
                 ReadE (PC | isenable);                  /* read immediate */
+#ifdef HSC
+    {   extern int32 hsc_cch_fetch;
+        hsc_cch_fetch = 0;
+        }
+#endif
                 PC = (PC + 2) & 0177777;
                 }
             else if (CPUO (OPT_CIS))                    /* CIS option? */
@@ -2861,6 +2914,16 @@ switch (spec >> 3) {                                    /* decode spec<5:3> */
         reg_mods = calc_MMR1 (020 | reg);
         if (update_MM && (reg != 7))
             MMR1 = reg_mods;
+#ifdef HSC
+        if (reg == 7) {                                 /* A321b: mode 27 - the immediate word
+                                                           at PC is I-stream, but it is read by
+                                                           the CALLER: arm the one-shot pend,
+                                                           consumed by the very next wrapper
+                                                           call (the operand read) */
+            extern int32 hsc_cch_pend;
+            hsc_cch_pend = 1;
+            }
+#endif
         return (adr | ds);
 
     case 3:                                             /* @(R)+ */
@@ -2868,6 +2931,17 @@ switch (spec >> 3) {                                    /* decode spec<5:3> */
         reg_mods = calc_MMR1 (020 | reg);
         if (update_MM && (reg != 7))
             MMR1 = reg_mods;
+#ifdef HSC
+        if (reg == 7) {                                 /* A321b: mode 37 (@#absolute) - the
+                                                           pointer word at PC is I-stream; the
+                                                           deferred value read (caller) = data */
+            extern int32 hsc_cch_fetch;
+            hsc_cch_fetch = 1;
+            adr = ReadW (adr | ds);
+            hsc_cch_fetch = 0;
+            return (adr | dsenable);
+            }
+#endif
         adr = ReadW (adr | ds);
         return (adr | dsenable);
 
@@ -2887,16 +2961,44 @@ switch (spec >> 3) {                                    /* decode spec<5:3> */
             MMR1 = reg_mods;
         if ((reg == 6) && (cm == MD_KER) && (adr < (STKLIM + STKL_Y)))
             set_stack_trap (adr);
+#ifdef HSC
+        if (reg == 7) {                                 /* A321b: @-(PC) - self-PC-relative
+                                                           pointer word = I-stream (rare) */
+            extern int32 hsc_cch_fetch;
+            hsc_cch_fetch = 1;
+            adr = ReadW (adr | ds);
+            hsc_cch_fetch = 0;
+            return (adr | dsenable);
+            }
+#endif
         adr = ReadW (adr | ds);
         return (adr | dsenable);
 
     case 6:                                             /* d(r) */
+#ifdef HSC
+        hsc_cch_fetch = 1;                              /* A310: the displacement word = the
+                                                            instruction stream - NOT a data ref
+                                                            (gen196: the sub-test's self-reads were
+                                                            being eaten by the retired window rule;
+                                                            the stream class = these flagged sites
+                                                            only) */
+#endif
         adr = ReadW (PC | isenable);
+#ifdef HSC
+        hsc_cch_fetch = 0;
+#endif
         PC = (PC + 2) & 0177777;
         return (((R[reg] + adr) & 0177777) | dsenable);
 
     case 7:                                             /* @d(R) */
+#ifdef HSC
+        hsc_cch_fetch = 1;                              /* A310: the displacement word */
+#endif
         adr = ReadW (PC | isenable);
+#ifdef HSC
+        hsc_cch_fetch = 0;                              /* the SECOND ReadW below = the real
+                                                           data access (M[M[PC]] for @#n) */
+#endif
         PC = (PC + 2) & 0177777;
         adr = ReadW (((R[reg] + adr) & 0177777) | dsenable);
         return (adr | dsenable);
@@ -2923,6 +3025,13 @@ switch (spec >> 3) {                                    /* decode spec<5:3> */
         reg_mods = calc_MMR1 ((delta << 3) | reg);
         if (update_MM && (reg != 7))
             MMR1 = reg_mods;
+#ifdef HSC
+        if (reg == 7) {                                 /* A321b: byte immediate - the pend is
+                                                           consumed by the caller's byte read */
+            extern int32 hsc_cch_pend;
+            hsc_cch_pend = 1;
+            }
+#endif
         return (adr | ds);
 
     case 3:                                             /* @(R)+ */
@@ -2930,6 +3039,15 @@ switch (spec >> 3) {                                    /* decode spec<5:3> */
         reg_mods = calc_MMR1 (020 | reg);
         if (update_MM && (reg != 7))
             MMR1 = reg_mods;
+#ifdef HSC
+        if (reg == 7) {                                 /* A321b: @#absolute - pointer word first */
+            extern int32 hsc_cch_fetch;
+            hsc_cch_fetch = 1;
+            adr = ReadW (adr | ds);
+            hsc_cch_fetch = 0;
+            return (adr | dsenable);
+            }
+#endif
         adr = ReadW (adr | ds);
         return (adr | dsenable);
 
@@ -2950,16 +3068,38 @@ switch (spec >> 3) {                                    /* decode spec<5:3> */
             MMR1 = reg_mods;
         if ((reg == 6) && (cm == MD_KER) && (adr < (STKLIM + STKL_Y)))
             set_stack_trap (adr);
+#ifdef HSC
+        if (reg == 7) {                                 /* A321b: @-(PC) - rare, symmetric */
+            extern int32 hsc_cch_fetch;
+            hsc_cch_fetch = 1;
+            adr = ReadW (adr | ds);
+            hsc_cch_fetch = 0;
+            return (adr | dsenable);
+            }
+#endif
         adr = ReadW (adr | ds);
         return (adr | dsenable);
 
     case 6:                                             /* d(r) */
+#ifdef HSC
+        hsc_cch_fetch = 1;                              /* A310: the displacement word = the
+                                                            instruction stream (GeteaB twin) */
+#endif
         adr = ReadW (PC | isenable);
+#ifdef HSC
+        hsc_cch_fetch = 0;
+#endif
         PC = (PC + 2) & 0177777;
         return (((R[reg] + adr) & 0177777) | dsenable);
 
     case 7:                                             /* @d(R) */
+#ifdef HSC
+        hsc_cch_fetch = 1;                              /* A310: the displacement word */
+#endif
         adr = ReadW (PC | isenable);
+#ifdef HSC
+        hsc_cch_fetch = 0;                              /* the second ReadW = the real data access */
+#endif
         PC = (PC + 2) & 0177777;
         adr = ReadW (((R[reg] + adr) & 0177777) | dsenable);
         return (adr | dsenable);
@@ -3009,6 +3149,11 @@ if ((pa < IOPAGEBASE) ||                                /* not I/O address */
 #endif
         ABORT (TRAP_NXM);
         }
+#ifdef HSC
+{   extern void hsc_cch_iopg_ref (int32 pa, int iswr, int isbyte);   /* A330: 3.3.6 - the explicit I/O-page ref records its MISS verdict */
+    hsc_cch_iopg_ref (pa, 0, 0);
+    }
+#endif
 if (iopageR (&data, pa, READ) != SCPE_OK) {             /* invalid I/O addr? */
     setCPUERR (CPUE_TMO);
 #ifdef HSC
@@ -3080,6 +3225,10 @@ return PReadW (pa);
 
 int32 ReadMW (int32 va)
 {
+#ifdef HSC
+hsc_cur_va = va;                                        /* A261/A310d: the NXM witness's VA (the
+                                                           RMW path never set it originally) */
+#endif
 if ((va & 1) && CPUT (HAS_ODD)) {                       /* odd address? */
     setCPUERR (CPUE_ODD);
 #ifdef HSC
@@ -3092,16 +3241,71 @@ if (BPT_SUMM_RW &&
     (sim_brk_test (va & 0177777, BPT_RWVIR) ||
      sim_brk_test (last_pa, BPT_RWPHY)))                /* read or write breakpoint? */
     ABORT (ABRT_BKPT);                                  /* stop simulation */
+/* A334: THE RMW READ IS A REAL BUS CYCLE (Data chip spec 5.5.2.2: "The
+   read operation is identical to a RO microinstruction"; 3.3.6: the
+   CHMR samples MMISS-L in ALL external I/O read microcycles).  V1
+   routed it through PReadW - the PLAIN path, invisible to the cache:
+   no line lookup, no hit-serve, no CHMR record, no fill.  The gen-252
+   autopsy: the 42344 verify loop demands CHMR bit2 = the RMW read's
+   verdict (its window = [f42344(M), RMW-rd(HIT), wr(H), f42346(M)] on
+   the real chip; ours showed the wr with NO read before it - the
+   missing [52] slot); with the read routed, every existing oracle was
+   re-audited by window arithmetic and survives (the family's 44146
+   BIS pair lands >= 6 refs outside sample windows; the crux's 41020
+   BIC pair shifts it but bit1 = the TST's own iopg read = 0 either
+   way; the 40572/40406/41244 checks' bit positions hold).  The A310j/
+   A310d retirement note is superseded by this. */
+#ifdef HSC
+{   extern int32 hsc_cch_RdW (int32 pa);                 /* the cache layer (A334) */
+    if (ADDR_IS_PMEM (last_pa) || ADDR_IS_CMEM (last_pa))   /* A334b: CACHE-SCOPE ONLY -
+                                                            the gen-253 boot HALT filmed the
+                                                            crime: an iopage RMW read (the
+                                                            ROM's own PAR/PDR setup) fell to
+                                                            hsc_RdMemW = the RAW path with NO
+                                                            DIB dispatch -> NXM abort -> vec 4
+                                                            -> dead at ROM boot.  PM/CM route
+                                                            through the cache; EVERYTHING ELSE
+                                                            (iopage, DM, the gap) keeps PReadW,
+                                                            the full plain path.
+                                                            A338a dead with A338b (gen-259
+                                                            film: the read half's vec-114
+                                                            parity trap at INIPIO's 12226
+                                                            `CLR (R4)` - CLR is a pure DATO
+                                                            write on the bus; the read half
+                                                            was a spurious trap source). */
+        return hsc_cch_RdW (last_pa);
+    }
+#endif
 return PReadW (last_pa);
 }
 
 int32 ReadMB (int32 va)
 {
+#ifdef HSC
+hsc_cur_va = va;                                        /* A310d: the VA consistency */
+#endif
 last_pa = relocW (va);                                  /* reloc, wrt chk */
 if (BPT_SUMM_RW &&
     (sim_brk_test (va & 0177777, BPT_RWVIR) ||
      sim_brk_test (last_pa, BPT_RWPHY)))                /* read or write breakpoint? */
     ABORT (ABRT_BKPT);                                  /* stop simulation */
+/* A334: the byte twin - see ReadMW (the RMW read routes through the
+   cache layer; 5.5.2.2's read is a full RO-class cycle). */
+#ifdef HSC
+{   extern int32 hsc_cch_RdB (int32 pa);                 /* the cache layer (A334) */
+    if (ADDR_IS_PMEM (last_pa) || ADDR_IS_CMEM (last_pa))   /* A334b: CACHE-SCOPE ONLY -
+                                                           the gen-253 boot HALT filmed the
+                                                           crime: an iopage RMW read (the
+                                                           ROM's own PAR/PDR setup) fell to
+                                                           hsc_RdMemW = the RAW path with NO
+                                                           DIB dispatch -> NXM abort -> vec 4
+                                                           -> dead at ROM boot.  PM/CM route
+                                                           through the cache; EVERYTHING ELSE
+                                                           (iopage, DM, the gap) keeps PReadW,
+                                                           the full plain path. */
+        return hsc_cch_RdB (last_pa);
+    }
+#endif
 return PReadB (last_pa);
 }
 
@@ -3118,6 +3322,11 @@ if (pa < IOPAGEBASE) {                                  /* not I/O address? */
 #endif
     ABORT (TRAP_NXM);
     }
+#ifdef HSC
+{   extern void hsc_cch_iopg_ref (int32 pa, int iswr, int isbyte);   /* A330: 3.3.6 - the explicit I/O-page ref records its MISS verdict */
+    hsc_cch_iopg_ref (pa, 0, 0);
+    }
+#endif
 if (iopageR (&data, pa, READ) != SCPE_OK) {             /* invalid I/O addr? */
     setCPUERR (CPUE_TMO);
 #ifdef HSC
@@ -3141,6 +3350,11 @@ if (pa < IOPAGEBASE) {                                  /* not I/O address? */
 #endif
     ABORT (TRAP_NXM);
     }
+#ifdef HSC
+{   extern void hsc_cch_iopg_ref (int32 pa, int iswr, int isbyte);   /* A330: 3.3.6 - the explicit I/O-page ref records its MISS verdict */
+    hsc_cch_iopg_ref (pa, 0, 1);
+    }
+#endif
 if (iopageR (&data, pa, READ) != SCPE_OK) {             /* invalid I/O addr? */
     setCPUERR (CPUE_TMO);
 #ifdef HSC
@@ -3232,6 +3446,11 @@ if (pa < IOPAGEBASE) {                                  /* not I/O address? */
 #endif
     ABORT (TRAP_NXM);
     }
+#ifdef HSC
+{   extern void hsc_cch_iopg_ref (int32 pa, int iswr, int isbyte);   /* A330: 3.3.6 - the explicit I/O-page ref records its MISS verdict */
+    hsc_cch_iopg_ref (pa, 1, 0);
+    }
+#endif
 if (iopageW (data, pa, WRITE) != SCPE_OK) {             /* invalid I/O addr? */
     setCPUERR (CPUE_TMO);
 #ifdef HSC
@@ -3255,6 +3474,11 @@ if (pa < IOPAGEBASE) {                                  /* not I/O address? */
 #endif
     ABORT (TRAP_NXM);
     }
+#ifdef HSC
+{   extern void hsc_cch_iopg_ref (int32 pa, int iswr, int isbyte);   /* A330: 3.3.6 - the explicit I/O-page ref records its MISS verdict */
+    hsc_cch_iopg_ref (pa, 1, 1);
+    }
+#endif
 if (iopageW (data, pa, WRITEB) != SCPE_OK) {            /* invalid I/O addr? */
     setCPUERR (CPUE_TMO);
 #ifdef HSC
@@ -3305,6 +3529,36 @@ else {
         pa = 017600000 | pa;
     }
 #ifdef HSC
+{   extern int32 hsc_cch_byp;                           /* A320: J-11 data chip 3.3.5.2 - "the
+                                                            PDR used to establish the physical
+                                                            address specified a cache bypass
+                                                            (PDR<15>)", latched for the reference
+                                                            the cache layer is about to see.  MMU
+                                                            off = no PDR = no bypass. */
+if (MMR0 & MMR0_MME)
+    hsc_cch_byp = (APRFILE[(va >> VA_V_APF) & 077] & 0100000) != 0;
+else
+    hsc_cch_byp = 0;
+#ifdef HSC
+    {   extern int32 hsc_cch_byp_cam;                    /* A333b: the latch camera - every
+                                                            transition names its setter (the film
+                                                            showed the verify-era fetches running
+                                                            BYPASSED with every PDR hand-read clear;
+                                                            the setter is somewhere unlooked) */
+        if (hsc_cch_byp != hsc_cch_byp_cam) {
+            hsc_cch_byp_cam = hsc_cch_byp;
+            if (sim_log)
+                fprintf (sim_log, "A333b: byp<-%d va=%o pdr=%06o pc=%o\n",
+                    hsc_cch_byp, va,
+                    (MMR0 & MMR0_MME)?
+                        (APRFILE[(va >> VA_V_APF) & 077] & 0177777): 0,
+                    (uint16) inst_pc);
+            }
+        }
+#endif
+    }
+#endif
+#ifdef HSC
 /* A264 PROBE: every access to VA offset 177774 (= the boot test's
    deliberate @#177774, and the SDI task's R4 walk target).  Logs the
    FULL translation state so ONE run settles whether this address is
@@ -3319,6 +3573,81 @@ if ((va & 0177777) == 0177774) {
         (MMR3 & MMR3_M22E) ? 1 : 0, (va >> VA_V_APF) & 077,
         APRFILE[(va >> VA_V_APF) & 077], pa);
     }
+#endif
+#ifdef HSC
+/* A325: THE IOPAGE-CLASS TRANSLATION WITNESS.  The gen-237 film has the
+   CCR/CHMR reads at the test era printing MIRROR pa (0o177777xx) with
+   MMU on + PAR7 = 0, while the va 0o170000 WADR0 write vanished without
+   a pio print or a ring record.  This reloc's MMU-on path as read can
+   produce NEITHER the mirror for 1777xx NOR a silent sink for 170000 -
+   so a path I cannot see from the listing is real.  Name every 16xxxx/
+   17xxxx-class translation as it happens: the va, the mode, the APR it
+   consulted, and the pa it produced.  One run settles it. */
+if ((va & 0170000) == 0160000) {
+    if (sim_log)
+        fprintf (sim_log, "A325: relocR va=%o mme=%d m22e=%d apridx=%o apr=%06o -> pa=%o at pc=%o\n",
+            va, (MMR0 & MMR0_MME) ? 1 : 0, (MMR3 & MMR3_M22E) ? 1 : 0,
+            (va >> VA_V_APF) & 077, APRFILE[(va >> VA_V_APF) & 077],
+            pa, (uint16) inst_pc);
+    }
+#endif
+#ifdef HSC
+/* A316b: THE MMU-MODE WATCH.  Every MME / MMR3<22E> transition, with the
+   triggering va + pc.  relocR's 18-bit wrap hangs on M22E; the cell-map
+   question needs the mode timeline, not the write sites. */
+{ static int32 a316_last = -1;
+  int32 a316_now = ((MMR0 & MMR0_MME)? 1: 0) | ((MMR3 & MMR3_M22E)? 2: 0);
+  if (a316_now != a316_last) {
+      a316_last = a316_now;
+      if (sim_log)
+          fprintf (sim_log, "A316: MMU mode %s%s at va=%o pc=%o\n",
+              (a316_now & 1)? "ON": "off", (a316_now & 2)? " 22bit": " 18bit",
+              va, (uint16) inst_pc);
+      }
+  }
+#endif
+#ifdef HSC
+/* A327Q: THE USER-MODE READ TRANSLATION WITNESS.  gen-241 filmed cm=3
+   (the PSW_wr done line) yet every pass-2 fetch still landed on the
+   KERNEL image's pa - and the A313/A325 watches are idx/VA-filtered
+   blind to the user image (my own gates).  This prints EVERY
+   user-mode read translation: the va (with its space bits), the
+   APR file index consulted, the APR contents, and the resulting pa.
+   One run settles the whole question. */
+if ((cm == MD_USR) && sim_log)
+    fprintf (sim_log, "A327Q: relocR va=%o mme=%d apridx=%o apr=%o -> pa=%o pc=%o\n",
+        va, (MMR0 & MMR0_MME) ? 1 : 0, (va >> VA_V_APF) & 077,
+        APRFILE[(va >> VA_V_APF) & 077], pa, (uint16) inst_pc);
+#endif
+#ifdef HSC
+/* A327R: THE MACHINE'S OWN ARITHMETIC.  The gen-242 film framed the
+   crime: the ROM's last pre-test U-I PAR2 write = 000001 (at 10220,
+   after the walking-1s sweep), yet the pass-2 fetches consulted a
+   slot whose field produced +4000-class pa (the kernel image's map).
+   Our slot does not match what our own ROM wrote into it - OR my
+   hand-decode of the interleaved slot is wrong (three public octal
+   failures this session; I don't get to guess).  Print the
+   relocR's OWN computed pieces: the offset (va & VA_DF) and the
+   PAR field ((apr >> 10) & 017777700) - straight from the code, no
+   bit-math by hand. */
+if ((cm == MD_USR) && sim_log)
+    fprintf (sim_log, "A327R: relocR va=%o off=%o parfld=%o mme=%d at pc=%o\n",
+        va, va & VA_DF,
+        (APRFILE[(va >> VA_V_APF) & 077] >> 10) & 017777700,
+        (MMR0 & MMR0_MME) ? 1 : 0, (uint16) inst_pc);
+#endif
+#ifdef HSC
+/* A328b: THE PA-CLASS VERDICT, machine-computed.  gen-244's snapshots
+   settled store+decode (the array matches the write log; APR[62]
+   PAR=000440 = the map family's own table write, per its listing).
+   The remaining question is pure arithmetic: with U-I PAR2 PAF=0o440
+   (the film's parfld=44000), does user va 40xxx land on a DIFFERENT
+   line-set than kernel-D's +4000 image?  Print the whole computed pa
+   and its word-idx at each user fetch: the cache can only confuse
+   the two passes if the indexes collide, and the column decides. */
+if ((cm == MD_USR) && sim_log)
+    fprintf (sim_log, "A328b: relocR va=%o -> pa=%o (idx %o) pc=%o\n",
+        va, pa, (pa >> 1) & 07777, (uint16) inst_pc);
 #endif
 return pa;
 }
@@ -3431,6 +3760,32 @@ else {
         pa = 017600000 | pa;
     }
 #ifdef HSC
+{   extern int32 hsc_cch_byp;                           /* A320: the write-side PDR<15> latch
+                                                            (relocR's twin) */
+if (MMR0 & MMR0_MME)
+    hsc_cch_byp = (APRFILE[(va >> VA_V_APF) & 077] & 0100000) != 0;
+else
+    hsc_cch_byp = 0;
+#ifdef HSC
+    {   extern int32 hsc_cch_byp_cam;                    /* A333b: the latch camera - every
+                                                            transition names its setter (the film
+                                                            showed the verify-era fetches running
+                                                            BYPASSED with every PDR hand-read clear;
+                                                            the setter is somewhere unlooked) */
+        if (hsc_cch_byp != hsc_cch_byp_cam) {
+            hsc_cch_byp_cam = hsc_cch_byp;
+            if (sim_log)
+                fprintf (sim_log, "A333b: byp<-%d va=%o pdr=%06o pc=%o\n",
+                    hsc_cch_byp, va,
+                    (MMR0 & MMR0_MME)?
+                        (APRFILE[(va >> VA_V_APF) & 077] & 0177777): 0,
+                    (uint16) inst_pc);
+            }
+        }
+#endif
+    }
+#endif
+#ifdef HSC
 /* A264 PROBE (write side): see relocR. */
 if ((va & 0177777) == 0177774) {
     extern DEVICE pio_dev;
@@ -3439,6 +3794,22 @@ if ((va & 0177777) == 0177774) {
         va, (va >> 16) & 7, (MMR0 & MMR0_MME) ? 1 : 0,
         (MMR3 & MMR3_M22E) ? 1 : 0, (va >> VA_V_APF) & 077,
         APRFILE[(va >> VA_V_APF) & 077], pa);
+    }
+#endif
+#ifdef HSC
+/* A325W: THE WRITE-SIDE TRANSLATION WITNESS.  relocR's A325 twin - the
+   missing half.  The DMEVFLAG PS writes (BIS/BIC #0o140000,@#0o177776 at
+   the test super-loop's pass boundary) translate HERE, and the gen-240
+   film showed the mode never flipping despite the psw_dib's PSW_wr
+   being the live handler all along.  This names the va, mode, APR and
+   RESULTING pa of every 16xxxx/17xxxx-class write translation: pa 0o17777776
+   (the mirror) or something else entirely settles where the write lands. */
+if ((va & 0160000) == 0160000) {
+    if (sim_log)
+        fprintf (sim_log, "A325W: relocW va=%o mme=%d m22e=%d apridx=%o apr=%06o -> pa=%o at pc=%o\n",
+            va, (MMR0 & MMR0_MME) ? 1 : 0, (MMR3 & MMR3_M22E) ? 1 : 0,
+            (va >> VA_V_APF) & 077, APRFILE[(va >> VA_V_APF) & 077],
+            pa, (uint16) inst_pc);
     }
 #endif
 return pa;
@@ -3583,7 +3954,18 @@ switch ((pa >> 1) & 3) {                                /* decode pa<2:1> */
         return SCPE_NXM;
 
     case 1:                                             /* MMR0 */
-        if (access == WRITEB)
+#ifdef HSC
+/* A329: THE 4.1.2 MMR0 FAULT - same fault class as PAR/PDR/CCR (4.1.2's
+   explicit MMU-register write list names MMR0). */
+    {
+    extern void hsc_cch_pipe_kill (void);
+    hsc_cch_pipe_kill ();                               /* the 5.4 PB fault, every MMR0 write */
+    if (sim_log)
+        fprintf (sim_log, "A329: MMR0 wr kill data=%o at pc=%o\n",
+            data & 0177777, (uint16) inst_pc);
+    }
+#endif
+    if (access == WRITEB)
             data = (pa & 1)? (MMR0 & 0377) | (data << 8): (MMR0 & ~0377) | data;
         data = data & cpu_tab[cpu_model].mm0;
         MMR0 = (MMR0 & ~MMR0_WR) | (data & MMR0_WR);
@@ -3602,6 +3984,16 @@ return SCPE_OK;
 
 t_stat MMR3_wr (int32 data, int32 pa, int32 access)     /* MMR3 */
 {
+#ifdef HSC
+/* A329: THE 4.1.2 MMR3 FAULT - spec 4.1.2's explicit MMU-register list. */
+{
+extern void hsc_cch_pipe_kill (void);
+hsc_cch_pipe_kill ();                                   /* the 5.4 PB fault, every MMR3 write */
+if (sim_log)
+    fprintf (sim_log, "A329: MMR3 wr kill data=%o at pc=%o\n",
+        data & 0177777, (uint16) inst_pc);
+}
+#endif
 if (pa & 1)
     return SCPE_OK;
 MMR3 = data & cpu_tab[cpu_model].mm3;
@@ -3647,7 +4039,21 @@ return SCPE_OK;
 t_stat APR_wr (int32 data, int32 pa, int32 access)
 {
 int32 left, idx, curr;
-
+#ifdef HSC
+/* A329: THE 4.1.2 MMU-REGISTER FAULT.  Spec 4.1.2: "Explicit writes to
+   the MMU registers (PARs, PDRs, MMR0, MMR3, CCR)" are hardware-detected
+   PB faults - the explicit address logic asserts MKPB-L in the write's
+   own microcycle.  The families' own PAR/PDR plants (MOV #77406,
+   BIS/BIC #100000) now kill the modeled PB mid-test, exactly the chip.
+   The line state is NOT touched - MKPB kills the buffer, not the cache. */
+{
+extern void hsc_cch_pipe_kill (void);
+hsc_cch_pipe_kill ();                                   /* the 5.4 PB fault, every PAR/PDR write */
+if (sim_log)
+    fprintf (sim_log, "A329: PAR/PDR wr kill pa=%o at pc=%o\n",
+        pa & 017777777, (uint16) inst_pc);
+}
+#endif
 idx = (pa >> 1) & 017;                                  /* dspace'page */
 left = (pa >> 5) & 1;                                   /* PDR vs PAR */
 if ((pa & 0100) == 0)                                   /* 1 for super, user */
@@ -3659,6 +4065,19 @@ if (left)
 else curr = APRFILE[idx] & cpu_tab[cpu_model].pdr;
 if (access == WRITEB)
     data = (pa & 1)? (curr & 0377) | (data << 8): (curr & ~0377) | data;
+#ifdef HSC
+/* A316a: THE PAR/PDR FILE DIALOGUE.  Every PAR (page base) or PDR
+   (length) write: the decoded APR index (low 4 = page, 020 = super,
+   040 = user), old -> new, at the writer's pc.  The sub-suite's alias
+   geometry (pa 64000/44000/4000 colliding at idx 4000) is PAR-
+   engineered by the FW on purpose; the cross-gen va-100000 ->
+   pa-100-vs-44000 divergence = the KIPAR4 story this films. */
+if (sim_log)
+    fprintf (sim_log, "A316: %s wr pa=%06o idx=%02o: %06o -> %06o at %o\n",
+        left ? "PAR" : "PDR", pa, idx, curr,
+        left ? (data & cpu_tab[cpu_model].par)
+             : (data & cpu_tab[cpu_model].pdr), (uint16) inst_pc);
+#endif
 if (left)
     APRFILE[idx] = ((APRFILE[idx] & 0177777) |
         (((uint32) (data & cpu_tab[cpu_model].par)) << 16)) & ~(PDR_A|PDR_W);
@@ -3674,6 +4093,14 @@ t_stat PSW_rd (int32 *data, int32 pa, int32 access)
 if (access == READC)
     *data = PSW;
 else *data = get_PSW ();
+#ifdef HSC
+/* A327P: THE PSW-PATH WITNESS (read side).  The FW's BIC RMW pairs read
+   here before their write-backs; the value returned determines whether
+   the BIC computes a sane new mode. */
+if (sim_log)
+    fprintf (sim_log, "A327P: PSW_rd -> %o (cm=%o mme=%d) at pc=%o\n",
+        *data, cm, (MMR0 & MMR0_MME) ? 1 : 0, (uint16) inst_pc);
+#endif
 return SCPE_OK;
 }
 
@@ -3694,10 +4121,36 @@ t_stat PSW_wr (int32 data, int32 pa, int32 access)
 {
 int32 i, curr, oldrs;
 
+#ifdef HSC
+/* A327P: THE PSW-PATH WITNESS (write side).  The psw_dib owns pa
+   0o17777776 for every PSW_J model (the HSC70 included - the sanity
+   conflict proved it), so the FW's DMEVFLAG writes land HERE on real
+   silicon and in this sim.  The gen-239/240 films show the pass-2
+   mode never flipping; this names what PSW_wr received and did. */
+if (sim_log)
+    fprintf (sim_log, "A327P: PSW_wr data=%o access=%d cm=%o->%o mme=%d at pc=%o\n",
+        data, access, cm, (data >> PSW_V_CM) & 03,
+        (MMR0 & MMR0_MME) ? 1 : 0, (uint16) inst_pc);
+#endif
 if (access == WRITEC) {                                 /* console access? */
     PSW = data & cpu_tab[cpu_model].psw;
     return SCPE_OK;
     }
+#ifdef HSC
+/* A329: THE 4.1.2 PS FAULT.  Data chip spec 4.1.2: "Explicit writes to
+   PS" are hardware-detected PB faults - MKPB-L asserts in the write's
+   own microcycle.  The psw_dib IS the explicit PS write path (the FW's
+   `BIS #140000,@#PS` mode flip at 41054 lands here); internal put_PSW
+   flows (RTI et al) are not explicit I/O writes and stay native.  The
+   tombstone lived in the dead CPUJ case-017; this is the live path. */
+{
+extern void hsc_cch_pipe_kill (void);
+hsc_cch_pipe_kill ();                                   /* the 5.4 PB fault, every PS write */
+if (sim_log)
+    fprintf (sim_log, "A329: PS wr kill (PSW_wr) data=%o at pc=%o\n",
+        data & 0177777, (uint16) inst_pc);
+}
+#endif
 curr = get_PSW ();                                      /* get current */
 oldrs = rs;                                             /* save reg set */
 STACKFILE[cm] = SP;                                     /* save curr SP */
@@ -3715,6 +4168,11 @@ if (rs != oldrs) {                                      /* switch reg set */
 SP = STACKFILE[cm];                                     /* switch SP */
 isenable = calc_is (cm);
 dsenable = calc_ds (cm);
+#ifdef HSC
+if (sim_log)
+    fprintf (sim_log, "A327P: PSW_wr done cm=%o ipl=%o sp=%o\n",
+        cm, ipl, SP);
+#endif
 return SCPE_OK;
 }
 
@@ -3984,7 +4442,26 @@ if (sw & SWMASK ('V')) {                                /* -v */
         return SCPE_REL;
     }
 if (ADDR_IS_MEM (addr)) {
+#ifdef HSC
+    {   extern int32 hsc_cch_probe;
+        int32 d;                                        /* A320: the console examine is the
+                                                            FRONT PANEL - the real 11/70 reads
+                                                            PM by its own path, never a J-11 bus
+                                                            cycle: probe-wrapped it neither
+                                                            consults, records, nor allocates.
+                                                            This also covers the HISTORY FILL
+                                                            below (cpu_ex at PC+2/+4/+6 every
+                                                            instruction was the stream-echo
+                                                            traffic the A310-era vspan rule was
+                                                            unknowingly built to swallow) */
+        hsc_cch_probe = 1;
+        d = RdMemW (addr);
+        hsc_cch_probe = 0;
+        *vptr = d & 0177777;
+        }
+#else
     *vptr = RdMemW (addr) & 0177777;
+#endif
     return SCPE_OK;
     }
 if (addr < IOPAGEBASE)
@@ -4006,7 +4483,19 @@ if (sw & SWMASK ('V')) {                                /* -v */
         return SCPE_REL;
     }
 if (ADDR_IS_MEM (addr)) {
+#ifdef HSC
+    {   extern int32 hsc_cch_probe;
+        hsc_cch_probe = 1;                              /* A320: the front-panel deposit - PM
+                                                            by its own path, no J-11 cycle, no
+                                                            line touched (a deposit leaves a
+                                                            valid line STALE, exactly like the
+                                                            real panel) */
+        WrMemW (addr, val & 0177777);
+        hsc_cch_probe = 0;
+        }
+#else
     WrMemW (addr, val & 0177777);
+#endif
     return SCPE_OK;
     }
 if (addr < IOPAGEBASE)

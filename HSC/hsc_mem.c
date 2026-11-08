@@ -401,6 +401,876 @@ sim_debug (DBG_CWIN, &pio_dev,
     }
 }
 
+/* A320: THE FIRST-PRINCIPLES J-11 CACHE - the A308-A316 rewrite.
+   Built from the TM 9.4 text ONLY (see /tmp/opencode/hsc70/REWRITE-SPEC.md
+   for the full derivation, sources, and adjudication plan).
+   Geometry (TM 9.4.5): 8KB direct-mapped, 4096 word lines, index =
+   PA<11:0>, label = PA<20:12>, valid bit (parity not implemented -
+   correct parity is always written; CCR<7>/<6>/<10>/<0> accepted).
+   PM SCOPE ONLY: the cache hangs on the PROGRAM MEMORY bus - CM, DM
+   and IOPAGE cycles never see it (the old model cached CM too).
+   Response (Table 9-7 literally): read miss allocates; word-write
+   miss allocates; every word write is write-through; byte writes
+   never allocate; CCR<9> UNCONDITIONAL BYPASS = reference to memory
+   with hit-invalidation (Table 9-1 text + OFLCXT test 9: first
+   bypassed access hits, further accesses miss); CCR<3:2> FORCE MISS
+   = memory-only and "REPORTED AS CACHE MISSES" (records 0); CCR<8>
+   flush = all invalid (fired from pdp11_cpumod.c); CCR<1> diagnostic
+   (word writes allocate regardless of NXM) is moot - all PM is
+   implemented in this machine, and non-PM writes never enter here.
+   PER-PAGE BYPASS (J-11 data chip 3.3.5.2): "the PDR used to
+   establish the physical address specified a cache bypass
+   (PDR<15>=1, latched)" - relocR/relocW latch it into hsc_cch_byp;
+   same semantics as CCR<9> for that reference.  RMW instructions are
+   ORDINARY references in V1 (the 3.3.5.2 read-lock bypass is a
+   microcode-selected interlock class we do not model; documented
+   open in the spec).
+   THE CHMR (TM 9.4.1.2 + data chip 3.3.6): the six most recent CPU
+   memory references' verdicts, entering at bit<00>, hit=1.  EVERY
+   PM-scope bus cycle shifts its TRUE tag-compare verdict - data
+   reads, bus writes (3.3.6: "only bus writes", i.e. writes record
+   their own compare), and the I-stream consumes (the chip's Operate
+   Prefetch/ROI/RDI cycles; simh's fetch-flagged sites).  Force-miss
+   shifts 0.  Bypass shifts the compare verdict.  Non-PM cycles shift
+   NOTHING.  NO loop buffer, NO stream/span/repeat silences - retired
+   forever: the A310-era "vspan" [pc+2,pc+6] rule was literally the
+   detector for the simh HISTORY-FILL traffic (cpu_ex at PC+2/+4/+6
+   every instruction), now made probe-invisible in pdp11_cpu.c.
+   Divergences are physics questions, never skip rules.
+   KEPT INSTRUMENTS: the 64-deep reference ring (every reference with
+   its REF-TIME CCR/pa/pc/va - the print-time-CCR debt paid), the A312
+   line snapshot, the A313/A313F idx-4000 and fill-site watches, A307 +
+   the cpumod check-site dumps at 40372/40406/40572/40620/40652/60010. */
+#define HSC_CCH_N       4096
+static uint16 hsc_cch_dat[HSC_CCH_N];
+static uint16 hsc_cch_ctl[HSC_CCH_N];                   /* <15> valid, <8:0> label */
+int32 hsc_chmr = 0;                                     /* the Hit/Miss register (masked &077 at the cpumod read) */
+extern int32 CCR;                                       /* pdp11_cpumod.c */
+
+int32 hsc_cch_byp_cam = -1;                            /* A333b: the latch camera shadow (-1 = unseen) */
+int32 hsc_cch_byp = 0;                                  /* 3.3.5.2: the PDR<15> of the page behind the
+                                                            current reference, latched by relocR/relocW
+                                                            (pdp11_cpu.c) - the chip's own bypass latch */
+
+extern int32 hsc_cur_va;                                /* A261: the access's VA (pdp11_cpu.c) */
+
+struct hsc_cch_ref {
+    uint16 pc;
+    uint32 pa;                                          /* the ref-time FULL PA (the key) */
+    uint16 va;                                          /* the ref-time VA */
+    uint16 ccr;                                          /* the REF-TIME CCR latch (A320: the old
+                                                            print-time-CCR debt) */
+    uint8  flg;                                         /* <0> wr, <1> byte, <2> the recorded bit,
+                                                            <3> I-stream consume tag, <4> force-miss,
+                                                            <5> bypass, <7> the raw tag-compare hit */
+    };
+static struct hsc_cch_ref hsc_cch_hist[64];
+static int32 hsc_cch_hix = 0;
+
+void hsc_cache_flush (void)
+{
+int i;
+for (i = 0; i < HSC_CCH_N; i++)
+    hsc_cch_ctl[i] = 0;                                 /* Table 9-1 CCR<8>: the whole cache invalid */
+}
+
+void hsc_cch_inval (uint32 pa)                          /* foreign (C-side) write */
+{
+uint32 idx, lab;                                        /* A322: a foreign BYTE write dirties
+                                                           the whole word's line - the cache
+                                                           watched the bus at word grain (BS7) */
+pa = pa & ~01u;                                         /* align BEFORE both bank views */
+idx = (pa >> 1) & 07777;                                /* A324: line = PA<12:1> (KDJ11-A UG
+                                                          k4-099/102: tag = addr<21:13>, 9 bits;
+                                                          4096 word lines, 8KB total) */
+lab = (pa >> 13) & 0777;
+if ((hsc_cch_ctl[idx] & 0100000) && ((hsc_cch_ctl[idx] & 0777) == lab))
+    hsc_cch_ctl[idx] = 0;                               /* line gone */
+if (ADDR_IS_CMEM (pa)) {                                /* both CM banks: the FW's view
+                                                           may be swapped (PCSR_CBK) */
+    idx = ((pa + (CMEMSIZE >> 1)) >> 1) & 07777;
+    lab = ((pa + (CMEMSIZE >> 1)) >> 13) & 0777;
+    if ((hsc_cch_ctl[idx] & 0100000) && ((hsc_cch_ctl[idx] & 0777) == lab))
+        hsc_cch_ctl[idx] = 0;
+    }
+}
+
+void hsc_cch_dump (void)                                /* the check-site dumps (cpumod hooks) */
+{
+int i, j;
+if (sim_log == NULL)
+    return;
+fprintf (sim_log, "A320: ref ring (chmr=%06o):\n", hsc_chmr & 0177777);
+/* A312: THE CACHE-LINE SNAPSHOT - the body's lines' valid/label state at
+   the check site.  The gen216 ring showed [1] wr MISS @64010 (the copy
+   allocates!) followed by [73] rd MISS @64010 (the fetch misses!) - the
+   same PA.  Either the allocation didn't persist or something invalidated
+   between.  The cache's own belief = the definitive answer. */
+{   uint32 base = 064000 & ~07;
+    int k;
+    fprintf (sim_log, "A312: cache snapshot pa=64000..64016:\n");
+    for (k = 0; k < 8; k++) {
+        uint32 lpa = base + (k << 1);
+        uint16 ctl = hsc_cch_ctl[(lpa >> 1) & 07777];   /* A324: word-grain index */
+        fprintf (sim_log, "A312:   pa=%o ctl=%06o %s stored-lab=%o raw-lab=%o\n",
+            lpa, ctl, (ctl & 0100000) ? "VALID" : "INVAL",
+            ctl & 0777, (lpa >> 13) & 0777);
+        }
+    }
+for (j = 0; j < 64; j++) {
+    i = (hsc_cch_hix + j) & 077;                        /* oldest..newest */
+    fprintf (sim_log, "A320:   [%02o] pc=%o va=%o pa=%o ccr=%o %s%s%s%s%s %s%s\n",
+        j, hsc_cch_hist[i].pc, hsc_cch_hist[i].va, hsc_cch_hist[i].pa,
+        hsc_cch_hist[i].ccr,
+        (hsc_cch_hist[i].flg & 1) ? "wr" : "rd",
+        (hsc_cch_hist[i].flg & 2) ? "(b)" : "",
+        (hsc_cch_hist[i].flg & 010) ? " F" : "",       /* I-stream consume */
+        (hsc_cch_hist[i].flg & 020) ? " M" : "",       /* force-miss class */
+        (hsc_cch_hist[i].flg & 040) ? " B" : "",       /* bypass class */
+        (hsc_cch_hist[i].flg & 4) ? "HIT" : "MISS",     /* the bit the CHMR got */
+        (hsc_cch_hist[i].flg & 0200) ?
+            ((hsc_cch_hist[i].flg & 4) ? "" : " RAWHIT") : "");
+                                                          /* RAWHIT = the tag compared, but a
+                                                             force-miss reference recorded 0 */
+    }
+}
+
+/* Record one PM-scope reference (Table 9-7 + Table 9-1 + data chip 3.3.6).
+   Returns 1 = a read HIT the caller serves from the line; 0 = a plain-
+   mode read miss whose bus cycle the caller completes and FILLS
+   (Table 9-7 read-allocate belongs to the cycle: the wrapper's
+   post-bus fill site = the A313F watch); -1 = bypass/force-miss or a
+   write: memory goes first, never a fill. */
+int32 hsc_cch_probe = 0;                                /* the phantom/instrument bypass: pass-through, invisible */
+int32 hsc_cch_fetch = 0;                                /* the I-stream consume tag (pdp11_cpu.c's fetch
+                                                            sites) - the stream class for the RECORD
+                                                            ring and the A321 pipe */
+int32 hsc_cch_pend = 0;                                 /* A321b: the mode-27 immediate one-shot.  The
+                                                           immediate word is read by the opcode
+                                                           handler, not inside Getea; Getea's case-2
+                                                           reg-7 arm leaves the latch here and the
+                                                           very next wrapper call consumes it.  The
+                                                           IR site clears it per instruction (a fault
+                                                           must not leak the tag).  5.4's PB runs at
+                                                           WORD grain: every PC+2 consume is a
+                                                           stream slot, or multiword macros pull the
+                                                           imm word twice (gen-234's 0o12). */
+
+/* A321: THE 5.4 PIPELINE (KDJ11-A UG 2nd ed. / DCJ11-UG 5.4): at steady
+   state the chip busses one stream word per consume slot with the PB
+   holding the NEXT word - the bus cycle happens one consume EARLY, and
+   the served-from-PB consume issues no bus at all.  Model, order-only:
+   at each fetch-class consume of the word at key K, (a) if K is the held
+   pull, the word is PB-served (its reference already happened at the
+   pull); else it is a DEMAND cycle (a PC-write killed the PB - 5.4
+   fault) and its reference is taken now; (b) the pipe then pulls the next
+   slot (K+2) - taking THAT reference now, miss-filling exactly like the
+   chip's PB fill.  Every stream word records EXACTLY ONCE with its true
+   verdict; nothing is silenced, no spans, no young/old constants.  The
+   derived windows: 40372 = [f364, f370, PLANT, f372, f374, f376] = 0o10;
+   40406 b3 = the f40406 pull (miss) = clear; sub-1 six = [f60002..f60014]
+   with the JSR demand-miss at 60000 slid to b6 = 0o77 (REWRITE-SPEC 11).
+   A329: THE FULL 4.1.2 FAULT SET ON THE LIVE PATHS.  Data chip spec 4.1.2:
+   "Explicit writes to PS; Explicit writes to the MMU registers (PARs,
+   PDRs, MMR0, MMR3, CCR); Instruction stream overwrites; Writes to PC"
+   - hardware-detected, all clear PV + assert MKPB-L in the write's own
+   microcycle.  CCR was live since A321 (cpumod); PC writes are native
+   (demand-on-mismatch); PS (PSW_wr), PAR/PDR (APR_wr), MMR0 (MMR012_wr)
+   and MMR3 (MMR3_wr) kills live in pdp11_cpu.c; the I-stream overwrite
+   (a PM write to the PB's held word) kills here in WrW/WrB.  The
+   non-sequential IR (pdp11_cpu.c pipe_sync) remains native.  The spec's
+   overwrite comparator text is OCR-damaged ("PA<S:1) == PBA<S:1>") -
+   full-key compare implemented (the conservative reading); a partial
+   low-bits compare is the documented fallback if a film demands it. */
+#define HSC_PIPE_NONE   0xFFFFFFFFu
+static uint32 hsc_pipe_pull = HSC_PIPE_NONE;             /* the key of the pre-emitted stream word (the PB) */
+
+static uint32 hsc_cch_key (int32 pa);                    /* the cache key (declared below) */
+static int hsc_cch_cacheable (int32 pa);                 /* the PM-scope gate (declared below) */
+static int hsc_cch_ref (uint32 pa, int iswr, int isbyte, uint16 wdata, int isfetch);
+static uint16 hsc_cch_par_gen (uint16 ctl);              /* A332: the update-cycle parity write */
+
+void hsc_cch_pipe_kill (void)                           /* the CCR write kills the PB (5.4 fault) */
+{
+hsc_pipe_pull = HSC_PIPE_NONE;
+}
+
+/* The consume-slot step for fetch-class reads: returns 1 if the word's
+   own reference must be taken (demand), 0 if PB-served.  The pull
+   candidate advances to the next stream slot (key+2); the pull word's
+   own reference + fill fire LATE in the consuming slot (after its
+   demand/serve cycles) - the schedule that puts the 40372 plant at b3
+   and the JSR demand-miss at b6. */
+static int hsc_cch_pipe_step (uint32 key)
+{
+int take;
+if ((CCR & 01014) || hsc_cch_byp) {                     /* bypass (CCR<9>) or memory-only
+                                                           (CCR<3:2>): the cache unit's pipe
+                                                           degenerates to plain fetches; no PB
+                                                           is held across the era boundary (and
+                                                           the 5.4 MMU-write fault class) */
+    hsc_pipe_pull = HSC_PIPE_NONE;
+    return 1;
+    }
+take = (key != hsc_pipe_pull);
+if ((key & 037777) == 037776)
+    hsc_pipe_pull = HSC_PIPE_NONE;                      /* A324: the page-cross corner - the MMU
+                                                          page is 0o20000 bytes; the OLD test
+                                                          (mod 0o10000) fired at every 4KB-block
+                                                          boundary (40776!) and suppressed real
+                                                          pulls.  Speculate none only at the
+                                                          true page edge (RSYNC-class) */
+else
+    hsc_pipe_pull = key + 2;
+return take;
+}
+
+/* The 5.4 fill: the pull word's reference, taken one consume slot early.
+   A full bus cycle on a miss (the pipe really reads PM into the PB),
+   serve-from-cache on a hit (no bus).  Fetch-tagged so the ring names it. */
+static void hsc_cch_pipe_pull_word (int32 pa)
+{
+uint32 key, idx;
+int r;
+int32 d;
+if (hsc_cch_probe)
+    return;
+pa = pa & ~01;                                          /* A322: the stream is word grain */
+if (!hsc_cch_cacheable (pa))
+    return;                                             /* the pipe only knows memory words */
+key = hsc_cch_key (pa);
+idx = (key >> 1) & 07777;                               /* A324: the word-grain line index */
+r = hsc_cch_ref (key, 0, 0, 0, 1);                      /* the pull's reference */
+if (r == 1)
+    return;                                             /* PB filled from the cache: no bus */
+d = hsc_RdMemW (pa);                                    /* the miss: the real PM read fills the PB */
+if (r == 0) {
+    hsc_cch_dat[idx] = d & 0177777;
+    hsc_cch_ctl[idx] = hsc_cch_par_gen (0100000 | ((key >> 13) & 0777));   /* A332: the fill's parity write */
+    }
+if (sim_log && ((idx == 02000) || ((idx >= 02410) && (idx <= 02416))))
+                                                       /* A324: the body arena's word-idx;
+                                                          A326: + the 41020-block pull fills */
+    fprintf (sim_log, "A313F: RdW pullfill pc=%o pa=%o key=%o newctl=%06o ccr=%o\n",
+        (uint16) inst_pc, pa, key, hsc_cch_ctl[idx], CCR & 0177777);
+}
+
+/* A332: THE CACHE PARITY, SIMPLE HACK (per Dana's call; UG 1.6.1 Tab 1-16
+   + TM 9.4.5/9.4.1.1 Tab 9-1/9-6 + 9-9).  Two poison bits in the ctl
+   word's spare bits: <14> = data parity bad, <13> = tag parity bad
+   (bit<15> = V, <8:0> = tag).  GENERATION ("on all update cycles" -
+   the UG's literal words, which the gen-250 disasm decode demands: the
+   41500 word-write MERGE at CCR=0o2001 (bit 10 ONLY) must poison the
+   TAG, or the FW's own first TST finds a clean line): any line update
+   cycle - word-write merge, byte-write merge, word-write allocation,
+   read-miss fill - writes parity per CCR<10> (tag) and CCR<6> (data),
+   and HEALS the respective class when the gate is clear.  CHECK (reads
+   of a tag-matched valid line only - the bypass class keeps its own
+   law, writes heal/poison instead, force-miss disables the check):
+   poison = a parity error event: heal (the refill - "the cache is
+   updated"), a MISS verdict, the MSER latch (Table 9-6: CCR<7>=1 ->
+   bit15+class; else bits<7:5>=0o340 ALL, regardless of CCR<0>), the
+   re-arm rule (TM 9-9: new events only if MSER<7:5> clear), and the
+   delivery: CCR<7>=1 -> ABORT; CCR<7>=0,CCR<0>=0 -> the interrupt
+   through vector 114 - both via ABORT(TRAP_PAR): the trap machinery
+   reads the vector's PC from va 114 (the FW's plant), pushes
+   PC=the-aborted-PC (already past the TST word = 41560, the CMP
+   R2,#41560 oracle) + PSW; CCR<0>=1 -> silent, the read continues
+   (the wrapper's bus read serves the healed line). */
+#define HSC_CCH_PTAG   020000                           /* ctl<13>: wrong tag parity */
+#define HSC_CCH_PDAT   040000                           /* ctl<14>: wrong data parity */
+static uint16 hsc_cch_par_gen (uint16 ctl)              /* the update-cycle parity write */
+{
+return (uint16) ((ctl & ~(HSC_CCH_PTAG | HSC_CCH_PDAT)) |
+    ((CCR & 02000) ? HSC_CCH_PTAG : 0) |
+    ((CCR & 0100) ? HSC_CCH_PDAT : 0));
+}
+
+static int hsc_cch_ref (uint32 pa, int iswr, int isbyte, uint16 wdata, int isfetch)
+{
+uint32 wa = pa & ~01u;                                  /* A322: the tag store is WORD
+                                                          addressed - a byte reference (BS7
+                                                          selects the byte on a 16-bit bus)
+                                                          belongs to its word's line.  gen-235's
+                                                          40612 drill (BISB @#60001) itched
+                                                          exactly this: the odd byte hashed to
+                                                          its own slot, the merge never reached
+                                                          the real word, and the CMP @ 40630
+                                                          served stale data to the FW */
+uint32 idx = (wa >> 1) & 07777;                         /* A324: line = PA<12:1>, tag = PA<21:13>
+                                                          (KDJ11-A UG k4-099..102: the 9-bit
+                                                          label = address bits <21:13>; the
+                                                          one-bit-shifted byte-key made a
+                                                          2048-word-alias half-cache - the map
+                                                          family's sample 2 filmed the phantom
+                                                          eviction: [21] pa=50040 killing the
+                                                          window line at 16000040 - no real
+                                                          collision exists at word grain) */
+uint32 lab = (wa >> 13) & 0777;
+uint32 odd = pa & 01u;                                  /* which byte of the word */
+uint16 *ctl = &hsc_cch_ctl[idx];
+uint16 *dat = &hsc_cch_dat[idx];
+int hit = ((*ctl & 0100000) != 0) && (((*ctl & 0777)) == lab);
+int force = (CCR & 0014) != 0;                          /* CCR<3:2> (Table 9-1) */
+int bypass = ((CCR & 01000) != 0) || (hsc_cch_byp != 0); /* CCR<9> + the PDR<15> latch (3.3.5.2) */
+int mbit;
+struct hsc_cch_ref *h;
+
+if (sim_log && ((idx == 02000) || ((idx >= 02410) && (idx <= 02416)) ||
+    ((idx >= 03010) && (idx <= 03232))))
+                                                        /* A324: THE BODY-ARENA WATCH (word-idx
+                                                           0o2000 = the old byte-idx 0o4000), all classes;
+                                                           A326: + THE 41020-BLOCK WATCH (word-idx
+                                                           0o2410-0o2416 = pa 0o45020-0o45036): the
+                                                           pass-2 CHMR bit1 crux lives on the
+                                                           pa-45030 line - this films its whole
+                                                           life story, per pass, killer included;
+                                                           A336 (gen-256): + THE 42XXX CODE-ROW WATCH
+                                                           (word-idx 0o3010-0o3232 = pa 0o46020-0o46464
+                                                           = the stuff/verify/mask-check code page):
+                                                           the bit2 crux rows (0o3142+ = pc 42304+,
+                                                           0o3162 = pc 42344) - films the stuff theft,
+                                                           the A336 bypass-miss fills, and every
+                                                           killer, verdict by verdict */
+    fprintf (sim_log, "A313: idx4000 %s pc=%o pa=%o hit=%d ctl=%06o ccr=%o\n",
+        iswr ? "wr" : (isfetch ? "fetch" : "rd"),
+        (uint16) inst_pc, pa, hit, *ctl, CCR & 0177777);
+mbit = hit;                                             /* every reference records its TRUE
+                                                           tag-compare verdict (3.3.6) */
+if (!force && !bypass && hit && !iswr && (*ctl & (HSC_CCH_PTAG | HSC_CCH_PDAT))) {
+                                                       /* A332: the poisoned-line read - the
+                                                          parity error event */
+    int ptag = (*ctl & HSC_CCH_PTAG) != 0;
+    *ctl = (uint16) (*ctl & ~(HSC_CCH_PTAG | HSC_CCH_PDAT));
+                                                       /* heal: the refill from memory ("the
+                                                          cache is updated" - the data itself
+                                                          is fine, only parity was wrong) */
+    mbit = 0;                                          /* the verdict: reported as a MISS */
+    {   extern int32 MEMERR;                           /* cpumod's latch (the MSER cell) */
+    if (!(MEMERR & 0340)) {                            /* TM 9-9: new events only when
+                                                          MSER<7:5> clear (re-arm rule) */
+        int32 bad = (CCR & 0200) ? (0100000 | (ptag ? 020 : 040))
+                                  : 0340;              /* Table 9-6: abort -> bit15+class;
+                                                           interrupt -> bits<7:5> ALL (the
+                                                           class bits ARE <7:5> - the CMP
+                                                           #340 oracle) */
+        MEMERR = bad;
+        if (sim_log)
+            fprintf (sim_log, "A332: PARITY ERR pa=%o pc=%o cls=%s ccr=%o MSER<-%o\n",
+                pa, (uint16) inst_pc, ptag ? "tag" : "data",
+                CCR & 0177777, bad);
+        if (!(CCR & 0200) && (CCR & 01))
+            ;                                          /* CCR<7>=0, CCR<0>=1: silent -
+                                                          the wrapper's bus read serves */
+        else
+            ABORT (TRAP_PAR);                          /* the vector through 114 (both the
+                                                          abort and the interrupt class) */
+        }
+    else if (sim_log)
+        fprintf (sim_log, "A332: parity suppressed (MSER<7:5> set) pa=%o pc=%o\n",
+            pa, (uint16) inst_pc);
+    }
+    }                                                 /* A332: end of the poisoned-read block */
+if (force) {                                            /* memory-only, "reported as cache
+                                                           misses" (Table 9-1) */
+    mbit = 0;
+    }
+else if (bypass) {                                      /* the reference goes to memory; a
+                                                           HIT INVALIDATES (Table 9-1 text +
+                                                           OFLCXT test 9) - THE DATA STREAM
+                                                           ONLY.  A339: the INSTRUCTION-stream
+                                                           bypassed fetch consults nothing */
+    if (isfetch && !(CCR & 01000)) {
+        mbit = (CCR & 000400) ? 0 : 1;                /* A339c (gen-263): THE BYPASS RECORD
+                                                           LAW SPLITS BY CAUSE.  The
+                                                           PDR<15>/PCS<1>-class I-fetch (CCR<9>
+                                                           CLEAR): the CHMR record is 1, NOT
+                                                           the tag compare - except while
+                                                           CCR<8> (flush) is set, when it is 0.
+                                                           The CCR<9>-class I-fetch (below, the
+                                                           shared arm): the TRUE tag-compare
+                                                           verdict + a hit INVALIDATES - TM
+                                                           Table 9-1's CCR<9> row says "true
+                                                           verdict" LITERALLY, and no such
+                                                           sentence exists for the pipe's
+                                                           PCS<1> class (Data Chip Spec 3.3.5's
+                                                           MBS-H<1> sentence steers both causes
+                                                           away from the cache; 3.3.6 + 6.1.5:
+                                                           the CHMR records MMISS-L, "asserted
+                                                           by the Cache Subsystem" - a cycle
+                                                           the cache never served cannot
+                                                           indicate a miss, so the pipe's own
+                                                           cycle shifts in 1; but during the
+                                                           CCR<8> flush (TM 9-9, the ~1.7ms
+                                                           gate-array sweep) no cycle can
+                                                           record a hit).  THE THREE FW ORACLES
+                                                           THAT FORCE EXACTLY THIS SPLIT (no
+                                                           single-class law satisfies all
+                                                           three): (1) the verify loop L42344
+                                                           (CCR=0o2, PDR-only, no flush): the
+                                                           mask fires at N = 19+32k iff
+                                                           ((0o135431 ^ (0o20000+2N)) & 0o76)
+                                                           == 0o76, 128 checks; at N=1651 the
+                                                           f42344 fetch reads row 0o3162 one
+                                                           iteration after N=1650's OWN verify
+                                                           write re-labeled it 0o370 (the
+                                                           fetch's label is 2; bit1's demand at
+                                                           N=1650 forces the write's label
+                                                           there) - no tag compare can hit, the
+                                                           FW passes on real HW -> record 1
+                                                           (gen-261 proved the slot exists and
+                                                           tracks the fetch: the A337 walk).
+                                                           (2) the 41172 flush loop (CCR=0o600,
+                                                           PDR-only + flush): the BEQ at 41176
+                                                           demands bit2 = 0 every iteration ->
+                                                           record 0 under flush (gen-262 FILMED
+                                                           THIS ERA PASSING under A339b, line
+                                                           14.03M of cmemwr_262.log).  (3) the
+                                                           41404 check of the 41244-era
+                                                           (CCR=0o1200 = CCR<9> + the PDR latch
+                                                           BOTH set): bit3 = the f41344 fetch's
+                                                           record must be 0 = its TRUE verdict
+                                                           (the row was stolen by the 41172-
+                                                           walk's data fills: label 3 vs the
+                                                           code's label 2 = a real miss) -
+                                                           gen-262's ungated-PDR record-1 killed
+                                                           it (the ring at the 41420 JSR, [46]
+                                                           "rd F B HIT" = the forced record) ->
+                                                           CCR<9> DOMINATES the class (the true
+                                                           verdict even with the latch set).
+                                                           The DATA stream keeps the true-
+                                                           verdict + hit-invalidate law in the
+                                                           shared arm below (the 44144-family
+                                                           and the 41244-era's own data checks
+                                                           film-demand it).  This also dissolves
+                                                           the PCS<1> live-vs-latched question:
+                                                           the PDR class never compares - the
+                                                           distinction is unobservable */
+        if (sim_log &&
+            ((uint16) inst_pc >= 042000) && ((uint16) inst_pc <= 044500))
+                                                       /* A335 (gen-255 CAMERA, gen-261 the A339
+                                                          readout): every bypassed I-stream fetch
+                                                          in the 42xxx era, the RECORDED verdict
+                                                          (rec) now printed distinct from the
+                                                          line state (hit).  A339 predicts rec=1
+                                                          at every fetch with the ctl FROZEN.
+                                                          Cameras are free, zero behavior change
+                                                          beyond A339 itself */
+            fprintf (sim_log, "A335: byp fetch pc=%o va=%o pa=%o idx=%o hit=%d rec=%d ctl=%06o ccr=%o\n",
+                (uint16) inst_pc, (uint16) hsc_cur_va, pa, idx, hit, mbit,
+                *ctl, CCR & 0177777);
+        }
+    else if (hit)
+        *ctl = 0;                                      /* the DATA-stream bypassed reference
+                                                           AND the CCR<9>-class I-fetch: the
+                                                           TRUE tag-compare verdict records
+                                                           (TM Table 9-1's CCR<9> row) and a
+                                                           HIT INVALIDATES (Table 9-1 text +
+                                                           OFLCXT test 9 + the gen-262 41404
+                                                           oracle: CCR<9> fetches keep the true
+                                                           verdict even with the PDR latch
+                                                           also set) */
+    /* A336/A337 (gen-256/257) - DEAD, HONORABLY: "the PDR<15>-bypass miss
+       allocates (gated by the flush)" broke the 41172-loop oracle and then
+       the verify loop's own bit1 (the code-row/data-row aliasing is REAL:
+       idx = N mod 4096, rows 0o3010-0o3217 are BOTH).  The bypass arm is
+       PURE NO-FILL (Table 9-1 CCR<9>: hits invalidate, misses change
+       nothing).  A338 (gen-258/259) - DEAD TOO: the RMW read half of CLR
+       was a BUS-PROTOCOL error (CLR = pure DATO write; COM/INC-class =
+       the DATIO/RMW class - simh's original decode was right); the read
+       half read poisoned lines through the cache and fired the spurious
+       vec-114 parity trap that killed INIPIO's loader (A340/A341 filmed
+       the whole mechanism).  The bit2 crux was never a fill law and never
+       a window law: it is A339 above - the I-stream bypassed fetch
+       RECORDS 1 and touches nothing.  The window stays [f42344, wr,
+       f42346]: bit1 = wr (the stuffed line's HIT), bit2 = the fetch's own
+       record = 1.  L41172 keeps its own oracle untouched (its fetches are
+       PLAIN: pre-41124, no CCR<9>, PDR clear - the true tag-compare MISS
+       the BEQ demands). */
+    }
+else if (hit) {                                        /* plain hit */
+    if (iswr) {                                         /* write-through: the line follows
+                                                           memory bit for bit */
+        if (isbyte) {
+            if (odd)
+                *dat = (*dat & 000377) | ((wdata & 0377) << 8);
+            else
+                *dat = (*dat & ~000377) | (wdata & 0377);
+            }
+        else *dat = wdata;
+        *ctl = hsc_cch_par_gen (*ctl);                 /* A332: the merge IS an update cycle -
+                                                          poison or heal per CCR<10>/<6> */
+        }
+    }
+else {                                                  /* plain miss */
+    if (iswr && !isbyte) {                              /* word-write miss allocates (9-7);
+                                                           CCR<1> diagnostic = moot (all PM
+                                                           implemented; non-PM never gets here) */
+        *dat = wdata;
+        *ctl = hsc_cch_par_gen (0100000 | lab);        /* A332: the allocation's parity write */
+        }
+    }
+hsc_chmr = ((hsc_chmr << 1) | (mbit & 1)) & 0177777;     /* TM 9.4.1.2: enter at bit<00> */
+h = &hsc_cch_hist[hsc_cch_hix];                         /* the ring: EVERY PM-scope reference,
+                                                           with its verdict and class */
+h->pc = (uint16) inst_pc;
+h->pa = pa;
+h->va = (uint16) hsc_cur_va;
+h->ccr = (uint16) CCR;                                   /* REF-TIME latch (the print-time debt) */
+h->flg = (iswr ? 1 : 0) | (isbyte ? 2 : 0) |
+         ((mbit & 1) ? 4 : 0) | (isfetch ? 010 : 0) |
+         (force ? 020 : 0) | (bypass ? 040 : 0) |
+         (hit ? 0200 : 0);
+hsc_cch_hix = (hsc_cch_hix + 1) & 077;
+if (iswr || force || bypass)
+    return -1;                                          /* the bus cycle to memory, no fill */
+return hit ? 1 : 0;                                     /* read: serve the line, or fill after */
+}
+
+/* The four wrappers.  Cacheable = PROGRAM MEMORY ONLY (TM 9.4.5: the
+   cache hangs on the PM bus - CM, DM, the IOPAGE and the gap are
+   straight pass-through and never enter the CHMR).  On a read hit the
+   bus cycle vanishes.  SPECIAL-CYCLE GUARD kept as belt: the LCK/CIE/
+   NMA PCSR cycles live in hsc_RdMemW's side effects. */
+extern int32 PCSR;
+#define HSC_CCH_SPECIAL (PCSR_LCK | PCSR_CIE | PCSR_NMA)
+
+static int hsc_cch_cacheable (int32 pa)
+{
+if (PCSR & HSC_CCH_SPECIAL)                             /* interlock/int/nma: never cached */
+    return 0;
+if (ADDR_IS_PMEM (pa))
+    return 1;                                           /* the cache's whole world = PM */
+if (ADDR_IS_CMEM (pa))
+    return 1;                                           /* A323: ...AND THE CM WINDOW.
+                                                          The gen-236 specimen: L44012 (the
+                                                          PDR<15> page-bypass family) demands
+                                                          sample 1's `TST @R1` - a read
+                                                          through page 1, PAR 160000 -> CM -
+                                                          record a HIT (write-miss-allocate
+                                                          then read-hit: CHMR bit 2, mask
+                                                          0o4).  That only happens if the CM
+                                                          window is inside the CHMR/cache
+                                                          estate.  TM 9.4.1.2's words: "six
+                                                          most recent CPU memory references"
+                                                          - no PM qualifier.  The 3.3.5.2
+                                                          per-page PDR<15> bypass IS the
+                                                          carve-out mechanism, and a carve-
+                                                          out only means something inside an
+                                                          estate.  Everything else was pre-
+                                                          built for this day: the CBK bank-
+                                                          swap key normalization, the special-
+                                                          cycle guard above, kg.c's foreign-
+                                                          write invalidation (TM 9.4.6).
+                                                          The gen-236 film: the @R1 refs
+                                                          went CM-class and vanished - bit2
+                                                          dead - BEQ - SEC - 41100. */
+return 0;
+}
+
+/* A330: THE IOPAGE-CLASS RECORD (Data chip spec 3.3.6 + 5.5.2.1 + 3.2.5).
+   3.3.6: the CHMR samples MMISS-L at T175 "in the six most recent read
+   (ALL EXTERNAL I/O MICROINSTRUCTIONS...), write to memory (i.e. only
+   bus writes not GP writes), or Operate Prefetch microcycles" - the
+   microcycle CLASS records, not the bus: 5.5.2.1's RO explicitly
+   handles "cache miss, cache bypass, OR I/O PAGE REFERENCE" as one
+   class, and the I/O page is never cached (UG 1.6) so MMISS-L stands =
+   every explicit I/O-page reference shifts a MISS into the CHMR.
+   Our V1.x silenced them (the DIB dispatches answered inside, no
+   record); the gen-247 dig showed that silence is the ONE AND ONLY
+   derivable divergence left standing at the super-loop check: the
+   block's `TST @R1` (a read of the CHMR itself, va 177752) must land
+   its own miss at BIT 1 of the `MOV @R1,R3` sample - the read-twice
+   shape (stimulus, then sample, then `BIT #2`) is the FW's own
+   instrument for exactly this law.  Every old-world oracle verified
+   insensitive on the gen-246 film (all check-sample pairs sit >= 7
+   refs apart; the 40372 0o10 oracle's CCRwr insertion lands
+   miss-for-miss at b5).  The ring entry carries flg<6> = the I-class
+   mark (no F/M/B; verdict always MISS). */
+void hsc_cch_iopg_ref (int32 pa, int iswr, int isbyte)
+{
+struct hsc_cch_ref *h;
+if (hsc_cch_probe || (PCSR & HSC_CCH_SPECIAL))
+    return;                                          /* console/probe/special cycles: invisible
+                                                          (the GP class - 3.3.6's "not GP writes") */
+hsc_chmr = (hsc_chmr << 1) & 0177777;                /* TM 9.4.1.2: enter at bit<00>; the I/O page
+                                                          never hits: the verdict is a MISS */
+h = &hsc_cch_hist[hsc_cch_hix];
+h->pc = (uint16) inst_pc;
+h->pa = (uint32) pa;
+h->va = (uint16) hsc_cur_va;
+h->ccr = (uint16) CCR;
+h->flg = 0100 | (iswr ? 1 : 0) | (isbyte ? 2 : 0);   /* I-class + wr/b; the verdict bit (4)
+                                                          stays 0 = MISS */
+hsc_cch_hix = (hsc_cch_hix + 1) & 077;
+if (sim_log)
+    fprintf (sim_log, "A330: iopg %s%s pa=%o va=%o pc=%o\n",
+        iswr ? "wr" : "rd", isbyte ? "(b)" : "", pa,
+        (uint16) hsc_cur_va, (uint16) inst_pc);
+}
+
+/* A308b: THE CACHE KEY = THE POST-BANK-SWAP ADDRESS.  hsc_RdMemW/
+   hsc_WrMemW apply the PCSR bank swaps INSIDE (PM: pa ^= 02000000 on
+   PCSR_PBK; CM: pa += CMEMSIZE>>1 on PCSR_CBK) - two different banks
+   would alias to one cache entry if the wrapper keyed the raw pa.
+   Every cache access keys the physical address the memory actually
+   answers. */
+static uint32 hsc_cch_key (int32 pa)
+{
+uint32 key = (uint32) pa;
+if (ADDR_IS_CMEM (key) && (PCSR & PCSR_CBK))
+    key = key + (CMEMSIZE >> 1);
+else if (ADDR_IS_PMEM (key) && (PCSR & PCSR_PBK))
+    key = key ^ 02000000;
+return key;
+}
+
+/* A333: THE CCR<1> DIAGNOSTIC NXM CLASS (TM 9.4.1.1 Table 9-1 bit 01: "When
+   set, DIAGNOSTIC MODE causes all non-bypass and non-forced-miss WORD
+   WRITES to ALLOCATE THE CACHE, regardless of nonexistent memory errors").
+   The gen-250 autopsy: the FW's 42304 cache-stuffing loop slides KIPAR1
+   (kernel D-space disabled, data refs follow the I-PARs) and word-writes
+   4096 lines at pa = PAR*64 in [0o4000000, 0o13760000] - the entire range
+   BEYOND the real PM (Dana: the real HSC70 = 1MiB TOTAL memory, tech +
+   service manuals confirm; the walk's pa range [0o4020000, 0o13760000]
+   tops 512K words of real PM TWICE over - even our generous
+   INIMEMSIZE = 1M words starts exactly AT the walk's first pa).  On the real chip the walk is NXM-class BY
+   DESIGN - and the loop must still run to completion (the 42344 verify
+   loop reads the stuffed lines back through the cache: its `CLR @R1`
+   pointer reads must HIT - the CHMR bit1 demand).  The sentence is the
+   law: the diagnostic word-write ALLOCATES (the line is the only "memory"
+   these addresses ever have), NO memory write happens (there is none),
+   and NO NXM ABORT fires - else the FW would die at its first CLR on
+   real hardware.  Reads in the diagnostic scope: line lookup (the verify
+   path); a MISS is the honest NXM abort (unchanged - the sentence covers
+   writes only).  Bypass/force classes keep their own laws (the sentence
+   excludes them). */
+static int hsc_cch_diag_nxm (int32 pa)                  /* the CCR<1> diagnostic scope */
+{
+return (!ADDR_IS_PMEM (pa) && !ADDR_IS_CMEM (pa) &&
+        !ADDR_IS_DMEM (pa) && (((t_addr) pa) < IOPAGEBASE));
+}
+
+int32 hsc_cch_RdW (int32 pa)
+{
+uint32 key, idx;
+int r;
+int take = 1;
+int pf = hsc_cch_fetch | hsc_cch_pend;                  /* A321b: the stream tag, incl. the
+                                                           mode-27 one-shot */
+hsc_cch_pend = 0;                                       /* the latch is spent whatever comes next */
+if (hsc_cch_probe)                                      /* phantom/instrument reads = invisible */
+    return hsc_RdMemW (pa);
+if (!hsc_cch_cacheable (pa)) {
+    if ((CCR & 0002) && hsc_cch_diag_nxm (pa)) {        /* A333: the diagnostic line lookup */
+        uint32 dkey = hsc_cch_key (pa);
+        uint32 didx = (dkey >> 1) & 07777;
+        if ((hsc_cch_ctl[didx] & 0100000) &&
+            ((hsc_cch_ctl[didx] & 0777) == ((dkey >> 13) & 0777))) {
+            (void) hsc_cch_ref (dkey, 0, 0, 0, 0);     /* the stuffed line serves: record
+                                                           the HIT verdict (the 42344 verify
+                                                           path - the pre-shift CHMR read's
+                                                           bit1 demand) */
+            if (sim_log)
+                fprintf (sim_log, "A333: diag rd HIT pa=%o pc=%o\n",
+                    pa, (uint16) inst_pc);
+            return hsc_cch_dat[didx];
+            }
+        /* miss: the honest NXM bus read (aborts) - the sentence covers
+           writes only; an unstuffed diagnostic read stays an error.
+           A334: EXCEPT in the RMW/diagnostic reality: the chip's RMW
+           read half IS a RO-class cycle (records its verdict); the
+           stuff loop's own `CLR (R1)+' reads an NXM cell 4096 times
+           and the real FW walks it - the CCR<1> tolerance ("regardless
+           of nonexistent memory errors") covers the whole RMW cycle,
+           read half included.  Record the miss verdict, serve 0 (the
+           cell does not exist), NO abort. */
+        (void) hsc_cch_ref (dkey, 0, 0, 0, 0);         /* the verdict: a MISS records */
+        if (sim_log)
+            fprintf (sim_log, "A333: diag rd MISS pa=%o pc=%o (tolerated, serve 0)\n",
+                pa, (uint16) inst_pc);
+        return 0;
+        }
+    return hsc_RdMemW (pa);
+    }
+key = hsc_cch_key (pa);
+idx = (key >> 1) & 07777;                               /* A324: the word-grain line index */
+if (pf)
+    take = hsc_cch_pipe_step (key);                     /* A321: PB-served or demand */
+if (take) {
+    r = hsc_cch_ref (key, 0, 0, 0, pf);
+    if (r == 1) {                                       /* Table 9-7 read hit: the line serves */
+        if (pf && (hsc_pipe_pull != HSC_PIPE_NONE))
+            hsc_cch_pipe_pull_word (pa + 2);            /* the 5.4 fill, late in this slot */
+        return hsc_cch_dat[idx];
+        }
+    {   int32 d = hsc_RdMemW (pa);                      /* the real bus cycle */
+        uint16 prectl = hsc_cch_ctl[idx];
+        if (r == 0) {                                   /* Table 9-7: read miss allocates;
+                                                           bypass/force-miss (r == -1) change
+                                                           nothing (the gen226 violation, fixed
+                                                           by the ref's own verdict) */
+            hsc_cch_dat[idx] = d & 0177777;
+            hsc_cch_ctl[idx] = hsc_cch_par_gen (0100000 | ((key >> 13) & 0777));   /* A332: the fill's parity write */
+            }
+        if (sim_log && ((idx == 02000) || ((idx >= 02410) && (idx <= 02416)) ||
+            ((idx >= 03010) && (idx <= 03232))))
+                                                        /* A324: THE FILL-SITE WATCH (word-idx);
+                                                           A326: + the 41020-block fill sites.
+                                                           The fills happen OUTSIDE hsc_cch_ref;
+                                                           this is the only honest film of an
+                                                           eviction (prectl = the pre-gate state);
+                                                           A336: + the 42xxx code rows - films the
+                                                           bypass-miss fills (r==0 now covers the
+                                                           PDR-bypass miss) and every eviction */
+            fprintf (sim_log, "A313F: RdW fill pc=%o pa=%o key=%o oldctl=%06o newctl=%06o ccr=%o\n",
+                (uint16) inst_pc, pa, key, prectl, hsc_cch_ctl[idx], CCR & 0177777);
+        if (pf && (hsc_pipe_pull != HSC_PIPE_NONE))
+            hsc_cch_pipe_pull_word (pa + 2);            /* the 5.4 fill lands after this slot's
+                                                           demand cycle (the MC4 ordering that
+                                                           puts the PLANT at b3, 40372) */
+        return d;
+        }
+    }
+/* PB-served: this word's bus cycle already happened at the pull; its
+   reference is already recorded.  Serve the held word and fire the NEXT
+   slot's fill - one consume early, exactly the chip's MC4. */
+if (hsc_pipe_pull != HSC_PIPE_NONE)
+    hsc_cch_pipe_pull_word (pa + 2);
+return hsc_cch_dat[idx];
+}
+
+int32 hsc_cch_RdB (int32 pa)
+{
+uint32 key, idx;
+int r;
+int32 d;
+int take = 1;
+int pf = hsc_cch_fetch | hsc_cch_pend;                  /* A321b: the stream tag, incl. the
+                                                           mode-27 one-shot */
+hsc_cch_pend = 0;                                       /* the latch is spent whatever comes next */
+if (hsc_cch_probe)                                      /* phantom/instrument reads = invisible */
+    return hsc_RdMemB (pa);
+if (!hsc_cch_cacheable (pa))
+    return hsc_RdMemB (pa);
+key = hsc_cch_key (pa);
+idx = ((key & ~01u) >> 1) & 07777;                     /* A322+A324: the byte's line = its
+                                                          word's, at word grain */
+if (pf)
+    take = hsc_cch_pipe_step (key & ~01u);              /* A321+A322: PB-served or demand, word grain */
+if (!take) {                                            /* PB-served byte: the pulled word holds
+                                                           both bytes; extract, then the fill */
+    uint16 w = hsc_cch_dat[idx];
+    if (hsc_pipe_pull != HSC_PIPE_NONE)
+        hsc_cch_pipe_pull_word (pa + 2);
+    return (pa & 1) ? ((w >> 8) & 0377) : (w & 0377);
+    }
+r = hsc_cch_ref (key, 0, 1, 0, pf);
+if (r == 1) {                                           /* read hit */
+    d = hsc_cch_dat[idx];
+    if (pf && (hsc_pipe_pull != HSC_PIPE_NONE))
+        hsc_cch_pipe_pull_word (pa + 2);
+    return (pa & 1) ? ((d >> 8) & 0377) : (d & 0377);
+    }
+d = hsc_RdMemB (pa);                                    /* the real bus cycle */
+{   uint16 prectl = hsc_cch_ctl[idx];
+    if (r == 0) {                                       /* allocate the WHOLE WORD: the J-11's
+                                                            bus is 16 bits (BS7 selects the byte);
+                                                            the line holds the full word the bus
+                                                            returned - never a stale partner byte */
+        int32 lo = hsc_RdMemB (pa & ~1);                /* the partner byte, plain PM read =
+                                                            no side effects, no reference */
+        int32 hi = hsc_RdMemB (pa | 1);
+        hsc_cch_dat[idx] = (pa & 1) ?
+            (((d & 0377) << 8) | (lo & 0377)) :
+            (((hi & 0377) << 8) | (d & 0377));
+        hsc_cch_ctl[idx] = hsc_cch_par_gen (0100000 | ((key >> 13) & 0777));   /* A332: the fill's parity write */
+        }
+    if (sim_log && ((idx == 02000) || ((idx >= 02410) && (idx <= 02416))))
+                                                       /* A324: the fill-site watch (word-idx);
+                                                          A326: + the 41020-block byte fills */
+        fprintf (sim_log, "A313F: RdB fill pc=%o pa=%o key=%o oldctl=%06o newctl=%06o ccr=%o\n",
+            (uint16) inst_pc, pa, key, prectl, hsc_cch_ctl[idx], CCR & 0177777);
+    if (pf && (hsc_pipe_pull != HSC_PIPE_NONE))
+        hsc_cch_pipe_pull_word (pa + 2);
+    }
+return d;
+}
+
+/* A329: the 4.1.2 I-stream overwrite - a PM write to the word the PB
+   holds kills the pipe (the spec's fifth fault class).  The pulled
+   word's line stays VALID (MKPB kills the buffer, not the cache);
+   only the speculative order dies.  Called from both write wrappers
+   before hsc_cch_ref mutates anything. */
+static void hsc_cch_pipe_ovw (uint32 key, int32 pa, int isbyte)
+{
+if ((hsc_pipe_pull != HSC_PIPE_NONE) && (key == hsc_pipe_pull)) {
+    if (sim_log)
+        fprintf (sim_log, "A329: I-str OVRWRD kill pc=%o pa=%o%c pull=%o\n",
+            (uint16) inst_pc, pa, isbyte ? 'b' : 'w', hsc_pipe_pull);
+    hsc_cch_pipe_kill ();
+    }
+}
+
+void hsc_cch_WrW (int32 pa, int32 data)
+{
+uint32 key;
+int r;
+hsc_cch_pend = 0;                                       /* A321b: the one-shot is read-owned; a
+                                                           write consumes it untaken */
+if (hsc_cch_probe) {                                    /* phantom/instrument writes */
+    hsc_WrMemW (pa, data);
+    return;
+    }
+if (!hsc_cch_cacheable (pa)) {
+    if ((CCR & 0002) && hsc_cch_diag_nxm (pa)) {        /* A333: the diagnostic word-write:
+                                                           ALLOCATE, no memory write (there is
+                                                           none), NO abort - the Table 9-1 bit-01
+                                                           sentence, the gen-250 42304 stuffing
+                                                           loop's own law */
+        uint32 dkey = hsc_cch_key (pa);
+        (void) hsc_cch_ref (dkey, 1, 0, data & 0177777, 0);
+        if (sim_log)
+            fprintf (sim_log, "A333: diag wr pa=%o data=%o pc=%o\n",
+                pa, data & 0177777, (uint16) inst_pc);
+        return;
+        }
+    hsc_WrMemW (pa, data);
+    return;
+    }
+key = hsc_cch_key (pa);
+hsc_cch_pipe_ovw (key, pa, 0);                          /* A329: 4.1.2 I-stream overwrite */
+r = hsc_cch_ref (key, 1, 0, data & 0177777, 0);          /* the verdict + the Table-9-7 line
+                                                           mutation (write-through merge on a
+                                                           hit, allocation on a word-write miss)
+                                                           inside; the returned code is unused */
+hsc_WrMemW (pa, data);                                  /* the bus write ALWAYS happens:
+                                                           write-through / memory-only */
+(void) r;
+}
+
+void hsc_cch_WrB (int32 pa, int32 data)
+{
+uint32 key;
+int r;
+hsc_cch_pend = 0;                                       /* A321b: the one-shot is read-owned */
+if (hsc_cch_probe) {
+    hsc_WrMemB (pa, data);
+    return;
+    }
+if (!hsc_cch_cacheable (pa)) {
+    hsc_WrMemB (pa, data);
+    return;
+    }
+key = hsc_cch_key (pa);
+hsc_cch_pipe_ovw (key, pa, 1);                          /* A329: 4.1.2 I-stream overwrite */
+r = hsc_cch_ref (key, 1, 1, data & 0377, 0);             /* Table 9-7: a byte write NEVER
+                                                           allocates; a byte write HIT merges
+                                                           into the held word (write-through) */
+hsc_WrMemB (pa, data);
+(void) r;
+}
+
 int32 hsc_RdMemW (int32 pa)
 {
 int32 data;

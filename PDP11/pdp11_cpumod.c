@@ -49,6 +49,9 @@
 
 #include "pdp11_defs.h"
 #include "pdp11_cpumod.h"
+#ifdef HSC
+#include "hsc70_defs.h"                                 /* A308: the cache layer */
+#endif
 
 /* Byte write macros for system registers
 
@@ -139,6 +142,7 @@ static const char *sys_description (DEVICE *dptr);
 
 extern t_stat PSW_rd (int32 *data, int32 addr, int32 access);
 extern t_stat PSW_wr (int32 data, int32 addr, int32 access);
+extern int32 get_PSW (void);                            /* A327: the 177776 PSW mirror read */
 extern t_stat APR_rd (int32 *data, int32 addr, int32 access);
 extern t_stat APR_wr (int32 data, int32 addr, int32 access);
 extern t_stat MMR012_rd (int32 *data, int32 addr, int32 access);
@@ -175,6 +179,17 @@ if (sim_log)
 
 DIB psw_dib = { IOBA_PSW, IOLN_PSW, &PSW_rd, &PSW_wr, 0 };
 DIB cpuj_dib = { IOBA_CPU, IOLN_CPU, &CPUJ_rd, &CPUJ_wr, 0 };
+                                                       /* A327c REVERTED: the +2 extension
+                                                          collided with the psw_dib (which
+                                                          OWNS 0o17777776 for every PSW_J
+                                                          model, HSC70 included - the sanity
+                                                          gate caught it).  The gen-240
+                                                          mystery inverts: the PS writes have
+                                                          been reaching the REAL PSW_wr all
+                                                          along, silently - the question is
+                                                          what it did with them, and that
+                                                          belongs to the A325W + PSW-path
+                                                          witnesses, not to dib surgery. */
 DIB cpu24_dib = { IOBA_CPU, IOLN_CPU, &CPU24_rd, &CPU24_wr, 0 };
 DIB cpu44_dib = { IOBA_CPU, IOLN_CPU, &CPU44_rd, &CPU44_wr, 0 };
 DIB cpu45_dib = { IOBA_CPU, IOLN_CPU, &CPU45_rd, &CPU45_wr, 0 };
@@ -788,7 +803,27 @@ switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
 #ifdef HSC
         a307_note ("CCR rd", pa, CCR);                  /* A307: the readback walk */
 #endif
-        *data = CCR;
+        *data = CCR & ~000400;                          /* A331: Table 9-1 / UG Fig 1-25 /
+                                                           PR 5.1.1: bit 08 FLUSH is WRITE-
+                                                           ONLY ("Writing a 0 into this bit
+                                                           will have no effect") - it READS
+                                                           AS ZERO.  The gen-248 film: the
+                                                           INITAB3 era's own `BIS #1000,@#CCR`
+                                                           (bypass on) at 41232 read back
+                                                           0o600 (bit 08 stored), wrote back
+                                                           0o1600, and the flush test on the
+                                                           WRITE data fired a SPURIOUS FLUSH -
+                                                           killing the line at pa 64000 that
+                                                           the 41240 bypassed read then needed
+                                                           (FW demands its HIT at CHMR bit 2,
+                                                           `BIT #4; BEQ $41420`).  Write-only
+                                                           readback = 0o200 -> BIS writes
+                                                           0o1200 -> no flush -> the line
+                                                           survives -> the bypassed read hits,
+                                                           records TRUE, invalidates.  The
+                                                           flush still fires on any write
+                                                           that SETS bit 08 (the write-data
+                                                           test in the wr case is unchanged). */
         return SCPE_OK;
 
     case 004:                                           /* MAINT */
@@ -807,11 +842,64 @@ switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
 
     case 005:                                           /* Hit/miss */
 #ifdef HSC
-        a307_note ("CHMR rd", pa, HITMISS | 010);       /* A307: the value the FW sees */
-#endif
+        a307_note ("CHMR rd", pa, hsc_chmr);            /* A307: the live register now */
+        if ((uint16) inst_pc == 040372 || (uint16) inst_pc == 040406 ||
+            (uint16) inst_pc == 040572 || (uint16) inst_pc == 040620 ||
+            (uint16) inst_pc == 040652 || (uint16) inst_pc == 060010 ||
+            (uint16) inst_pc == 042346 || (uint16) inst_pc == 042404 ||
+            (uint16) inst_pc == 041000 || (uint16) inst_pc == 042570)                 /* A308v5: dump the dance at EVERY
+                                                           check site - pass or fail, one boot
+                                                           = the whole decision log.
+                                                           A335 (gen-255): + the verify-loop
+                                                           samples 042346 (the loop-body MOV
+                                                           @R4,R5) and 042404 (the mask branch's
+                                                           BIT) - the bit1/bit2 crux windows of
+                                                           the stuff/verify pair; + 041000/042570
+                                                           (the post-suite CHMR reads) */
+            hsc_cch_dump ();
+         if ((uint16) inst_pc == 060010 ||
+             (uint16) inst_pc == 041026 || (uint16) inst_pc == 041030) {
+                                                       /* A308v5/A328: dump at the sub-suite
+                                                          AND at the 41020-family crux - the
+                                                          slot-vs-cell paradox (the ROM's last
+                                                          U-I PAR2 cell write = 000001 at 10220,
+                                                          yet the fetch-consulted slot's field
+                                                          reads 44000-class at the test, the
+                                                          machine's own A327R arithmetic) gets
+                                                          settled by COLUMNS, not hand-decode:
+                                                          the whole 64-APR file at the moment
+                                                          of truth, both halves per slot */
+            extern int32 APRFILE[64];
+            int a316i;
+            if (sim_log)
+                for (a316i = 0; a316i < 64; a316i++)
+                    fprintf (sim_log, "A316c: APR[%02o] PAR=%06o PDR=%06o\n",
+                        a316i, (APRFILE[a316i] >> 16) & 0177777,
+                        APRFILE[a316i] & 0177777);
+            }
+        *data = (hsc_chmr >> 1) & 077;                  /* A308/A312d: real CHMR - THE
+                                                           SIX MOST RECENT (the TM = literal:
+                                                           the <5:0> window; INITBL7 max 0o77,
+                                                           the walk's 15-bit junk reads =
+                                                           the unsigned accumulator's past).
+                                                           A330b: T150 (read data out on MOAL)
+                                                           PRECEDES T175 (the MMISS sample) -
+                                                           Major States: this cycle returns the
+                                                           PRE-shift window; its own verdict
+                                                           (the A330 record, pushed at the
+                                                           dispatch) shifted in AFTER the data
+                                                           left.  (hsc_chmr >> 1) = the exact
+                                                           pre-shift register (the shift is
+                                                           (chmr<<1)|m).  Gen-247's post-shift
+                                                           read put the CMP's own record into
+                                                           its 40372 window (0o20 - the 0o10
+                                                           oracle died); pre-shift = 0o10
+                                                           exact, the plant at b3, as filmed. */
+#else
         if (CPUT (CPUT_73B))                            /* must be 0 for 73B */
             *data = 0;
         else *data = HITMISS | 010;                     /* must be nz for 11/8X */
+#endif
         return SCPE_OK;
 
     case 013:                                           /* CPUERR */
@@ -831,6 +919,19 @@ switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
            gate) are retired: the boot test's @#177774 probe needs the
            NXM (SP 774->770 + error-addr latch), and the SDI task's
            register-page scan expects absent cells as it walks down. */
+
+    case 016:                                           /* A326: 0o177774 rd - STKLIM absent
+                                                           (PR 11.0; see the wr twin) */
+#ifdef HSC
+        a307_note ("STKLIM(177774) rd", pa, 0);
+#endif
+        return SCPE_NXM;                                /* absent, as today */
+
+    case 017:                                           /* A327c: unreachable tombstone (the
+                                                           psw_dib owns the cell; see the wr
+                                                           twin) */
+        *data = 0;
+        return SCPE_NXM;
         }                                               /* end switch PA */
 
     *data = 0;
@@ -851,6 +952,43 @@ switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
     case 003:                                           /* CCR */
 #ifdef HSC
         a307_note ("CCR wr", pa, data);                 /* A307: every diagnostic write */
+        if ((uint16) inst_pc == 044532)                 /* A308: INIERR entry - the
+                                                           failing check just happened */
+            hsc_cch_dump ();
+        if ((uint16) inst_pc >= 040200 && (uint16) inst_pc <= 040370)
+            hsc_cch_dump ();                            /* A308v7: a checkpoint at EVERY walk/
+                                                           test CCR write - the CHMR's older bits
+                                                           (the b7 hit!) come from refs older than
+                                                           the 32-ring's window; the CCR writes
+                                                           bracket the whole timeline */
+        /* A311c: the MKPB-kill RETIRED from the recording model - the CCR
+           writes here are the TEST's OWN toggles, and killing the buffer
+           on each made every subsequent fetch "young" = recorded (the
+           gen212 0o147243 explosion).  The real machine's 0o10 says the
+           CMP-era fetches stay silent: the buffer survives CCR writes in
+           the CHMR discipline.  The flush still kills (hsc_cache_flush).
+           The hardware MKPB behavior remains a documented open question
+           for the parity-error tests. */
+        /* A320: THE FLUSH MASK CORRECTED.  Table 9-1: bit 08 (mask 0o400)
+           = FLUSH CACHE, write-only, ~1.7ms.  The A308-era mask 0o1000 was
+           BIT 9 = the UNCONDITIONAL BYPASS flag - every FW bypass phase
+           flushed the whole cache and the real 0o401 flush writes (the
+           walk's own `MOV #401,@R2` step) never fired.  The FW tolerates
+           either readback (its $40232 gate handles the 0o174400
+           write-only-bits class), so this only changes real behavior -
+           from wrong to Table 9-1. */
+        /* A321: THE 5.4 PB FAULT.  "The prefetch buffer... is invali-
+           dated when the PS, CCR, PC or any MMU register is written."
+           V1 modeled no PB, so the A311c-era note called the MKPB moot;
+           V1.1 holds the pipe's speculative word - the CCR write drops
+           it (the next stream word re-demands, exactly the chip's
+           post-fault fetch).  PC writes are handled natively by the
+           demand-on-mismatch in the pipe step; PS/MMU-register kills
+           remain a documented gap (no such writes in any adjudication
+           era). */
+        hsc_cch_pipe_kill ();                             /* the 5.4 PB fault, every CCR write */
+        if (data & 000400)                                /* CCR<8>: FLUSH (Table 9-1) */
+            hsc_cache_flush ();
 #endif
         ODD_MRG (CCR, data);
         CCR = data;
@@ -872,6 +1010,27 @@ switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
         put_PIRQ (data);
         return SCPE_OK;
 
+    case 016:                                           /* A326: 0o177774 - STKLIM, ABSENT on the
+                                                           J-11 (PR sec 11.0's own list; the chip
+                                                           spec's stack limit = FIXED 0o4000
+                                                           microcode logic).  WITNESS-ONLY: the
+                                                           same SCPE_NXM the A263-era deliberately
+                                                           kept (the boot's @#177774 probe NEEDS
+                                                           the NXM), plus the film. */
+#ifdef HSC
+        a307_note ("STKLIM(177774) wr", pa, data);
+#endif
+        return SCPE_NXM;                                /* absent, exactly as today */
+
+    case 017:                                           /* A327c: 0o17777776 = OWNED BY THE
+                                                           psw_dib (registered for every PSW_J
+                                                           model incl. the HSC70; the sanity
+                                                           conflict proved it).  This case is
+                                                           UNREACHABLE - kept only as the
+                                                           tombstone.  The live handler = PSW_wr;
+                                                           the A325W + PSW-path witnesses in
+                                                           pdp11_cpu.c film the real writes. */
+        return SCPE_NXM;
         }                                               /* end switch pa */
 
     return SCPE_NXM;                                        /* unimplemented */
