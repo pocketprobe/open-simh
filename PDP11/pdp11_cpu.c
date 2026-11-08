@@ -3501,6 +3501,19 @@ if ((va & 1) && CPUT (HAS_ODD)) {                       /* odd address? */
 pa = relocW (va);                                       /* relocate */
 #ifdef HSC
 hsc_cur_va = va;                                        /* A261: for the NXM witness */
+/* A350 (gen-275 CAMERA): THE -26 AUTHOR TRAP.  The gen-274 film: the
+   dispatcher's R4=177752 came from VA 0410 - but the A349 physical
+   camera (pa 0410-0430) caught NOTHING after ROM init: the EXEC phase
+   reprogrammed KPAR0 (the PAR table at PM 071770, +0o100 per 8KB
+   page), so the verdict's store landed at a TRANSLATED pa - and the
+   value-keyed PM dump finds -26 only as post-mortem stack copies
+   (056776/065202/070664...) and nothing at any pa==0410 mod 020000.
+   This trap is MMU-proof and cache-path-proof: every WORD store of
+   the negated blink code prints its va/pa/pc - the FIRST store in
+   film order = the author; the rest = the report's propagation. */
+if (((data & 0177777) == 0177752) && sim_log)
+    fprintf (sim_log, "A350: -26 store va=%o pa=%o at pc=%o\n",
+        va & 0177777, pa, (uint16) inst_pc);
 #endif
 if (BPT_SUMM_WR &&
     (sim_brk_test (va & 0177777, BPT_WRVIR) ||
