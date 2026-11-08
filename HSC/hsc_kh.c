@@ -623,30 +623,53 @@ else {
 return SCPE_OK;
 }
 
-void kh_quantum (void)                                     /* A355 v2 (gen-281): THE SATELLITE
-                                                           QUANTUM, ADDRESSED RIGHT.  The gen-280
-                                                           film: the A355 v1 quantum called
-                                                           kg_poll(020000,300) - the WINDOW
-                                                           address - and kh_poll's address chain
-                                                           (KH_3WK/2WK/1WK/0WK/LNK only) fell
-                                                           through EVERY branch: 65,536 no-ops
-                                                           (the spin unchanged, the pins moved
-                                                           only sideways).  Dana's architecture
-                                                           memory was exact: the service IS
-                                                           timer-driven (sim_activate_abs per
-                                                           poll) - the quantum just has to knock
-                                                           on the K.ci's REAL queue doors.  Call
-                                                           from pdp11_cpu.c's stub loop head
-                                                           (pc 020000): one pass over the work
-                                                           queues + the inbox link, the same
-                                                           intervals the CM read path uses. */
+void kh_quantum (void)                                     /* A355 v3 (gen-283): THE CONDITIONAL
+                                                           JETTISON - the healthy-path enable.
+                                                           The gen-282 film: the FW BUILDS ITS
+                                                           HOME at CM 0144000+ (the sweep at
+                                                           DBG 14708274-301: the clear of
+                                                           0144000-0144006, the queue writes at
+                                                           0144140+ = 40000/16020->15720) and
+                                                           THEN the download loop spins - the
+                                                           quantum runs post-build by
+                                                           construction.  The port never homes
+                                                           on this path (A250's homing shape =
+                                                           the fallback-era CIMGR/PC-147000
+                                                           enable; the A202 token-skip ignores
+                                                           the healthy KIA=2 token KI; the
+                                                           host-reset at DBG 2.57M left it
+                                                           dead).  THE JETTISON, CONDITIONAL
+                                                           (Dana's call + the film): the
+                                                           healthy path's own evidence (the
+                                                           download driver running = this
+                                                           function being called) arms the
+                                                           port - homed at the REAL HOME
+                                                           (A250's own note: KH=0144400; the
+                                                           sweep covers the neighborhood).
+                                                           THE INVARIANTS KEPT (the era's
+                                                           filmed crimes): A295 - identity
+                                                           writes only at a VALID home (never
+                                                           cma==0); A242 - only the identity
+                                                           cells KH$NAD/KG$VRS, never the
+                                                           queue heads. */
 {
-kg_poll (kh_dib.cma + KH_3WK, 300);
+if (kh_dib.cma < 0100000) {                            /* unhomed (A250's fallback shape
+                                                           never fired on the healthy path) */
+    kh_dib.cma = 0144400;                              /* the real home (the film's build
+                                                           sweep + A250's note) */
+    PUTW (kh_dib.cma + KH_NAD, ci_get_node (&kh_unit));/* KH$NAD - A242: identity only */
+    PUTW (kh_dib.cma + KG_VRS, (3 << 8) | 73);         /* KG$VRS - version (DS=3, MC=73) */
+    sim_debug (DBG_TRC, &kh_dev, "A355v3: healthy-path home KH=%06o (quantum-armed)\n",
+        kh_dib.cma);
+    sim_activate_abs (&kh_unit, KH_SVC_TICK);          /* the arm - A250's gate jettisoned */
+    }
+kg_poll (kh_dib.cma + KH_3WK, 300);                    /* the five real doors (A355 v2) */
 kg_poll (kh_dib.cma + KH_2WK, 300);
 kg_poll (kh_dib.cma + KH_1WK, 300);
 kg_poll (kh_dib.cma + KH_0WK, 300);
 kg_poll (kh_dib.cma + KH_LNK, 300);
 }
+
 
 t_stat kh_poll (DEVICE *dptr, uint32 addr, int32 interval)
 {
