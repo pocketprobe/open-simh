@@ -1423,6 +1423,31 @@ if ((pa >= 0120) && (pa < 0140) && sim_log)         /* A346 (gen-268 CAMERA): th
                                                            construction (range-keyed). */
     fprintf (sim_log, "A346: desc wr pa=%o = %o pc=%o\n",
         pa, data & 0177777, (uint16) inst_pc);
+if ((pa >= 0410) && (pa < 0430) && sim_log)         /* A349 (gen-274 CAMERA): THE ERROR
+                                                           CODE CELLS.  The gen-273 film: the
+                                                           error dispatcher at 041264 loads
+                                                           R1=[0412], R4=[0410] (R4 filmed =
+                                                           177752 = -0o26, the negated blink
+                                                           class) before the ROM error report.
+                                                           The load machinery is COMPLETE
+                                                           (gen-272/273: the staging set, EXEC
+                                                           head/middle/tail, SUBLBI's head,
+                                                           the manifest re-reads LBN 5/6 ->
+                                                           PM 040164/041164), the 0427xx
+                                                           validation loop PASSES (CLC exit),
+                                                           and the murder happens during the
+                                                           EXEC-phase task tour (44120/44130/
+                                                           42072/40112/40024/142252/40502/
+                                                           40226/21662/20450) that ends with
+                                                           PIOCSR -> 100000 and the blink.
+                                                           Whoever writes [0410]/[0412] = the
+                                                           verdict's author - catch the pc.
+                                                           Range 0410-0430 covers the FW's
+                                                           low-data block family (410/412/
+                                                           414/416/420/422/424) - rare by
+                                                           construction. */
+    fprintf (sim_log, "A349: errcell wr pa=%o = %o pc=%o\n",
+        pa, data & 0177777, (uint16) inst_pc);
 if ((pa & 0177777) == 0177776) {                    /* A251: THE PSW MIRROR - the
                                                            FW's priority writes must reach
                                                            the REAL PSW.  The FW manages
@@ -1547,6 +1572,9 @@ void hsc_WrMemB (int32 pa, int32 data)
 {
 if ((pa >= 0120) && (pa < 0140) && sim_log)         /* A346: the staging descriptor, byte lane */
     fprintf (sim_log, "A346: desc wr(b) pa=%o = %o pc=%o\n",
+        pa, data & 0377, (uint16) inst_pc);
+if ((pa >= 0410) && (pa < 0430) && sim_log)         /* A349: the error cells, byte lane */
+    fprintf (sim_log, "A349: errcell wr(b) pa=%o = %o pc=%o\n",
         pa, data & 0377, (uint16) inst_pc);
 if ((pa & 0177777) == 0177776) {                    /* A251: THE PSW MIRROR - the
                                                            FW's priority writes must reach
