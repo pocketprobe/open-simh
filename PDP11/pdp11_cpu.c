@@ -1324,6 +1324,23 @@ while (reason == 0)  {
             (unsigned) R[6], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
 #endif
 #ifdef HSC
+    /* A352b (gen-277 CAMERA): THE WCS HANDSHAKE LOOP.  INIKLD
+       040420-040464 (the file, verified against the gen-267-era banked
+       pcs): MOV #5,R3 / JSR @#043606 the waiter / CMP R5,(R4) / BEQ
+       040464; MOV #0702,R3 the slow storm / JSR / CMP R5,(R4) at
+       040456.  The gen-275 trap caught the FW seeding 177752 at va
+       060012 from pc 040456; the gen-276 echo (000026) did not
+       satisfy it.  Film the loop: R4 = the CMP's cell, R5 = the
+       derived expectation, the next pc after 040460 names the branch
+       outcome (040464 pass / 040462 retry). */
+    if (sim_log &&
+        (((uint16) inst_pc >= 040400) && ((uint16) inst_pc <= 040470)))
+        fprintf (sim_log, "A352b: shake pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
+            (uint16) inst_pc, IR & 0177777,
+            (unsigned) R[6], (unsigned) R[0], (unsigned) R[1],
+            (unsigned) R[2], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
+#endif
+#ifdef HSC
     /* A348 (gen-273 CAMERA): THE LOAD ABORT LANDS - THE ERROR CLASS +
        THE BOUND CHECK.  The gen-272 film (fl lane) + the parked RAM:
        EXEC.INI loads sector-by-sector at PM 044000 (LBN 77 onward,
@@ -3514,6 +3531,16 @@ hsc_cur_va = va;                                        /* A261: for the NXM wit
 if (((data & 0177777) == 0177752) && sim_log)
     fprintf (sim_log, "A350: -26 store va=%o pa=%o at pc=%o\n",
         va & 0177777, pa, (uint16) inst_pc);
+/* A352 (gen-277 CAMERA): THE WCS WINDOW BLOCK, ALL STORES.  The gen-
+   276 film: the A351 echo fired 7/7 (177752 -> 000026 at pa 064012)
+   yet the handshake STILL failed (the identical endgame, no WCS
+   reads) - so either the expected answer is not +26, or the CMP's
+   (R4) reads a different cell than the seed's, or the seed is not
+   the -26 store at all.  Film every store into the window block
+   va 060000-060076 with value + pc (the A350 trap only keyed -26). */
+if (((va & 0177777) >= 060000) && ((va & 0177777) < 060100) && sim_log)
+    fprintf (sim_log, "A352: winstore va=%o = %o at pc=%o\n",
+        va & 0177777, data & 0177777, (uint16) inst_pc);
 /* A351 (gen-276 cut): THE WCS WINDOW'S SEED-AND-ECHO.  The gen-275
    trap CAUGHT the author: the FW itself stores 177752 (= NEG 0o26)
    at va 060012 (pa 064012 - the WCS load window #2's cell, wcs.md's
