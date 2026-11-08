@@ -3514,6 +3514,30 @@ hsc_cur_va = va;                                        /* A261: for the NXM wit
 if (((data & 0177777) == 0177752) && sim_log)
     fprintf (sim_log, "A350: -26 store va=%o pa=%o at pc=%o\n",
         va & 0177777, pa, (uint16) inst_pc);
+/* A351 (gen-276 cut): THE WCS WINDOW'S SEED-AND-ECHO.  The gen-275
+   trap CAUGHT the author: the FW itself stores 177752 (= NEG 0o26)
+   at va 060012 (pa 064012 - the WCS load window #2's cell, wcs.md's
+   060000 window), 7 rounds, from pc 040456 - INIKLD's driver at the
+   second CMP R5,(R4) answer check (the file: 040420 MOV #5,R3 / JSR
+   @#043606 THE WAITER / CMP R5,(R4); 040446 MOV #0702,R3 - the slow
+   storm; 040456 the second check).  The shape = THE A344 LAW
+   RELOCATED: the FW seeds the window cell, derives R5 = NEG(seed) at
+   runtime, and demands the cell read the negation back - the
+   satellite's echo.  Nobody answered (the 0o702 storms, the failure
+   verdict = the blink's own 26).  The cut: on the seed store, answer
+   immediately with the negation through PWriteW (the same path the
+   FW's own store used - cache-coherent by construction; the waiter's
+   030115-iteration poll loop ahead of the CMP is the timing window,
+   so no countdown needed).  Falsifiable (gen-276): the 0702 storms
+   VANISH, the 7 rounds collapse to first-try passes, and the boot
+   proceeds into the WCS download proper (the .WCS bytes finally
+   read - the vec-100 count jumps; 013440 microwords appear in PM). */
+if (((va & 0177777) == 060012) && ((data & 0177777) == 0177752)) {
+    PWriteW (026, pa);                                 /* the echo: NEG(-0o26) */
+    if (sim_log)
+        fprintf (sim_log, "A351: WCS seed-echo pa=%o 177752 -> 000026 at pc=%o\n",
+            pa, (uint16) inst_pc);
+    }
 #endif
 if (BPT_SUMM_WR &&
     (sim_brk_test (va & 0177777, BPT_WRVIR) ||
