@@ -623,6 +623,31 @@ else {
 return SCPE_OK;
 }
 
+void kh_quantum (void)                                     /* A355 v2 (gen-281): THE SATELLITE
+                                                           QUANTUM, ADDRESSED RIGHT.  The gen-280
+                                                           film: the A355 v1 quantum called
+                                                           kg_poll(020000,300) - the WINDOW
+                                                           address - and kh_poll's address chain
+                                                           (KH_3WK/2WK/1WK/0WK/LNK only) fell
+                                                           through EVERY branch: 65,536 no-ops
+                                                           (the spin unchanged, the pins moved
+                                                           only sideways).  Dana's architecture
+                                                           memory was exact: the service IS
+                                                           timer-driven (sim_activate_abs per
+                                                           poll) - the quantum just has to knock
+                                                           on the K.ci's REAL queue doors.  Call
+                                                           from pdp11_cpu.c's stub loop head
+                                                           (pc 020000): one pass over the work
+                                                           queues + the inbox link, the same
+                                                           intervals the CM read path uses. */
+{
+kg_poll (kh_dib.cma + KH_3WK, 300);
+kg_poll (kh_dib.cma + KH_2WK, 300);
+kg_poll (kh_dib.cma + KH_1WK, 300);
+kg_poll (kh_dib.cma + KH_0WK, 300);
+kg_poll (kh_dib.cma + KH_LNK, 300);
+}
+
 t_stat kh_poll (DEVICE *dptr, uint32 addr, int32 interval)
 {
 if (addr == kh_dib.cma + KH_3WK) {

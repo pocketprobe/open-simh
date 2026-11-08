@@ -1377,8 +1377,11 @@ while (reason == 0)  {
        progress, not timeout), the download completes, the blink
        verdict moves. */
     if ((uint16) inst_pc == 020000) {
-        extern void kg_poll (uint32 addr, int32 interval);
-        kg_poll (020000, 300);
+        extern void kh_quantum (void);                  /* A355 v2: the K.ci's REAL
+                                                           queue doors (hsc_kh.c) - v1's
+                                                           window address fell through
+                                                           kh_poll's entire chain */
+        kh_quantum ();
         }
 #endif
 #ifdef HSC
