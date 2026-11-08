@@ -1358,6 +1358,28 @@ while (reason == 0)  {
             (uint16) inst_pc, IR & 0177777,
             (unsigned) R[6], (unsigned) R[0], (unsigned) R[1],
             (unsigned) R[2], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
+    /* A355 (gen-280 cut): THE SATELLITE QUANTUM.  The stub at 020000
+       IS the satellite's own code (the K.ci's size probe: MOV (R2),R3
+       / ASR R3 x2 / BIC [020010-imm],R3 / BIC [02014-imm],R4 /
+       ADD R3,R4 / RTS - hand-verified from the gen-279 IRs; the
+       "polled identity cells" were the BIC immediates, fetched once
+       per loop iteration).  On real hardware the K.ci's processor
+       runs this IN PARALLEL with the J-11; our sim runs it on the
+       J-11 with the satellite's C-side service (the KG/KH queue
+       machinery) starved.  The gen-279 accident PROVED the
+       starvation: the A353 trap's extra PReadW (the CM read path's
+       kg_poll side effect) doubled the service and the WCS download
+       STARTED (+101 boot reads, +5 KINI, the film doubled) - yet
+       still timed out.  The principled fix: one service quantum per
+       stub-loop iteration, at the loop head - the same idiom the CM
+       read path itself uses (kg_poll(pa,300)).  Falsifiable
+       (gen-280): the 65K spin COLLAPSES (the loop exits on
+       progress, not timeout), the download completes, the blink
+       verdict moves. */
+    if ((uint16) inst_pc == 020000) {
+        extern void kg_poll (uint32 addr, int32 interval);
+        kg_poll (020000, 300);
+        }
 #endif
 #ifdef HSC
     /* A348 (gen-273 CAMERA): THE LOAD ABORT LANDS - THE ERROR CLASS +
