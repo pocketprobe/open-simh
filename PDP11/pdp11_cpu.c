@@ -1009,10 +1009,10 @@ while (reason == 0)  {
            and the pushed pair.  Zero behavior change. */
         if (sim_log)
             fprintf (sim_log,
-                "A340: trap dispatch vec=%o cls=%s pc=%o PSW=%06o (trap_req=%o ipl=%o)\n",
+                "A340: trap dispatch vec=%o cls=%s pc=%o PSW=%06o sp=%o (trap_req=%o ipl=%o)\n",
                 trapea,
                 (trapnum < TRAP_V_MAX) ? "trap" : "dev",
-                (unsigned) PC, PSW & 0177777, trap_req, ipl);
+                (unsigned) PC, PSW & 0177777, (unsigned) SP, trap_req, ipl);
 #endif
 
 /* Process a trap or interrupt
@@ -1322,6 +1322,28 @@ while (reason == 0)  {
         fprintf (sim_log, "A341: fetch pc=%o IR=%06o SP=%o R3=%o R4=%o R5=%o\n",
             (uint16) inst_pc, IR & 0177777,
             (unsigned) R[6], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
+#endif
+#ifdef HSC
+    /* A346 v2 (gen-269 CAMERA): THE STAGING SP-CHECKS - RE-KEYED TO THE
+       TRUE VA LAND.  The gen-268 film + the module identification:
+       the staging = INIPIO.INI (loads at PA 04000, EXECUTES at VA
+       024000+ - VA = PA + 020000; the fingerprint quartet CMP SP,
+       #774/#770/#764/#760 + the JSR @#040000 + the KI sig build are
+       all INIPIO's).  v1's range 014600-014760 filmed the wrong land
+       (the error tail at VA 014662 with R0=26).  The TRUE check land:
+       VA 034600-034760 - post the work order 017 (MOV #17,(R3) at
+       034644, R3 = [420]+10), then four times CLR PSW + CMP SP;
+       774/770/764/760 with results into [R0+k]; SP is RESTORED to
+       1000 after check 4 - the checks measure the service machinery's
+       nested interrupt depth.  Plus the IR-keyed net: any fetch of the
+       CMP opcode itself (020627) films regardless of relocation. */
+    if (sim_log &&
+        ((((uint16) inst_pc >= 034600) && ((uint16) inst_pc <= 034760)) ||
+         ((IR & 0177777) == 020627)))
+        fprintf (sim_log, "A346: SP-check pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R4=%o\n",
+            (uint16) inst_pc, IR & 0177777,
+            (unsigned) R[6], (unsigned) R[0], (unsigned) R[1],
+            (unsigned) R[2], (unsigned) R[4]);
 #endif
 #ifdef HSC
     {   extern int32 hsc_cch_fetch;

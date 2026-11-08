@@ -1414,6 +1414,15 @@ ABORT (TRAP_NXM);
 
 void hsc_WrMemW (int32 pa, int32 data)
 {
+if ((pa >= 0120) && (pa < 0140) && sim_log)         /* A346 (gen-268 CAMERA): the staging
+                                                           descriptor - the four stage-result
+                                                           cells [0120+k] that the SP-checks
+                                                           fill (MOV R2/R1,x(R0) at 014660+);
+                                                           the parked gen-267 boot filled only
+                                                           stage 1's before the stall.  Rare by
+                                                           construction (range-keyed). */
+    fprintf (sim_log, "A346: desc wr pa=%o = %o pc=%o\n",
+        pa, data & 0177777, (uint16) inst_pc);
 if ((pa & 0177777) == 0177776) {                    /* A251: THE PSW MIRROR - the
                                                            FW's priority writes must reach
                                                            the REAL PSW.  The FW manages
@@ -1536,6 +1545,9 @@ ABORT (TRAP_NXM);
 
 void hsc_WrMemB (int32 pa, int32 data)
 {
+if ((pa >= 0120) && (pa < 0140) && sim_log)         /* A346: the staging descriptor, byte lane */
+    fprintf (sim_log, "A346: desc wr(b) pa=%o = %o pc=%o\n",
+        pa, data & 0377, (uint16) inst_pc);
 if ((pa & 0177777) == 0177776) {                    /* A251: THE PSW MIRROR - the
                                                            FW's priority writes must reach
                                                            the REAL PSW.  The FW manages
