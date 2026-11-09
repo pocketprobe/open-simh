@@ -3376,13 +3376,13 @@ if (((va & 0177777) >= 020000) && ((va & 0177777) < 020100) && sim_log)
    poll VAs read-side: the loop's pcs + every value change.  (The
    CWIN lane sees the same reads but prints no pc; the A357 quantum
    camera never samples in the late window - vacuous, not silent.) */
-if ((((va & 01777777) >= 017762400) && ((va & 01777777) <= 017762406)) ||
-    (((va & 01777777) >= 017763400) && ((va & 01777777) <= 017763406))) {
+if ((((va & 0177777) >= 0162400) && ((va & 0177777) <= 0162406)) ||
+    (((va & 0177777) >= 0163400) && ((va & 0177777) <= 0163406))) {
     static int32 a358_last = -1;
     int32 v = PReadW (pa);
     if (sim_log && (v != a358_last))
         fprintf (sim_log, "A358: pair3rd va=%o = %o at pc=%o\n",
-            va & 01777777, v, (uint16) inst_pc);
+            va & 0177777, v, (uint16) inst_pc);
     a358_last = v;
     }
 #endif
