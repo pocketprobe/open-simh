@@ -1315,8 +1315,22 @@ if (ADDR_IS_CMEM (pa)) {
             trap_req = calc_ints (ipl, trap_req);       /* recalc int req */
             }
         else if (PCSR & PCSR_LCK) {                     /* lock cycle */
+            /* A360 (gen-289 cut): THE LOCK IS A CYCLE MARK, NOT A DATA
+               TRANSFORM.  The gen-288 film: the FW's low-CM lock walk
+               (the 0130-stride window chain - each cell holds the next
+               WADR value; read V / write 0 / CSR 100201 lock / restore
+               V under the lock) RETRIES ~8x because the old law here
+               clobbered the restore to 0100000 ("indicate locked") -
+               the V never survived its own lock.  That law's provenance
+               = the QUEUE-lock grammar (a locked queue head READS
+               0100000 - hsc_kg.h's Q_LOCKED), conflated into the memory
+               write path in the A287 era.  The locked write now writes
+               its DATA (the CCYCLE=04 marker stays for tracing); the
+               byte-write and read paths (1391/1525/1647) UNTOUCHED this
+               gen - one variable per generation, the film implicates or
+               exonerates them next. */
             CCYCLE = 04;
-            WrxMemW (CM, pa, 0100000);                  /* indicate locked */
+            WrxMemW (CM, pa, data);
             kg_poll (pa, 300);
             }
         else CCYCLE = 01;                               /* read/write cycle */
