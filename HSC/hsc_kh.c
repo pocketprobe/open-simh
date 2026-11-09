@@ -677,9 +677,15 @@ if (kh_dib.cma < 0100000) {                            /* unhomed (A250's fallba
 int32 p1h = GETW (0144140), p1t = GETW (0144142);
 int32 p2h = GETW (0144300), p2t = GETW (0144302);
 int32 p3h = GETW (0144400), p3t = GETW (0144402);
-if (sim_log && (p1t != kh_q_last1)) {                  /* only on tail movement */
-    kh_q_last1 = p1t;
-    fprintf (sim_log, "A356: pair1 h=%06o t=%06o | pair2 h=%06o t=%06o | pair3 h=%06o t=%06o at pc=%o\n",
+int32 qkey = (p1t << 20) ^ (p2t << 10) ^ p3t ^ (p3h << 5); /* A357: ALL pairs tracked -
+                                                           the v1 camera keyed pair1's tail
+                                                           only and went blind while pair3
+                                                           moved (the 284 film: pair3 =
+                                                           0o32200/0o200 during the loop,
+                                                           written between build and spin) */
+if (sim_log && (qkey != kh_q_last1)) {
+    kh_q_last1 = qkey;
+    fprintf (sim_log, "A357: pair1 h=%06o t=%06o | pair2 h=%06o t=%06o | pair3 h=%06o t=%06o at pc=%o\n",
         p1h, p1t, p2h, p2t, p3h, p3t, (uint16) inst_pc);
     }
 }
