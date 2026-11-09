@@ -1490,6 +1490,48 @@ while (reason == 0)  {
             (unsigned) R[2], (unsigned) R[4]);
 #endif
 #ifdef HSC
+    /* A362 (gen-292 CAMERA): THE POST-KSEL CALLER.  The gen-291 film:
+       A361's answer accepted - the FIRST KSEL SUCCESS (no halt write,
+       the tour era gone) - and the boot still blinks 26, now compressed
+       to ~600 ticks: the DPBKSEL EMT-52 task (147142, its stack carrying
+       our KSTR=013 answer + the 031100 token) returns to the caller,
+       which executes ONE directive at pc 036460 (the vec-30 dispatch),
+       then the close-out (CSR wr 100010, KINI 0, SDR 2210).  The
+       caller's land: VA 036460 is PAST INIPIO's end (036000) - the two
+       staging-set sectors DMA'd to PM 036000/037000 (DBG 2.5M) - and
+       the static candidates do not match (INICAC.INI+460 decodes a SOB
+       at 036460, not an EMT; the parked PM reads zeros there = the
+       FW's post-failure zeroing).  So film the land itself: every
+       fetch in 036400-036520 with the IR (the directive's own code =
+       1040NN visible in the IR) + PSW (kernel or user? - the
+       translation question) + the registers (the result tests'
+       operands).  ONE visit per boot (the 291 census: a single
+       pc_was=36460) - bounded volume.  Falsifiable: the caller's real
+       IRs on film, the directive named, the result test that fails. */
+    if (sim_log &&
+        (((uint16) inst_pc >= 036400) && ((uint16) inst_pc <= 036520)))
+        fprintf (sim_log, "A362: caller pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+            (uint16) inst_pc, IR & 0177777, PSW & 0177777,
+            (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+            (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
+            (unsigned) R[6]);
+    /* A363 (gen-293 CAMERA, part 2): THE CALLER'S LANDSCAPE - the runtime
+       values of the three decisive cells at the decisive fetches (036410-
+       036460: the MOVB/CMP byte-gate, the BIT gate, the CMP #111 test the
+       clear-path skipped, the EMT).  All raw M[] array reads - side-effect
+       free by construction (camera law #1; the gen-279 Heisenberg lesson).
+       PM 0140000 = SUBLBI's header word (the BIT #1000 gate - the floppy
+       ships bit 9 SET, the film read it CLEAR); PM 036460 = CIMGR's state
+       cell (the 0111 marker); the byte at 0156207 = the state byte (read
+       = 1 on film).  Volume: one line per fetch in the sub-window (~6). */
+    if (sim_log &&
+        (((uint16) inst_pc >= 036410) && ((uint16) inst_pc <= 036460)))
+        fprintf (sim_log, "A363: caller-landscape PM140000=%06o PM36460=%06o byte156207=%03o\n",
+            (unsigned) M[0140000 >> 1],
+            (unsigned) M[036460 >> 1],
+            (unsigned) ((M[0156207 >> 1] >> 8) & 0377));
+#endif
+#ifdef HSC
     {   extern int32 hsc_cch_fetch;
         hsc_cch_fetch = 0;
         }
