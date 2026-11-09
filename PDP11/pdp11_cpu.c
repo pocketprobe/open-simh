@@ -287,6 +287,7 @@ int32 R[8] = { 0 };                                     /* working registers */
 int32 PSW = 0;                                          /* PSW */
 #ifdef HSC
 uint16 hsc_emt_hpc = 0;         /* A366: the live EMT handler pc (armed at the trap site) */
+int32 a367_tail = 0;            /* A367: the EMT-74 tail-camera countdown */
 #endif
   int32 cm = 0;                                         /*   current mode */
   int32 pm = 0;                                         /*   previous mode */
@@ -1614,6 +1615,30 @@ while (reason == 0)  {
             (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
             (unsigned) R[6]);
+    /* A367 (gen-298 CAMERA): THE EMT-74 TAIL CAMERA.  The gen-297
+       film closed the dispatcher's ritual: 010720 saves R2, loads
+       the trapped PC, MFPI -(R2) pushes the EMT word, MOVB (SP)+,R2
+       extracts the code byte, and 010732 = JMP @disp(R2) (NOT RTI -
+       0o000172 = JMP @X(R2), the word 0o172 misreads as RTI to the
+       tired eye) - the service table indexed by the code.  The
+       in-window census (010736+ x2621, 010742+ x2495, 010774+ x126)
+       = some codes' short in-window services; the EMT-74's target
+       lies OUTSIDE the [hpc,hpc+0o100] window (its journey ends at
+       the JMP).  Arm a 60-fetch tail camera at THE JMP when the
+       extracted code == 0o74 - films the EMT-74 service routine's
+       journey wherever it lands (rare: 1-2 dispatches/boot - tiny
+       volume, the one question: where does CIMGR's report go?). */
+    if (sim_log && (((uint16) inst_pc == hsc_emt_hpc + 012) &&
+        (((unsigned) R[2] & 0377) == 074)))
+        a367_tail = 1500;         /* v2 gen-299: the budget must cover the ~280-iteration NOP/SOB delay loop (the gen-298 budget died inside it) + the exit + the post-loop test */
+    if (sim_log && (a367_tail > 0)) {
+        a367_tail--;
+        fprintf (sim_log, "A367: emt74tail pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+            (uint16) inst_pc, IR & 0177777, PSW & 0177777,
+            (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+            (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
+            (unsigned) R[6]);
+        }
 #endif
 #ifdef HSC
     {   extern int32 hsc_cch_fetch;
