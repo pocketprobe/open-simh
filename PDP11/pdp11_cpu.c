@@ -1616,6 +1616,25 @@ while (reason == 0)  {
                                                           the CM mirror keeps 013 (the
                                                           register truth, window-visible). */
         hsc_cch_inval ((uint32) pa6);                  /* the A345 idiom */
+        /* A375 (gen-311): THE GATE STAMP.  The gen-310 film: the
+           caller's port gate (user-0140000) maps to PM 024000, where
+           the FW's own early code (pc 04634) planted the manifest
+           pointer 014200 - and NOBODY touches the cell again for
+           958K lines: the load-state flag (bit 9, 0o1000) never gets
+           stamped.  The healthy CMP #111 continuation needs it SET.
+           The stamp = the module-side "I'm up" signal - the same
+           completion moment that writes the status cell.  |= only:
+           the pointer bits survive. */
+        {
+        int32 mapg = (0140000 | dsenable);
+        int32 aprg = APRFILE[(mapg >> VA_V_APF) & 077];
+        int32 pag = ((mapg & VA_DF) + ((aprg >> 10) & 017777700)) & PAMASK;
+        M[pag >> 1] |= 01000;
+        hsc_cch_inval ((uint32) pag);
+        if (sim_log)
+            fprintf (sim_log, "A375: gate stamp pa=%o -> %06o (bit9=1)\n",
+                pag, (unsigned) M[pag >> 1]);
+        }
         if (sim_log)
             fprintf (sim_log, "A371: real-row KSTR apridx=%o paf=%o -> pa=%o <- 0\n",
                 apridx, (aprv >> 10) & 017777, pa6);
