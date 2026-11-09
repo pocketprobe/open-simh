@@ -1558,8 +1558,13 @@ while (reason == 0)  {
     extern uint16 *CM;                                 /* the CM array (PUTW's substrate) */
     extern void hsc_cmw_note (uint32 off, uint32 val, int w);
     if ((hsc_kbell_cnt > 0) && (--hsc_kbell_cnt == 0)) {
-        hsc_cmw_note (0142004, 013, 2);
-        CM[0142004 >> 1] = 013;                        /* PUTW idiom: the KSTR mirror */
+        hsc_cmw_note (0142004, 0111, 2);
+        CM[0142004 >> 1] = 0111;                       /* PUTW idiom: the KSTR mirror
+                                                          (A376: the register truth now
+                                                          0111 - the marker grammar; the
+                                                          PM status cell stays 0 = the
+                                                          no-fault grammar, separate
+                                                          semantics) */
         int_req[7] |= (1u << 12);                      /* INT_KCI: the A160b bell */
         /* v2 (gen-302): THE DEAF-EAR FIX.  The gen-301 film: the bell
            raised in the FETCH path sat untaken through the entire

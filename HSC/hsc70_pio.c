@@ -500,9 +500,26 @@ switch (rg) {                                           /* decode pa<2:1> */
                case: the port-side window service (A207's note). */
             if (kstr_ack[KINI & 017] > 0) {
                 kstr_ack[KINI & 017]--;
-                *data = 013;
+                *data = 0111;                           /* A376 (gen-312): THE MARKER.
+                                                           The gen-311 film: the healthy
+                                                           continuation entered (the
+                                                           gate stamp worked!) and the
+                                                           CMP #111 at 036444 failed on
+                                                           R0 = our ack 013 vs the
+                                                           demanded 0111 (the state
+                                                           marker's own grammar - the
+                                                           036742 handler stores 0111,
+                                                           the 037016 site compares it).
+                                                           The old 013 = the fallback-era
+                                                           value.  Parity-safe (three
+                                                           set bits either way - the
+                                                           KSEL rotate ritual passes
+                                                           both).  Falsifiable: the
+                                                           caller's BEQ at 036450 TAKEN
+                                                           -> 036620 ON FILM (the payoff
+                                                           land, never entered). */
                 sim_debug (DBG_REG, &pio_dev,
-                    "A343: run-ack KSTR<-013 slot %o\n", KINI & 017);
+                    "A343: run-ack KSTR<-0111 slot %o (A376)\n", KINI & 017);
                 /* A369 (gen-301): ARM THE RUN COMPLETION.  The gen-300
                    film named the doorbell: the EMT-74's positive form =
                    POST-AND-WAIT for the K-module's run completion, and
