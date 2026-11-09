@@ -1634,6 +1634,10 @@ if ((pa >= 0120) && (pa < 0140) && sim_log)         /* A346: the staging descrip
 if ((pa >= 0410) && (pa < 0430) && sim_log)         /* A349: the error cells, byte lane */
     fprintf (sim_log, "A349: errcell wr(b) pa=%o = %o pc=%o\n",
         pa, data & 0377, (uint16) inst_pc);
+if (((pa & 0177776) == 024000) || ((pa & 0177776) == 026004) ||
+    ((pa & 0177776) == 0402460))                      /* A374: the three cells, byte lane */
+    fprintf (sim_log, "A374: cell wr(b) pa=%o = %o pc=%o\n",
+        pa, data & 0377, (uint16) inst_pc);
 if ((pa & 0177776) == 0140000)                       /* A363: the header word, byte lane */
     fprintf (sim_log, "A363: hdr140000 wr(b) pa=%o = %o pc=%o\n",
         pa, data & 0377, (uint16) inst_pc);
