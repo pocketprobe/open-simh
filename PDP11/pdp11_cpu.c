@@ -288,6 +288,7 @@ int32 PSW = 0;                                          /* PSW */
 #ifdef HSC
 uint16 hsc_emt_hpc = 0;         /* A366: the live EMT handler pc (armed at the trap site) */
 int32 a367_tail = 0;            /* A367: the EMT-74 tail-camera countdown */
+int32 a370_chain = 0;            /* A370: the take-chain witness sampler */
 #endif
   int32 cm = 0;                                         /*   current mode */
   int32 pm = 0;                                         /*   previous mode */
@@ -980,6 +981,19 @@ while (reason == 0)  {
         }
 #endif
 
+    /* A370 (gen-303 DIAGNOSTIC): THE TAKE-CHAIN WITNESS.  The gen-302
+       film: the bell raised at ipl 0 (PSW 140001 filmed in the wait),
+       calc_ints called at the fire, the loop head checks trap_req
+       EVERY iteration - and STILL zero dispatches.  Film the chain
+       itself: while the KCI bit pends, print the loop-head state
+       (ipl, the bit, trap_req) every 64th pass - the exact link that
+       breaks gets named (the bit cleared by something between? the
+       flag never set? the check never reached?). */
+    if ((int_req[7] & (1u << 12)) && sim_log && ((a370_chain & 077) == 0))
+        fprintf (sim_log, "A370: chain ipl=%d KCIbit=1 trap_req=%o pc=%o\n",
+            ipl, trap_req, (uint16) PC);
+    if (int_req[7] & (1u << 12))
+        a370_chain++;
     if (trap_req) {                                     /* check traps, ints */
         trapea = 0;                                     /* assume srch fails */
         if ((t = trap_req & TRAP_ALL)) {                /* if a trap */
