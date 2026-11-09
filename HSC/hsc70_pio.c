@@ -781,6 +781,49 @@ switch (rg) {                                           /* decode pa<2:1> */
                             sim_debug (DBG_REG, &pio_dev,
                                 "A344: seed read failed - no consume\n");
                         }
+                        /* A361 (gen-291): THE KSEL TOKEN CONSUME.  The
+                           gen-290 film + SUBLBI's K-module select
+                           (sublbi 0147000-0147150, raw bytes verified
+                           against the floppy image): the FW posts a
+                           token into the comm block's word 8 (window va
+                           020010 = pa 16000010, the 2WK-shaped cell),
+                           K_RUNs the module (BIS R1,@#170044, R1=01000 =
+                           slot 1), then polls CMP R0,177776(R2) until
+                           the cell STOPS equaling the token (0147010-20,
+                           011735 inner x R4 outer = the film's four
+                           139016-poll tours, DBG 14.69M-16.25M).  The
+                           demand is machine-exact at 0147050-54: NEG R0 /
+                           CMP R0,-(R2) / BNE - the cell must hold
+                           NEG(token) (031100 -> 146700): the same Burke
+                           consume grammar as A344's seed, one layer up.
+                           The film's instruction-by-instruction match
+                           (KINI 1000 / the tours / BIC #17 no-op / BIS R3
+                           -> 1001 / K status rd / the final cell read =
+                           031100 / BIC R1 -> 1) pins the site.  The
+                           second KINI sets no new enable bit, so the
+                           ~KINI&data arming guard already blocks a re-
+                           fire; ksel_lastneg additionally refuses to
+                           flip an answer we wrote (a halt/re-run must
+                           not negate our own answer back).  Fires only
+                           on a fresh nonzero token: word 8 holds 0 the
+                           whole boot until the KSEL post (gen-290: one
+                           CWIN wr = 031100 at DBG 14688865, one clear
+                           earlier).  Falsifiable (gen-291): the consume
+                           print, the tour collapse (the first poll's
+                           BNE exit), NEW LAND past KSEL's EMT-52 return. */
+                        {
+                        static int32 ksel_lastneg = -1;
+                        int32 tok;
+                        if ((cwin_rd (&tok, 0020010, 0) == SCPE_OK) &&
+                            (tok != 0) && (((uint32) tok) != ((uint32) ksel_lastneg))) {
+                            int32 neg = ((~tok) + 1) & 0177777;
+                            cwin_wr (neg, 0020010, 0);
+                            ksel_lastneg = neg;
+                            sim_debug (DBG_REG, &pio_dev,
+                                "A361: KSEL token consume slot %o tok=%o -> %o\n",
+                                slot, tok, neg);
+                            }
+                        }
                         }
                     else if (action == K_HALT)
                         kstr_ack[slot] = 0;
