@@ -1547,6 +1547,18 @@ while (reason == 0)  {
         hsc_cmw_note (0142004, 013, 2);
         CM[0142004 >> 1] = 013;                        /* PUTW idiom: the KSTR mirror */
         int_req[7] |= (1u << 12);                      /* INT_KCI: the A160b bell */
+        /* v2 (gen-302): THE DEAF-EAR FIX.  The gen-301 film: the bell
+           raised in the FETCH path sat untaken through the entire
+           560-instruction NOP/SOB wait - the CPU re-evaluates int_req
+           ONLY at PSW changes and event boundaries (calc_ints at the
+           loop head is one-time; the per-instruction checks see only
+           the STALE trap_req).  Device raises normally work because
+           they happen inside sim_process_event - the recalc right
+           after catches them.  Our fetch-path raise = invisible until
+           some PSW change - in the wait loop, never.  Force the
+           re-evaluation HERE so the take happens at the next
+           instruction boundary, inside the wait. */
+        trap_req = calc_ints (ipl, trap_req);
         if (sim_log)
             fprintf (sim_log, "A369: run completion - KSTR mirror 142004<-013 + KCI bell at pc=%o\n",
                 (uint16) inst_pc);
