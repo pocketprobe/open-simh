@@ -1589,20 +1589,25 @@ while (reason == 0)  {
            same arithmetic the FW's operand fetch performs a few
            hundred instructions later. */
         {
-        int32 paf6 = (APRFILE[24 + 6] >> 16) & 07777;
-        int32 pa6  = (((paf6 + (0142004 >> 6)) & 0177777) << 6) | (0142004 & 077);
+        /* v3 (gen-307): THE REAL ROW.  The gen-306 arbiter filmed it:
+           ReadW(0142004|dsenable)=030 while raw M[0142004>>1]=013 -
+           the read translates through relocR's OWN indexing (apridx =
+           va<18:13> SIX bits, the dsenable bit baked into the va!),
+           NOT my hand-computed APRFILE[24+6] (which read a different,
+           zero-PAF row and claimed identity - the wrong row of the
+           packed PDR|PAR file).  Write through relocR's exact
+           arithmetic so the completion lands where the FW's read
+           actually goes. */
+        int32 vaa    = 0142004 | dsenable;             /* the FW's own read form */
+        int32 apridx = (vaa >> VA_V_APF) & 077;
+        int32 aprv   = APRFILE[apridx];
+        int32 pa6    = ((vaa & VA_DF) + ((aprv >> 10) & 017777700)) & PAMASK;
         extern void hsc_cch_inval (uint32 pa);
-        M[pa6 >> 1] = 013;                             /* the PM-side KSTR cell */
-        hsc_cch_inval ((uint32) pa6);                  /* v2: the A345 lesson - a cached
-                                                          line hides the transform (the
-                                                          gen-304 film: the write landed
-                                                          (paf=0 = identity, the right
-                                                          cell) yet R4 read the stale
-                                                          030 - the invalidation was the
-                                                          missing line all along) */
+        M[pa6 >> 1] = 013;                             /* the REAL KSTR cell */
+        hsc_cch_inval ((uint32) pa6);                  /* the A345 idiom */
         if (sim_log)
-            fprintf (sim_log, "A371: PM-side KSTR 0142004 -> pa=%o <- 013 (upar6 paf=%o)\n",
-                pa6, paf6);
+            fprintf (sim_log, "A371: real-row KSTR apridx=%o paf=%o -> pa=%o <- 013\n",
+                apridx, (aprv >> 10) & 017777, pa6);
         }
         if (sim_log)
             fprintf (sim_log, "A369: run completion - KSTR mirror 142004<-013 + KCI bell at pc=%o\n",
