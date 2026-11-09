@@ -136,6 +136,21 @@ int8 kstr_ack[10];                                      /* A343: per-slot run-ac
                                                            KSTR=013 for the first poll(s)
                                                            after the slot's K_RUN; see the
                                                            A343 note at the KSTR read */
+int32 hsc_ki_answer = 0111;                              /* A380 (gen-317): THE LOOPBACK
+                                                           ANSWER - the port's KSTR word
+                                                           for the HOST-INIT ceremony.
+                                                           The gen-316 grammar: KSTR bit 6
+                                                           (0100) = the not-done flag, the
+                                                           low 6 bits = the status code;
+                                                           0111 = "011 | running" (the A376
+                                                           marker, honest), 1 = COMPLETED
+                                                           (popcount 1 = odd, parity-safe;
+                                                           bit 6 clear; code 1 - the FW's
+                                                           own CMPB #1 canon).  Flips at
+                                                           the ceremony's SECOND KSEL
+                                                           (the 031100-token consume) =
+                                                           the real-hardware rhythm: one
+                                                           NOT-completed round, then done. */
 int32 fl_csr = 0;
 int32 fl_madr0 = 0;
 int32 fl_madr1 = 0;
@@ -500,7 +515,13 @@ switch (rg) {                                           /* decode pa<2:1> */
                case: the port-side window service (A207's note). */
             if (kstr_ack[KINI & 017] > 0) {
                 kstr_ack[KINI & 017]--;
-                *data = 0111;                           /* A376 (gen-312): THE MARKER.
+                *data = hsc_ki_answer;                 /* A380 (gen-317): THE DANCE - the
+                                                           presentation follows the loopback
+                                                           answer variable (0111 until the
+                                                           ceremony's second KSEL, then 1;
+                                                           see hsc_ki_answer's note).  The
+                                                           A369 fire mirrors THIS value.
+                                                           A376 (gen-312): THE MARKER.
                                                            The gen-311 film: the healthy
                                                            continuation entered (the
                                                            gate stamp worked!) and the
@@ -870,6 +891,37 @@ switch (rg) {                                           /* decode pa<2:1> */
                             sim_debug (DBG_REG, &pio_dev,
                                 "A361: KSEL token consume slot %o tok=%o -> %o\n",
                                 slot, tok, neg);
+                            /* A380 (gen-317): THE LOOPBACK DANCE.  The
+                               031100 token = the HOST-INIT ceremony's
+                               KSEL signature (gen-316: exactly two
+                               consumes per boot, both ceremony; the
+                               K-walk acks never carry it - the era key
+                               is the port's own observable, no FW-side
+                               peeking).  The dance: the FIRST ceremony
+                               KSEL answers 0111 ("loopback running" -
+                               the FW then sends the retry command,
+                               plants flag 036460<-111, per gen-315's
+                               filmed round), every KSEL after = 1 =
+                               COMPLETED (the loopback's execution
+                               window = the retry dwell, the real K.ci's
+                               timeslice).  Falsifiable (gen-317): the
+                               pane prints NOT-completed x1 then
+                               "Power Hub Loopback COMPLETED" - the
+                               first COMPLETED ever - the A379 handler
+                               camera takes the CLC path (pc 147110,
+                               KSTR=1, return C=0 R0=1), the A378
+                               camera films 037016's gate PASSING and
+                               037056's byte<-1, and the phase enters
+                               the 037104+ land. */
+                            if (tok == 031100) {
+                                static int32 hsc_lbksel = 0;
+                                hsc_lbksel++;
+                                if (hsc_lbksel >= 2)
+                                    hsc_ki_answer = 1;
+                                sim_debug (DBG_REG, &pio_dev,
+                                    "A380: loopback dance ksel #%d -> answer %o\n",
+                                    hsc_lbksel, hsc_ki_answer);
+                                }
                             }
                         }
                         }
