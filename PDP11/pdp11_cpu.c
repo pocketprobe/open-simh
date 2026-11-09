@@ -1741,6 +1741,22 @@ while (reason == 0)  {
             (uint16) inst_pc,
             (unsigned) (ReadCW ((((uint32) inst_pc + 2) & 0177777) | isenable) & 0177777),
             (unsigned) (ReadCW ((((uint32) inst_pc + 4) & 0177777) | isenable) & 0177777));
+    /* A372 (gen-306 DIAGNOSTIC): THE READ-PATH ARBITER.  The gen-305
+       film: our completion write STUCK (PM 0142004 = 013 at the park!)
+       yet the FW's `MOV @#0142004,R4` read 030 the same boot.  At the
+       14002 fetch, perform the EXACT read the instruction is about to
+       perform - ReadW(0142004|dsenable), the D-space operand path -
+       and compare against the raw array.  Divergence localizes the
+       break: ReadW=030 + raw=013 -> the read path (the cache layer
+       despite hsc_cch_inval, or a translation serving a different
+       cell); ReadW=013 -> the read would succeed (and something else
+       explains R4).  PM 0142004 = plain PM (the HSC layer hooks
+       CM/window/IO only) - a safe, behavior-neutral read. */
+    if (sim_log && (a367_tail > 0) && (((uint16) inst_pc == 014002)))
+        fprintf (sim_log, "A372: readpath ReadW=%06o rawM=%06o dsenable=%o ipl=%d\n",
+            (unsigned) (ReadW (0142004 | dsenable) & 0177777),
+            (unsigned) M[0142004 >> 1],
+            dsenable, ipl);
 #endif
 #ifdef HSC
     {   extern int32 hsc_cch_fetch;
