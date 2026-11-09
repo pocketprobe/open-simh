@@ -1448,6 +1448,30 @@ if ((pa >= 0410) && (pa < 0430) && sim_log)         /* A349 (gen-274 CAMERA): TH
                                                            construction. */
     fprintf (sim_log, "A349: errcell wr pa=%o = %o pc=%o\n",
         pa, data & 0177777, (uint16) inst_pc);
+if (((pa & 0177776) == 024000) || ((pa & 0177776) == 026004) ||
+    ((pa & 0177776) == 0402460))                      /* A374 (gen-310 CAMERA): THE
+                                                           MAPPED LANDSCAPE'S THREE
+                                                           CELLS.  The gen-309 film:
+                                                           the caller's port gate =
+                                                           user-0140000 -> PM 024000
+                                                           (a manifest-pointer word,
+                                                           014200, its bit 9 = the
+                                                           load-state flag CLEAR - the
+                                                           healthy CMP #111 continuation
+                                                           needs it SET and nobody
+                                                           stamps it); the status cell
+                                                           PM 026004 (= user-0142004,
+                                                           our completion writes it);
+                                                           the state cell PM 0402460 (=
+                                                           user-036460, the 0111 marker
+                                                           never stored).  Film every
+                                                           writer (word+byte, old->new
+                                                           + pc): if NOBODY writes
+                                                           024000, the missing load-
+                                                           completion stamp IS the
+                                                           finding - and the cut. */
+    fprintf (sim_log, "A374: cell wr pa=%o -> %o pc=%o\n",
+        pa, data & 0177777, (uint16) inst_pc);
 if ((pa & 0177776) == 0140000)                       /* A363 (gen-293 CAMERA): THE
                                                            SUBLBI HEADER WORD.  The gen-292
                                                            film: CIMGR (the CI manager,
