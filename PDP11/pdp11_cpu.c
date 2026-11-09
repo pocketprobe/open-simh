@@ -1793,6 +1793,34 @@ while (reason == 0)  {
                 (unsigned) ((M[(((mapb3 & VA_DF) + ((APRFILE[(mapb3 >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1] >> 8) & 0377));
             }
         }
+    /* A379 (gen-316 CAMERA): THE KSEL READOUT - the $120162 handler's
+       own anatomy (0147042-0147150, the SUBLBI-loaded common land).
+       The gen-315 verdict: $120162 = the K-SELECT directive (handler
+       0o146672, named by the A378 service-cell print); both ceremony
+       rounds returned C=1 R0=0111 = the STATUS path ("not completed")
+       - the port's honest answer, the A376 marker, flowing home.  The
+       handler tail: KSTR (170046) -> R4 at 0147042, the popcount
+       cascade, then ROL R0 / BCC <status> (SEC at 0147130, R0 = the
+       stack word's low byte) vs the fall-through CLC path (0147110,
+       R0 = the stack word & 0o77) - the completion grammar.  THIS
+       CAMERA names the exact success value: R4 (KSTR) + the live
+       stack word at 0147056, the branch path taken (0147110 vs
+       0147114 - the dance's falsifiable), and the returned R0 at the
+       RTS (0147146).  Volume: one pass per KSEL (2-3/boot). */
+    if (sim_log &&
+        (((uint16) inst_pc >= 0147042) && ((uint16) inst_pc <= 0147150))) {
+        if (((uint16) inst_pc == 0147056)) {            /* R4 = KSTR, fresh */
+            int32 mapsk = (((int32) R[6] & ~1) | dsenable);  /* the stack word, translated */
+            fprintf (sim_log, "A379: readout KSTR(R4)=%06o SP=%o stacktop=%06o R0=%o R2=%o\n",
+                (unsigned) R[4], (unsigned) R[6],
+                (unsigned) M[(((mapsk & VA_DF) + ((APRFILE[(mapsk >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1],
+                (unsigned) R[0], (unsigned) R[2]);
+            }
+        else fprintf (sim_log, "A379: handler pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R4=%o SP=%o\n",
+            (uint16) inst_pc, IR & 0177777, PSW & 0177777,
+            (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+            (unsigned) R[4], (unsigned) R[6]);
+        }
     /* A365 (gen-295 CAMERA; v2 gen-296 - THE RANGE TYPO FIX; v3
        gen-297 - THE FOLLOW-CAMERA): the handler's fetches with IR +
        PSW + registers.  v1 was vacuous (the range typo 0120 < 01066);
