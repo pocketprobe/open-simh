@@ -1603,10 +1603,21 @@ while (reason == 0)  {
         int32 aprv   = APRFILE[apridx];
         int32 pa6    = ((vaa & VA_DF) + ((aprv >> 10) & 017777700)) & PAMASK;
         extern void hsc_cch_inval (uint32 pa);
-        M[pa6 >> 1] = 013;                             /* the REAL KSTR cell */
+        M[pa6 >> 1] = 0;                                /* v4 (gen-308): the STATUS
+                                                          cell wants NO-FAULT, not the
+                                                          KSTR ack - the manual: fault
+                                                          code 11 (0o13!) = "Kci
+                                                          failure" - we were literally
+                                                          telling the FW the K.ci failed
+                                                          and it faithfully displayed
+                                                          our confession (gen-307: R4=13
+                                                          -> the same display path).
+                                                          Status 0 = the no-fault grammar;
+                                                          the CM mirror keeps 013 (the
+                                                          register truth, window-visible). */
         hsc_cch_inval ((uint32) pa6);                  /* the A345 idiom */
         if (sim_log)
-            fprintf (sim_log, "A371: real-row KSTR apridx=%o paf=%o -> pa=%o <- 013\n",
+            fprintf (sim_log, "A371: real-row KSTR apridx=%o paf=%o -> pa=%o <- 0\n",
                 apridx, (aprv >> 10) & 017777, pa6);
         }
         if (sim_log)
@@ -1741,7 +1752,7 @@ while (reason == 0)  {
        correct form (camera law #4), minimal volume (4 pcs x 2 arms). */
     if (sim_log && (a367_tail > 0) &&
         ((((uint16) inst_pc == 013732) || ((uint16) inst_pc == 014662) ||
-          ((uint16) inst_pc == 014700) || ((uint16) inst_pc == 014002))))
+          ((uint16) inst_pc == 014700) || ((uint16) inst_pc == 014002) || ((uint16) inst_pc == 014012))))
         fprintf (sim_log, "A368: operands pc=%o w1=%06o w2=%06o\n",
             (uint16) inst_pc,
             (unsigned) (ReadCW ((((uint32) inst_pc + 2) & 0177777) | isenable) & 0177777),
