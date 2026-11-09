@@ -3368,6 +3368,23 @@ hsc_cur_va = va;                                        /* A261: for the NXM wit
 if (((va & 0177777) >= 020000) && ((va & 0177777) < 020100) && sim_log)
     fprintf (sim_log, "A353: ansrd va=%o = %o at pc=%o\n",
         va & 0177777, PReadW (pa), (uint16) inst_pc);
+/* A358 (gen-286 CAMERA): THE LATE LOOP'S OWN POLLS.  The gen-285
+   film: the stub fetches (pc 020000) cluster in the film's first
+   3/4 - the LATE spin never calls the stub; its body = the repeated
+   window reads of PAIR3 (CM 0144400/402, currently 032200/0200,
+   via wadr=31100 aliases va 17762400-402/17763400-402).  Trap those
+   poll VAs read-side: the loop's pcs + every value change.  (The
+   CWIN lane sees the same reads but prints no pc; the A357 quantum
+   camera never samples in the late window - vacuous, not silent.) */
+if ((((va & 01777777) >= 017762400) && ((va & 01777777) <= 017762406)) ||
+    (((va & 01777777) >= 017763400) && ((va & 01777777) <= 017763406))) {
+    static int32 a358_last = -1;
+    int32 v = PReadW (pa);
+    if (sim_log && (v != a358_last))
+        fprintf (sim_log, "A358: pair3rd va=%o = %o at pc=%o\n",
+            va & 01777777, v, (uint16) inst_pc);
+    a358_last = v;
+    }
 #endif
 if (BPT_SUMM_RD &&
     (sim_brk_test (va & 0177777, BPT_RDVIR) ||
