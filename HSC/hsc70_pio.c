@@ -122,6 +122,10 @@ int32 KINI = 0;                                         /* K init register */
 int32 hsc_tas_pa = -1;                                  /* A345: the armed TAS cell (PM pa,
                                                            -1 = none) - the staged service's
                                                            atomic answer; see the PIOCSR note */
+int32 hsc_kbell_cnt = 0;                                /* A369: the run-completion countdown
+                                                           (armed at the A343 ack; fires the
+                                                           KSTR mirror + the KCI bell in the
+                                                           CPU fetch path - see pdp11_cpu.c) */
 int32 hsc_tas_cnt = 0;                                  /* A345: instruction-fetch countdown
                                                            to the transform - the satellite's
                                                            DMA latency inside the FW's
@@ -499,6 +503,33 @@ switch (rg) {                                           /* decode pa<2:1> */
                 *data = 013;
                 sim_debug (DBG_REG, &pio_dev,
                     "A343: run-ack KSTR<-013 slot %o\n", KINI & 017);
+                /* A369 (gen-301): ARM THE RUN COMPLETION.  The gen-300
+                   film named the doorbell: the EMT-74's positive form =
+                   POST-AND-WAIT for the K-module's run completion, and
+                   the wait (a pure NOP/SOB loop at 14674-14676, ~280
+                   iterations) can ONLY be woken by an interrupt - the
+                   K.ci's completion bell (the A160b line: level 7,
+                   INT_KCI bit 12, vector 134).  Our sim acked the run
+                   (this presentation) but never COMPLETED it: no bell,
+                   no structure update - the FW timed out, CLR'd KINI
+                   (14700 = the cancellation!), read the fault code from
+                   the K-structure's cell at CM 0142004 (= 030, "no
+                   working K.ci"), and blinked.  THE FIX: on the ack,
+                   arm a delayed completion (the A345 countdown idiom,
+                   ~300 fetches = safely INSIDE the wait loop, past the
+                   ack-to-wait distance): at zero, the KSTR mirror
+                   lands in the structure (CM 0142004 <- 013, the A238
+                   law extended: [0142000]=KINI mirror, [0142004]=KSTR
+                   mirror) and the bell rings (int_req[7] |= INT_KCI).
+                   Falsifiable: the A208b "BR7 take" line DURING the
+                   wait, the vec-134 dispatch, the wake, [0142004] =
+                   013 at the FW's read, NEW LAND past the EMT-74 (or
+                   the FW's vec-134 handler names its own next demand).
+                   The bell fired at the ACK itself would be consumed
+                   before the wait - the delay is the design, not a
+                   hack. */
+                { extern int32 hsc_kbell_cnt;
+                  hsc_kbell_cnt = 300; }
                 }
             else {
                 *data = dibp->sts;

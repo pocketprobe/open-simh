@@ -1528,6 +1528,32 @@ while (reason == 0)  {
     }
 #endif
 #ifdef HSC
+    /* A369 (gen-301): THE RUN COMPLETION FIRE.  The countdown armed at
+       the A343 run-ack presentation (hsc70_pio.c) reaches zero here -
+       inside the EMT-74's wait loop (a pure NOP/SOB delay, ~280
+       iterations: only an interrupt can wake it).  THE COMPLETION = the
+       KSTR mirror into the K-structure (CM 0142004 <- 013; the A238
+       law extended: [0142000]=KINI mirror, [0142004]=KSTR mirror -
+       the gen-300 film: the FW's timeout path reads [0142004] for the
+       fault code) + the K.ci's completion bell (level 7, INT_KCI =
+       bit 12, vector 134 - the A160b line; the take traces as A208b
+       "BR7 take" in get_vector).  One lifecycle step the sim's K-run
+       never had: ack (A343, instant) != completion (this, delayed). */
+    {
+    extern int32 hsc_kbell_cnt;
+    extern uint16 *CM;                                 /* the CM array (PUTW's substrate) */
+    extern void hsc_cmw_note (uint32 off, uint32 val, int w);
+    if ((hsc_kbell_cnt > 0) && (--hsc_kbell_cnt == 0)) {
+        hsc_cmw_note (0142004, 013, 2);
+        CM[0142004 >> 1] = 013;                        /* PUTW idiom: the KSTR mirror */
+        int_req[7] |= (1u << 12);                      /* INT_KCI: the A160b bell */
+        if (sim_log)
+            fprintf (sim_log, "A369: run completion - KSTR mirror 142004<-013 + KCI bell at pc=%o\n",
+                (uint16) inst_pc);
+        }
+    }
+#endif
+#ifdef HSC
     /* A346 v3 (gen-269/270 CAMERA): THE STAGING SP-CHECKS + THE TAS DEMAND
        LAND.  The gen-268 film + the module identification: the staging =
        INIPIO.INI, the whole file loaded at VA 020000 (the early land at
