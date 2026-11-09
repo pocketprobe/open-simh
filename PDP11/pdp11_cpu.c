@@ -285,6 +285,9 @@ int32 STACKFILE[4] = { 0 };                             /* SP, four modes */
 int32 saved_PC = 0;                                     /* program counter */
 int32 R[8] = { 0 };                                     /* working registers */
 int32 PSW = 0;                                          /* PSW */
+#ifdef HSC
+uint16 hsc_emt_hpc = 0;         /* A366: the live EMT handler pc (armed at the trap site) */
+#endif
   int32 cm = 0;                                         /*   current mode */
   int32 pm = 0;                                         /*   previous mode */
   int32 rs = 0;                                         /*   register set */
@@ -1114,6 +1117,27 @@ while (reason == 0)  {
             }
         src = ReadCW (trapea | calc_ds (MD_KER));       /* new PC */
         src2 = ReadCW ((trapea + 2) | calc_ds (MD_KER)); /* new PSW */
+#ifdef HSC
+        /* A366 (gen-297 CAMERA): THE REAL VECTOR + THE FOLLOW-CAMERA.
+           The trap's own vector read goes through ReadCW + the KERNEL
+           D-MAP - the raw M[030]/M[032] cells (what A364/A365 printed)
+           can DIFFER from the translated words the CPU actually uses.
+           The gen-296 film: 324 EMT-14 dispatches through
+           "vec30=(01066,01066)" yet ZERO fetches at VA 01066-01120
+           (the range-FIXED camera, still vacuous) - the handler
+           executes at the TRANSLATED pc.  Print both pairs; arm
+           hsc_emt_hpc with the real entry so the fetch camera (at the
+           A365 site) can follow it. */
+        if ((trapea == 030) &&
+            ((((uint32) PC & 0177777) == 044130) ||
+             (((uint32) PC & 0177777) == 036460)) && sim_log)
+            fprintf (sim_log, "A366: EMT real-vec=(%06o,%06o) raw=(%06o,%06o) pc_was=%o\n",
+                (unsigned) (src & 0177777), (unsigned) (src2 & 0177777),
+                (unsigned) (M[030] & 0177777), (unsigned) (M[032] & 0177777),
+                (uint16) PC);
+        if (trapea == 030)
+            hsc_emt_hpc = (uint16) src;
+#endif
         t = (src2 >> PSW_V_CM) & 03;                    /* new cm */
         trapea = ~t;                                    /* flag pushes */
         WriteCW (PSW, ((STACKFILE[t] - 2) & 0177777) | calc_ds (t));
@@ -1572,21 +1596,20 @@ while (reason == 0)  {
             (unsigned) M[0140000 >> 1],
             (unsigned) M[036460 >> 1],
             (unsigned) ((M[0156207 >> 1] >> 8) & 0377));
-    /* A365 (gen-295 CAMERA; v2 gen-296 - THE RANGE TYPO FIX): THE
-       HANDLER AT 01066 - every fetch in 01066-0120 (!!) with IR +
-       PSW + registers.  The v1 range was vacuous - ">= 01066 && <=
-       0120" can never be true (0120 < 01066 - a dropped digit, the
-       camera-law-3 confession).  The two readings of this handler
-       (abort exit vs EMT dispatcher - see the A365 note at the
-       dispatch site) predict different register journeys: the abort
-       path carries a fault code to the ROM display; the dispatcher
-       reads the EMT code and jumps through the ROM's table.  The
-       gen-295 film now favors the DISPATCHER reading (the same
-       (01066,01066) vector served all 108 productive loader EMT-14s -
-       an abort exit does not serve loads and return). */
-    if (sim_log &&
-        (((uint16) inst_pc >= 01066) && ((uint16) inst_pc <= 01120)))
-        fprintf (sim_log, "A365: h1066 pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+    /* A365 (gen-295 CAMERA; v2 gen-296 - THE RANGE TYPO FIX; v3
+       gen-297 - THE FOLLOW-CAMERA): the handler's fetches with IR +
+       PSW + registers.  v1 was vacuous (the range typo 0120 < 01066);
+       v2 (range fixed 01066-01120) filmed NOTHING in gen-296 - 324
+       EMT dispatches, zero fetches there: the handler executes at the
+       TRANSLATED vector pc (the kernel D-map read - see A366 at the
+       trap site), not at the raw M[030] cell's value.  v3: follow
+       hsc_emt_hpc (armed by A366 at every vec-30 dispatch) - film
+       [hpc, hpc+0o100]: the handler's REAL flow, whatever VA it
+       lives at, EMT-14 and EMT-74 branches alike. */
+    if (sim_log && hsc_emt_hpc &&
+        ((uint16) inst_pc >= hsc_emt_hpc) &&
+        ((uint16) inst_pc <= (uint16) (hsc_emt_hpc + 0100)))
+        fprintf (sim_log, "A366: handler pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
             (uint16) inst_pc, IR & 0177777, PSW & 0177777,
             (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
