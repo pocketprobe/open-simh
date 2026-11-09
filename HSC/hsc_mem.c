@@ -1635,6 +1635,19 @@ if (((pa == 030) || (pa == 032)) && sim_log)          /* A364 (gen-294 CAMERA): 
                                                            live handler. */
     fprintf (sim_log, "A364: vec30 wr pa=%o -> %o pc=%o\n",
         pa, data & 0177777, (uint16) inst_pc);
+if (((pa & 0177774) == 030) && sim_log)              /* A365: the vector cells,
+                                                           BYTE lane - the gen-294
+                                                           film caught ZERO word
+                                                           writes yet the PSW
+                                                           cell moved 01066 (at
+                                                           the dispatch) -> 0340
+                                                           (at the park): the
+                                                           replant was byte
+                                                           writes (the A349
+                                                           word+byte lesson,
+                                                           applied late). */
+    fprintf (sim_log, "A365: vec30 wr(b) pa=%o = %o pc=%o\n",
+        pa, data & 0377, (uint16) inst_pc);
 if ((pa & 0177777) == 0177776) {                    /* A251: THE PSW MIRROR - the
                                                            FW's priority writes must reach
                                                            the REAL PSW.  The FW manages

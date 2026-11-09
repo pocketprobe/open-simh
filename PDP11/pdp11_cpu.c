@@ -1080,6 +1080,28 @@ while (reason == 0)  {
                 (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
                 (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
                 (unsigned) R[6]);
+/* A365 (gen-295 CAMERA): THE EMT-14 DISPATCHES + THE HANDLER'S OWN
+   CODE.  The gen-294 film: the loader loop (the 44xxx runtime land)
+   calls EMT 14 ~109 times (R1=20476 the DPB, R2 = block sizes 1000-
+   12000, R3=20734) BEFORE CIMGR's EMT 74 - and the live vec-30 =
+   (01066,01066) at the EMT-74.  TWO READINGS of the 01066 handler
+   (MOV #21,R0 / MTPS #340 / BIC #1,@#177572 = clock off / MOV
+   @#173026,R2 = ROM data): (a) the ABORT/error exit - the blink
+   decided before the caller; (b) the EMT DISPATCHER ITSELF (IPL
+   raised + clock stopped while it works - exactly what a dispatcher
+   wants!).  If (b), all 109 EMT-14s reached real service and the
+   failure is DOWNSTREAM of the loader.  Settle it: print the vec-30
+   cells at the loader's EMT-14 dispatch site too, and film the
+   handler's own fetches (01066-0120, the code survives at the park)
+   with registers - the handler's behavior per EMT code names it. */
+        if ((trapea == 030) && (((uint32) PC & 0177777) == 044130) && sim_log)
+            fprintf (sim_log, "A365: EMT14 dispatch IR=%06o vec30=(%06o,%06o) R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+                (unsigned) (M[((uint32) PC - 2) >> 1] & 0177777),
+                (unsigned) (M[030] & 0177777),
+                (unsigned) (M[032] & 0177777),
+                (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+                (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
+                (unsigned) R[6]);
 }
 #endif
         STACKFILE[cm] = SP;
@@ -1550,6 +1572,25 @@ while (reason == 0)  {
             (unsigned) M[0140000 >> 1],
             (unsigned) M[036460 >> 1],
             (unsigned) ((M[0156207 >> 1] >> 8) & 0377));
+    /* A365 (gen-295 CAMERA; v2 gen-296 - THE RANGE TYPO FIX): THE
+       HANDLER AT 01066 - every fetch in 01066-0120 (!!) with IR +
+       PSW + registers.  The v1 range was vacuous - ">= 01066 && <=
+       0120" can never be true (0120 < 01066 - a dropped digit, the
+       camera-law-3 confession).  The two readings of this handler
+       (abort exit vs EMT dispatcher - see the A365 note at the
+       dispatch site) predict different register journeys: the abort
+       path carries a fault code to the ROM display; the dispatcher
+       reads the EMT code and jumps through the ROM's table.  The
+       gen-295 film now favors the DISPATCHER reading (the same
+       (01066,01066) vector served all 108 productive loader EMT-14s -
+       an abort exit does not serve loads and return). */
+    if (sim_log &&
+        (((uint16) inst_pc >= 01066) && ((uint16) inst_pc <= 01120)))
+        fprintf (sim_log, "A365: h1066 pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+            (uint16) inst_pc, IR & 0177777, PSW & 0177777,
+            (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+            (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
+            (unsigned) R[6]);
 #endif
 #ifdef HSC
     {   extern int32 hsc_cch_fetch;
