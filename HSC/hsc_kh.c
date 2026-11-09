@@ -623,6 +623,7 @@ else {
 return SCPE_OK;
 }
 
+static int32 kh_q_last1 = -1;
 void kh_quantum (void)                                     /* A355 v3 (gen-283): THE CONDITIONAL
                                                            JETTISON - the healthy-path enable.
                                                            The gen-282 film: the FW BUILDS ITS
@@ -659,10 +660,29 @@ if (kh_dib.cma < 0100000) {                            /* unhomed (A250's fallba
                                                            sweep + A250's note) */
     PUTW (kh_dib.cma + KH_NAD, ci_get_node (&kh_unit));/* KH$NAD - A242: identity only */
     PUTW (kh_dib.cma + KG_VRS, (3 << 8) | 73);         /* KG$VRS - version (DS=3, MC=73) */
-    sim_debug (DBG_TRC, &kh_dev, "A355v3: healthy-path home KH=%06o (quantum-armed)\n",
+    sim_debug (DBG_REG, &kh_dev, "A355v3: healthy-path home KH=%06o (quantum-armed)\n",
         kh_dib.cma);
     sim_activate_abs (&kh_unit, KH_SVC_TICK);          /* the arm - A250's gate jettisoned */
     }
+/* A356 (gen-284 CAMERA): THE THREE MODULE QUEUE PAIRS, per quantum.
+   The 282/283 films: the healthy FW's queue pairs at CM 0144140/0144300/
+   0144400 (head=040000, tail advancing 16020->15720->15640 - the insert
+   protocol, one pair per module; our v3 home 0144400 = pair #3's head
+   cell itself; the KH_xWK offsets point PAST the pair - the healthy
+   geometry is not the fallback era's).  Print the pairs via GETW (the
+   plain array read - Heisenberg-safe, unlike PReadW) each quantum: do
+   the tails advance during the spin (the service has work it is not
+   finding) or freeze (the FW waits on something else)? */
+{
+int32 p1h = GETW (0144140), p1t = GETW (0144142);
+int32 p2h = GETW (0144300), p2t = GETW (0144302);
+int32 p3h = GETW (0144400), p3t = GETW (0144402);
+if (sim_log && (p1t != kh_q_last1)) {                  /* only on tail movement */
+    kh_q_last1 = p1t;
+    fprintf (sim_log, "A356: pair1 h=%06o t=%06o | pair2 h=%06o t=%06o | pair3 h=%06o t=%06o at pc=%o\n",
+        p1h, p1t, p2h, p2t, p3h, p3t, (uint16) inst_pc);
+    }
+}
 kg_poll (kh_dib.cma + KH_3WK, 300);                    /* the five real doors (A355 v2) */
 kg_poll (kh_dib.cma + KH_2WK, 300);
 kg_poll (kh_dib.cma + KH_1WK, 300);
