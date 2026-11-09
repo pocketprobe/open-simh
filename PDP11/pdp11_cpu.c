@@ -1744,6 +1744,55 @@ while (reason == 0)  {
             past, (unsigned) M[past >> 1],
             (unsigned) ((M[pab >> 1] >> 8) & 0377));
         }
+    /* A378 (gen-315 CAMERA): THE LOOPBACK CEREMONY - the whole 036616-
+       037106 land on film.  The gen-314 census (A362/A373, 036400-036520)
+       + the cimgr_init.lst decode: ONE byte==1 pass (036400-036414, BEQ
+       036750), ZERO 036416 fetches, TWO gate-ladder visits - reachable
+       ONLY via 037000's BR CIMEVLOOP = the JSR @$120162 directive
+       returned C SET twice, R0=0111 both times (the CMPB #111 matched,
+       else the EMT-74 fatal would have fired) = the two pane
+       NOT-completed logs; the flag 0->0111 on film at the 036742 retry
+       plant; then EVERY branch of directive #3's return is excluded (no
+       third ladder visit, no completed log, no fatal, no 036400 re-pass)
+       - THE TASK PARKS INSIDE $120162 = the 0o16266 idle world is the
+       BLOCKED-CIMGR world.  Films the ceremony end to end: the NOT-log
+       emits (036620/036640), the EMT-64 retry CB build + send (036644-
+       036712), the EMT-14 park (036726), the wake + flag plant (036742),
+       the directive setup + JSR (036750/036772), the C-bit return
+       (036776), the verdict gate (037002-037024), the COMPLETED emit
+       (037034-037050), the FW's own byte write (037056).  Special
+       prints: at 036772 the live exec-common service cells (user
+       120004/120136/120140/120162 via the A373 translation - names the
+       $120162 handler pc for static decode); at 036776 the C bit + the
+       flag + the byte (the money print).  Bounded: the boot parks (2-3
+       rounds expected). */
+    if (sim_log &&
+        (((uint16) inst_pc >= 036616) && ((uint16) inst_pc <= 037106))) {
+        fprintf (sim_log, "A378: ceremony pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+            (uint16) inst_pc, IR & 0177777, PSW & 0177777,
+            (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+            (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
+            (unsigned) R[6]);
+        if (((uint16) inst_pc == 036772)) {            /* the JSR: name the service cells */
+            int32 mapc1 = (0120004 | dsenable);
+            int32 mapc2 = (0120136 | dsenable);
+            int32 mapc3 = (0120140 | dsenable);
+            int32 mapc4 = (0120162 | dsenable);
+            fprintf (sim_log, "A378: service cells 120004=%06o 120136=%06o 120140=%06o 120162=%06o\n",
+                (unsigned) M[(((mapc1 & VA_DF) + ((APRFILE[(mapc1 >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1],
+                (unsigned) M[(((mapc2 & VA_DF) + ((APRFILE[(mapc2 >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1],
+                (unsigned) M[(((mapc3 & VA_DF) + ((APRFILE[(mapc3 >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1],
+                (unsigned) M[(((mapc4 & VA_DF) + ((APRFILE[(mapc4 >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1]);
+            }
+        if (((uint16) inst_pc == 036776)) {            /* the return: C bit + flag + byte */
+            int32 mapf3 = (036460 | dsenable);
+            int32 mapb3 = (0156206 | dsenable);
+            fprintf (sim_log, "A378: directive return C=%d R0=%o flag=%06o byte=%03o\n",
+                PSW & 1, (unsigned) R[0],
+                (unsigned) M[(((mapf3 & VA_DF) + ((APRFILE[(mapf3 >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1],
+                (unsigned) ((M[(((mapb3 & VA_DF) + ((APRFILE[(mapb3 >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1] >> 8) & 0377));
+            }
+        }
     /* A365 (gen-295 CAMERA; v2 gen-296 - THE RANGE TYPO FIX; v3
        gen-297 - THE FOLLOW-CAMERA): the handler's fetches with IR +
        PSW + registers.  v1 was vacuous (the range typo 0120 < 01066);
