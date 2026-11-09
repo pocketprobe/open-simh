@@ -1691,11 +1691,35 @@ while (reason == 0)  {
        cell (the 0111 marker); the byte at 0156207 = the state byte (read
        = 1 on film).  Volume: one line per fetch in the sub-window (~6). */
     if (sim_log &&
-        (((uint16) inst_pc >= 036410) && ((uint16) inst_pc <= 036460)))
-        fprintf (sim_log, "A363: caller-landscape PM140000=%06o PM36460=%06o byte156207=%03o\n",
-            (unsigned) M[0140000 >> 1],
-            (unsigned) M[036460 >> 1],
-            (unsigned) ((M[0156207 >> 1] >> 8) & 0377));
+        (((uint16) inst_pc >= 036410) && ((uint16) inst_pc <= 036460))) {
+        /* A373 (gen-309): THE CALLER LANDSCAPE, TRANSLATED.  The
+           A363 landscape keyed raw M[VA] - WRONG FORM (camera law #4,
+           sharpened by gen-306: the FW's user VAs translate through
+           relocR's six-bit apridx with dsenable baked in; the A371 v3
+           print named the live mapping: apridx 16, paf 4037).  This
+           v2 prints the MAPPED cells the caller actually reads: the
+           port gate (user 0140000, BIT #1000 - gen-293's "dead code"
+           verdict was built on the identity assumption this kills),
+           the state cell (user 036460), and the state byte (user
+           0156207).  The arithmetic = relocR's own, copied verbatim
+           minus the trap paths.  If the mapped gate holds bit 9 SET
+           (the SUBLBI header ships it set!), the CMP #111 healthy
+           continuation is REACHABLE - and the KSTR=0111 question
+           (gen-292's suspect #2) returns. */
+        int32 mapw = (0140000 | dsenable);
+        int32 aprw = APRFILE[(mapw >> VA_V_APF) & 077];
+        int32 pagw = ((mapw & VA_DF) + ((aprw >> 10) & 017777700)) & PAMASK;
+        int32 mapst = (036460 | dsenable);
+        int32 aprst = APRFILE[(mapst >> VA_V_APF) & 077];
+        int32 past = ((mapst & VA_DF) + ((aprst >> 10) & 017777700)) & PAMASK;
+        int32 mapb = (0156206 | dsenable);
+        int32 aprb = APRFILE[(mapb >> VA_V_APF) & 077];
+        int32 pab = ((mapb & VA_DF) + ((aprb >> 10) & 017777700)) & PAMASK;
+        fprintf (sim_log, "A373: mapped-landscape gate pa=%o v=%06o (bit9=%d) state pa=%o v=%06o byte@156207=%03o\n",
+            pagw, (unsigned) M[pagw >> 1], (M[pagw >> 1] >> 9) & 1,
+            past, (unsigned) M[past >> 1],
+            (unsigned) ((M[pab >> 1] >> 8) & 0377));
+        }
     /* A365 (gen-295 CAMERA; v2 gen-296 - THE RANGE TYPO FIX; v3
        gen-297 - THE FOLLOW-CAMERA): the handler's fetches with IR +
        PSW + registers.  v1 was vacuous (the range typo 0120 < 01066);
