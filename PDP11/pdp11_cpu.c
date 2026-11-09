@@ -1572,7 +1572,30 @@ while (reason == 0)  {
            some PSW change - in the wait loop, never.  Force the
            re-evaluation HERE so the take happens at the next
            instruction boundary, inside the wait. */
-        trap_req = calc_ints (ipl, trap_req);
+        trap_req = calc_ints (ipl, trap_req);          /* v2: keep the flag fresh */
+        /* A371 (gen-304): THE PM-SIDE STRUCTURE WRITE.  The gen-303
+           chain witness rewrote the wake theory: the FW's PSW-mirror
+           raise LANDED (the A251 hook raises the priority variable
+           WITHOUT the PSW's visible bits - every PSW print reads
+           140001 while ipl = 7, filmed) - the wait runs at IPL 7 BY
+           DESIGN and the level-7 bell can NEVER interrupt it (the bit
+           pends through the whole loop AND the blink, filmed).  The
+           decision the FW makes after the loop = R4 = [user-0142004]
+           - the PM-side structure cell (the user-D-map translation),
+           NOT our CM mirror.  Write the completion status to the PM
+           cell THROUGH THE FW'S OWN TRANSLATION: the live user APR
+           row (APRFILE[24+N]; MMR3=020 = I/D share one row), page 6
+           for VA 0142004: PA = ((PAF + VPN) << 6) | offset - the
+           same arithmetic the FW's operand fetch performs a few
+           hundred instructions later. */
+        {
+        int32 paf6 = (APRFILE[24 + 6] >> 16) & 07777;
+        int32 pa6  = (((paf6 + (0142004 >> 6)) & 0177777) << 6) | (0142004 & 077);
+        M[pa6 >> 1] = 013;                             /* the PM-side KSTR cell */
+        if (sim_log)
+            fprintf (sim_log, "A371: PM-side KSTR 0142004 -> pa=%o <- 013 (upar6 paf=%o)\n",
+                pa6, paf6);
+        }
         if (sim_log)
             fprintf (sim_log, "A369: run completion - KSTR mirror 142004<-013 + KCI bell at pc=%o\n",
                 (uint16) inst_pc);
