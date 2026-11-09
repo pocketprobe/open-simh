@@ -1448,6 +1448,40 @@ if ((pa >= 0410) && (pa < 0430) && sim_log)         /* A349 (gen-274 CAMERA): TH
                                                            construction. */
     fprintf (sim_log, "A349: errcell wr pa=%o = %o pc=%o\n",
         pa, data & 0177777, (uint16) inst_pc);
+if ((pa & 0177776) == 0140000)                       /* A363 (gen-293 CAMERA): THE
+                                                           SUBLBI HEADER WORD.  The gen-292
+                                                           film: CIMGR (the CI manager,
+                                                           VA 036000+, caller task launched
+                                                           at 036326) gates its post-KSEL
+                                                           report on BIT #1000,@#140000 -
+                                                           bit 9 of the word at PM 0140000.
+                                                           The BEQ was TAKEN: at runtime the
+                                                           bit read CLEAR.  But the FLOPPY
+                                                           SHIPS IT SET (SUBLBI.INI word 0
+                                                           = 005060 = 0o4000+0o1000+0o60 -
+                                                           the image's HEADER word, its
+                                                           load-state flags), and the boot's
+                                                           DMA put that sector at PM 0140000
+                                                           (LBN 139, the 15-sector SUBLBI
+                                                           load spanning 0140000-0156777).
+                                                           Something between the load (DBG
+                                                           2.5M) and the caller's test (DBG
+                                                           14.69M) cleared a bit the media
+                                                           ships set - and the clear path
+                                                           skips CMP #111,R0 (the healthy
+                                                           continuation BEQ 36620, whose
+                                                           demanded R0 = the 0111 marker =
+                                                           possibly the real KSTR answer vs
+                                                           our fallback-era 013!) straight
+                                                           into MOV #1,R0 / EMT 74 -> the
+                                                           fault-0o30-family blink ("no
+                                                           working K.ci", the manual's next
+                                                           gate; R0=3001 x75 in the loader
+                                                           tail).  Catch the writer: word
+                                                           AND byte lanes, old -> new.
+                                                           Camera-only, print-side. */
+    fprintf (sim_log, "A363: hdr140000 wr pa=%o -> %o pc=%o\n",
+        pa, data & 0177777, (uint16) inst_pc);
 if ((pa & 0177777) == 0177776) {                    /* A251: THE PSW MIRROR - the
                                                            FW's priority writes must reach
                                                            the REAL PSW.  The FW manages
@@ -1576,6 +1610,31 @@ if ((pa >= 0120) && (pa < 0140) && sim_log)         /* A346: the staging descrip
 if ((pa >= 0410) && (pa < 0430) && sim_log)         /* A349: the error cells, byte lane */
     fprintf (sim_log, "A349: errcell wr(b) pa=%o = %o pc=%o\n",
         pa, data & 0377, (uint16) inst_pc);
+if ((pa & 0177776) == 0140000)                       /* A363: the header word, byte lane */
+    fprintf (sim_log, "A363: hdr140000 wr(b) pa=%o = %o pc=%o\n",
+        pa, data & 0377, (uint16) inst_pc);
+if (((pa == 030) || (pa == 032)) && sim_log)          /* A364 (gen-294 CAMERA): THE
+                                                           EMT VECTOR CELLS.  The
+                                                           park's vec-30 (01066/
+                                                           0340) decodes abort-
+                                                           shaped (clock off +
+                                                           ROM read) - if that
+                                                           plant happened BEFORE
+                                                           CIMGR's EMT 74, the
+                                                           caller's report
+                                                           trapped into the
+                                                           error path and the
+                                                           blink was decided
+                                                           before the report.
+                                                           Film every replant
+                                                           of the EMT vector
+                                                           (word+byte) with
+                                                           the pc - the LAST
+                                                           plant before the
+                                                           caller names the
+                                                           live handler. */
+    fprintf (sim_log, "A364: vec30 wr pa=%o -> %o pc=%o\n",
+        pa, data & 0177777, (uint16) inst_pc);
 if ((pa & 0177777) == 0177776) {                    /* A251: THE PSW MIRROR - the
                                                            FW's priority writes must reach
                                                            the REAL PSW.  The FW manages

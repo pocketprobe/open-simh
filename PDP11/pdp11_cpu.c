@@ -1060,6 +1060,26 @@ while (reason == 0)  {
                                                            takes are A208b-traced. */
         sim_debug (DBG_DISPATCH, &cpu_dev, "A208d: dispatch vec=%o trapnum=%d ipl=%d pc_was=%o\n",
                     trapea, trapnum, ipl, PC);
+/* A364 (gen-294 CAMERA): THE EMT-74 DISPATCH DETAIL.  The gen-292/293
+   films: CIMGR's caller ends at 036456 = EMT 74 (R0=1, R1=167440,
+   R2=176) and the boot blinks ~210 ticks later with no window traffic.
+   The park's vec-30 (new PC 01066, PSW 0340) decodes as MOV #21,R0 /
+   MTPS #340 / BIC #1,@#177572 (clock off!) / MOV @#173026,R2 (ROM
+   data) - an ABORT-shaped handler, suggesting vec 30 may already be
+   re-vectored to the error path by the EMT-74 moment... but the park
+   cannot be trusted (vectors get re-planted; the post-failure state).
+   Key the ONE dispatch (pc_was = 036460 = the EMT's advanced PC) and
+   print: the EMT word itself (raw M[] - the directive's code byte),
+   the LIVE vec-30 cells (the handler this trap actually entered), and
+   the registers.  Zero dereferences through the memory layer. */
+        if ((trapea == 030) && (((uint32) PC & 0177777) == 036460) && sim_log)
+            fprintf (sim_log, "A364: EMT74 dispatch IR=%06o vec30=(%06o,%06o) R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+                (unsigned) (M[((uint32) PC - 2) >> 1] & 0177777),
+                (unsigned) (M[030] & 0177777),
+                (unsigned) (M[032] & 0177777),
+                (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+                (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
+                (unsigned) R[6]);
 }
 #endif
         STACKFILE[cm] = SP;
