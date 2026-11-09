@@ -1639,6 +1639,25 @@ while (reason == 0)  {
             (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
             (unsigned) R[6]);
         }
+    /* A368 (gen-300 CAMERA): THE OPERAND WORDS AT THE FOUR KEYED PCS.
+       The gen-299 film closed the EMT-74 story's spine: the wait timed
+       out with NO wake, 14700 = CLR @#<14702's word> cancelled the
+       request (THE DOORBELL ADDRESS), 14002 = MOV @#<14004's word>,R4
+       loaded 0o30 = THE FAULT CODE (the result cell the wake should
+       have set!), then the ROM display blinked.  The two unfilmed
+       words name the doorbell + the result cell - and the posting
+       sites' immediates (13732 MOVB #imm,@#addr; 14662 BIC #imm,
+       @#addr) name the request itself.  PC-relative immediates are
+       I-space: ReadCW with isenable = the same translated read the
+       CPU performs microseconds later on these exact words - the
+       correct form (camera law #4), minimal volume (4 pcs x 2 arms). */
+    if (sim_log && (a367_tail > 0) &&
+        ((((uint16) inst_pc == 013732) || ((uint16) inst_pc == 014662) ||
+          ((uint16) inst_pc == 014700) || ((uint16) inst_pc == 014002))))
+        fprintf (sim_log, "A368: operands pc=%o w1=%06o w2=%06o\n",
+            (uint16) inst_pc,
+            (unsigned) (ReadCW ((((uint32) inst_pc + 2) & 0177777) | isenable) & 0177777),
+            (unsigned) (ReadCW ((((uint32) inst_pc + 4) & 0177777) | isenable) & 0177777));
 #endif
 #ifdef HSC
     {   extern int32 hsc_cch_fetch;
