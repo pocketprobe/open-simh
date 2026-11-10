@@ -1860,6 +1860,37 @@ while (reason == 0)  {
                 (unsigned) R[0], (unsigned) R[2], (unsigned) R[3],
                 (unsigned) R[4], (unsigned) R[6]);
         }
+    /* A382 (gen-319 CAMERA): THE RITUAL'S BIRTH - the spin's
+       contradictory evidence needs an arbiter.  Cross-reading the
+       gen-317/318 films: (a) the CWIN trace: the ritual-era reads of
+       CM 0o144402 show 0o40000 ONCE (DBG 25435463) then 0o100000
+       forever - read-then-clobber, the manual's own law, so the FIRST
+       read saw storage 0o40000; (b) the A381 camera: R3 = 0o100000 at
+       the FIRST 037134 fetch - the first MOV already loaded the lock
+       value; (c) the fall-through pcs (037140-037152) NEVER fetched -
+       yet NEG 0o40000 cannot set V, and no interrupt take fired in
+       the window.  Three facts, no single story.  THE CAMERA: the
+       whole post-loopback protocol land (037106-037450) with, at
+       037122, the PSW's V bit (the previous NEG's actual verdict),
+       and at 037130 BOTH R3 and the RAW CM storage of 0o144402
+       (storage vs presentation, arbitrated on film).  Capped:
+       first 300, then every 500000th. */
+    if (sim_log) {
+        static uint32 a382c = 0;
+        uint16 a382pc = (uint16) inst_pc;
+        if ((a382pc >= 037106) && (a382pc <= 037450) &&
+            ((++a382c <= 300) || ((a382c % 500000) == 0))) {
+            if (a382pc == 037130) {
+                extern uint16 *CM;                 /* the CM array (the A369 idiom) */
+                fprintf (sim_log, "A382: ritual n=%u pc=%o PSW=%06o R3=%o RAW[144402]=%06o R4=%o\n",
+                    a382c, a382pc, PSW & 0177777, (unsigned) R[3],
+                    (unsigned) CM[0144402 >> 1], (unsigned) R[4]);
+                }
+            else fprintf (sim_log, "A382: ritual n=%u pc=%o IR=%06o PSW=%06o R3=%o R4=%o SP=%o\n",
+                a382c, a382pc, IR & 0177777, PSW & 0177777,
+                (unsigned) R[3], (unsigned) R[4], (unsigned) R[6]);
+            }
+        }
     /* A365 (gen-295 CAMERA; v2 gen-296 - THE RANGE TYPO FIX; v3
        gen-297 - THE FOLLOW-CAMERA): the handler's fetches with IR +
        PSW + registers.  v1 was vacuous (the range typo 0120 < 01066);
