@@ -119,6 +119,12 @@ int32 hsc_RdMemW (int32 pa);
 int32 hsc_RdMemB (int32 pa);
 void hsc_WrMemW (int32 pa, int32 d);
 void hsc_WrMemB (int32 pa, int32 d);
+int32 hsc_rawwin_rd (int32 pa);                         /* A383 v2: the raw CM
+                                                           read twin - translation
+                                                           + array only, NO bus
+                                                           side effects (no lock
+                                                           cycle, no kg_poll, no
+                                                           CMEM bookkeeping) */
 
 /* A308 -> A320: the J-11 cache layer (hsc_mem.c).  The first-principles
    rewrite: TM 9.4 text only - see /tmp/opencode/hsc70/REWRITE-SPEC.md. */

@@ -68,6 +68,21 @@ int32 kh_ki_ack = 0;                                   /* A276: the KI-ack toggl
    the response queue state (the RSPQ cells at CM 015000/015004)
    directly.  Full history: the ledger (session 19 cont33 + close,
    the gen-119/120 verdicts). */
+#define KH_HEART_TICK   100                             /* A384 v2 (gen-327, Dana's call): the
+                                                            pre-init cadence cranked 300 -> 100.
+                                                            Gen-324 (300) died at the fork; the
+                                                            gen-325/326 eliminations left the
+                                                            service body seemingly idle - but
+                                                            the heart's tick count was never
+                                                            actually confirmed (the census
+                                                            printed too sparsely), and the
+                                                            service's socket poll (ci_receive,
+                                                            up to 20 packets a breath) runs at
+                                                            BREATH CADENCE - a real, unfilmed
+                                                            difference carrier if anything CI
+                                                            ever arrives.  Faster heart + a
+                                                            1-in-1000 census print = the tick
+                                                            count AND the fork in one film. */
 #define KH_SVC_TICK     25000                           /* A202: K.ci heartbeat - instructions
 
                                                             between service passes.  A real K.ci is
@@ -1976,6 +1991,139 @@ uint32 kh = kh_dib.cma;
 CI_PKT pkt;
 t_stat r;
 
+/* A384 v3 (gen-328): RE-ARM FIRST - THE HOOK OF THE WHOLE ARC.  The
+   gen-324/327 films: "heart armed" at ~DBG 3.7M and then ZERO census
+   lines ever (1-in-1000 prints; a sustained 300-heart reaches the
+   fork with ~45 prints) - THE SERVICE DIED AFTER ITS FIRST BREATH.
+   Cause: BOTH self re-arms (the A209 v2 25000 at the tail, and the
+   A384 heart after it) are unreachable on kh_svc's early-return
+   paths (the kh_process_queue error returns mid-body) - breath #1
+   hit one and the service never rescheduled itself again.  In the
+   camera era this was INVISIBLE: every side-effectful camera read
+   pulsed kg_poll -> kh_poll -> sim_activate_abs, an EXTERNAL
+   pacemaker reviving the corpse hundreds of times a second - the
+   de-Heisenberg (A383) unplugged it and the port flatlined at boot.
+   THE REACTIVE-PORT DIAGNOSIS, CORRECT AT THE CODE LEVEL: the sim's
+   port service only ran when read.  The fix is the SIMH idiom: arm
+   the next breath at ENTRY, before any work can fail.  During
+   pre-init (hsc_preinit, homed) the cadence = the WCS poll loop's
+   (KH_HEART_TICK); after the enable = the card-proper KH_SVC_TICK.
+   Census: 1-in-1000 prints so the tick count is ALWAYS on film. */
+{
+extern int32 hsc_preinit;                            /* hsc70_pio.c: 1 until the enable */
+static uint32 heart_n = 0;
+heart_n++;
+sim_debug (DBG_TRC, &kh_dev,                         /* A384 v3c (gen-331): THE PHASE-BLIND
+                                                          CENSUS.  The 330 gate audit (Dana's
+                                                          steer): the v3b print lived INSIDE
+                                                          the preinit branch - the enable
+                                                          boundary (the A361 consume, DBG
+                                                          14,683,745 in 330) BLINDED the
+                                                          instrument 150 counts after the last
+                                                          breath it ever printed (n=451 at
+                                                          14,683,595), and the whole
+                                                          ceremony/death era had ZERO breath
+                                                          proofs (every kh print there is
+                                                          synchronous-with-FW-writes: the
+                                                          KGWW/A235/A385-at-37130 lines).  The
+                                                          instrument-must-fire law: the census
+                                                          must observe the phase it watches -
+                                                          print EVERY breath with its phase;
+                                                          ~450 post-boundary lines at the
+                                                          25000 cadence is fine. */
+    "A384v3: heart n=%u preinit=%d\n", heart_n, hsc_preinit);
+if (hsc_preinit && (kh_dib.cma != 0))
+    sim_activate_abs (uptr, KH_HEART_TICK);          /* RE-ARM FIRST - the honest heart */
+else
+    sim_activate_abs (uptr, KH_SVC_TICK);            /* the card-proper cadence */
+}
+
+/* A389 (gen-331): THE PATH-STATUS MAIL DELIVERY - the window contract,
+   written by the patient.  The gen-330 film + the CIMGR static (VA
+   037104-037312, hand-decoded from the image): after the loopback
+   completes, the FW binds window reg 3 <- 031100 (the pair3 base),
+   runs the ritual (lock / NEG-BVS spin / restore / CLR-unlock - THE
+   SPIN THAT GEN-317 GROUND IN FOREVER FELL THROUGH IN 330: 1,329
+   lock rounds vs 22M, because A358-raw un-doubled the FW's own
+   locked reads; the "write-through fix" wall was our camera's
+   artifact all along), chains the 1424xx next-pointers, waits
+   12 x SOB(010740) NOP pairs ~51.5K counts (THE GEN-321 DEADLINE,
+   NAMED), then checks ONE cell: CMP #177777,000164(R4) = CM 0144564
+   (window va 163564).  Still -1 ("no mail", planted by the FW
+   itself at 037056 during the completed emit; the old NOTES:731 saw
+   this cell = 177777 in the diagnostic era) -> R0=1, EMT 74 ->
+   PIOCSR 100010 -> KINI 0 -> ROM ERRDISP -> blink (the gen-330
+   death, filmed at DBG 26.01M).  The manual's 8-second PATH-STATUS
+   timeout shape = the deadline.  THE PORT OWES THE MAIL: the real
+   K.ci's DMA engine delivers completions THROUGH the windows
+   (hsc70_pio.c's own confession), and our port side has never done
+   it.  THE DELIVERY: on each service breath, post-enable, once the
+   loopback answer has reached its completed value, if the FW's bus
+   cycle is not armed (no LCK/CIE/NMA) and the mail slot still holds
+   the no-mail marker, write the status through hsc_WrMemW = A REAL
+   CONTROL-BUS WRITE CYCLE (the CADR diary the FW's WBUSR barrier
+   reads - NOT a raw PUTW; the port works ON STAGE now).  Idempotent
+   + self-disarming (fires only while the cell holds 177777). */
+{
+extern int32 hsc_preinit;                            /* hsc70_pio.c (the arm block above
+                                                        scopes its own copy; this block
+                                                        needs its own) */
+extern int32 hsc_ki_answer;                          /* hsc70_pio.c: 0111 -> 1 at the
+                                                        completed (2nd) KSEL consume */
+extern int32 PCSR;                                   /* hsc_mem.c: the PIO CSR */
+if (!hsc_preinit && (kh_dib.cma != 0) && (hsc_ki_answer == 1)) {
+    uint32 mailpa = 016000000 + kh_dib.cma + 0164;   /* CM 0144564 = pair3 + 0164 */
+    if (!(PCSR & (PCSR_LCK | PCSR_CIE | PCSR_NMA)) &&
+        (hsc_rawwin_rd (mailpa) == 0177777)) {
+        hsc_WrMemW (mailpa, hsc_ki_answer);          /* the bus-visible delivery */
+        sim_debug (DBG_TRC, &kh_dev,
+            "A389: path-status mail delivered pa=%o = %o\n",
+            mailpa, hsc_ki_answer);
+        }
+    }
+}
+
+/* A390 (gen-332): THE VERSION DELIVERY - KG$VRS, the second ask.  The
+   gen-331 film: the FW's check-time sequence = read the mail (= 1,
+   A389's delivery - PASSED) then IMMEDIATELY read the version bytes
+   at pair3+0o44/0o45 (CM 0144444/5) = 0/0, then JSR the CIMGR
+   validator at VA 041650 (hand-decoded): CMPB #2 against the HIGH
+   byte (BNE fail) + the LOW byte range-checked [0o45,0o54) - fail =
+   C-set -> the caller's BCS 037304 -> MOV #1,R0 / EMT 74 -> CSR
+   100000 (the PLAIN shutdown - a different, later path than 330's
+   100010) -> KINI 0 -> ROM ERRDISP -> blink at ~24.92M.  WHY 0/0:
+   our homing's identity PUTW fired ONCE at DBG 2.59M (KGWW: 144444 =
+   001511 = DS3/MC73, the fallback-era value) and the FW's structure
+   build ZEROED the block at 14.69M (CWIN wr pa=16144440-46 = 0, on
+   film); homings #2/#3 never re-wrote it (the identity block runs
+   only at the first homing) - the cells sat 0, waiting for the port.
+   THE VALUE: the validator = (node<<8) | MC with the node byte == 2
+   (our ci_get_node() = 2 - the DS the FW demands, and the same 2 the
+   homing writes to KH$NAD) and MC in [0o45,0o54) = the K.ci
+   microcode revision family; the true KCIFC2 revision is uncarved
+   (the .WCS = raw microwords, no version string), so MC = 0o50
+   mid-range, FALSIFIABLE (a downstream cross-check would name the
+   true demand).  THE DELIVERY: the A389 class - on each post-enable
+   breath, bus-not-armed, if the version word still reads 0 (the FW's
+   fresh structure), write (2<<8)|0o50 via hsc_WrMemW = on-stage,
+   bank-aware, diary-visible - the port filling in its own identity
+   form the moment the FW hands it over.  Idempotent + self-disarming
+   (fires only while the word is 0). */
+{
+extern int32 hsc_preinit;                            /* hsc70_pio.c: 1 until the enable */
+extern int32 PCSR;                                   /* hsc_mem.c: the PIO CSR */
+if (!hsc_preinit && (kh_dib.cma != 0)) {
+    uint32 vrspa = 016000000 + kh_dib.cma + 0044;    /* CM 0144444 = pair3 + 0044 */
+    if (!(PCSR & (PCSR_LCK | PCSR_CIE | PCSR_NMA)) &&
+        (hsc_rawwin_rd (vrspa) == 0)) {
+        hsc_WrMemW (vrspa, (2 << 8) | 0050);         /* node 2, MC 0o50 - the identity */
+        sim_debug (DBG_TRC, &kh_dev,
+            "A390: version delivered pa=%o = %o\n",
+            vrspa, (2 << 8) | 0050);
+        }
+    }
+}
+
 /* A255: THE DEFERRED RING - the previous breath's arrived frame(s)
    raise the line NOW (one heartbeat of loop latency).  This fires
    BEFORE this breath's own RX processing, so a frame's delivery-to-
@@ -2142,6 +2290,10 @@ sim_activate_abs (uptr, KH_SVC_TICK);                   /* A209 v2: the heartbea
                                                            service work below stays gated on
                                                            kh_dib.cma. */
 
+/* A384 v1/v2 heart block RETIRED (superseded by the re-arm-first v3 at
+   kh_svc's entry): the tail re-arm was unreachable on early returns -
+   the service died after breath #1 (the gen-324/327 films' zero
+   census lines).  The heart now beats at ENTRY. */
 if (!kh_dib.cma)
     return SCPE_OK;                                     /* parked - the KI watch ran; nothing
                                                            else to service this tick */

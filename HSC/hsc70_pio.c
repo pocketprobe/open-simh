@@ -136,6 +136,15 @@ int8 kstr_ack[10];                                      /* A343: per-slot run-ac
                                                            KSTR=013 for the first poll(s)
                                                            after the slot's K_RUN; see the
                                                            A343 note at the KSTR read */
+int32 hsc_preinit = 1;                                  /* A384: THE PHASE FLAG - 1 while the
+                                                           port is in its pre-init states
+                                                           (the ARCH manual's Uninitialized/
+                                                           Disabled: microcode loading, no
+                                                           command processing, structures not
+                                                           referenced), cleared at the enable
+                                                           boundary (the A361 KSEL-token
+                                                           consume = the post-enable ceremony;
+                                                           see the A384 heart in hsc_kh.c). */
 int32 hsc_ki_answer = 0111;                              /* A380 (gen-317): THE LOOPBACK
                                                            ANSWER - the port's KSTR word
                                                            for the HOST-INIT ceremony.
@@ -888,6 +897,16 @@ switch (rg) {                                           /* decode pa<2:1> */
                             int32 neg = ((~tok) + 1) & 0177777;
                             cwin_wr (neg, 0020010, 0);
                             ksel_lastneg = neg;
+                            /* A384: THE ENABLE BOUNDARY.  The KSEL-
+                               token consume IS the post-enable world
+                               (the ceremony runs after the 147000 K-
+                               bus handshake; gen-317 filmed the pair:
+                               K init wr 1000 at 14682028, then this
+                               consume).  Clear the phase flag: the
+                               pre-init heart (hsc_kh.c A384) stops
+                               and the card-proper service owns the
+                               port from here - Dana's phase design. */
+                            hsc_preinit = 0;
                             sim_debug (DBG_REG, &pio_dev,
                                 "A361: KSEL token consume slot %o tok=%o -> %o\n",
                                 slot, tok, neg);
@@ -1385,6 +1404,29 @@ switch (rg) {                                           /* decode pa<2:1> */
                     }
                 else if ((fl_unit[unitno].flags & UNIT_ATT) == 0)
                     fl_csr = fl_csr | FLSTS_NRDY;       /* no diskette installed (TM Table 11-10) */
+                /* A392 (gen-334): THE BARE FORCE-INT'S LOAD-PULSE INTRQ - THE
+                   LOAD-BEARING WALL'S LAST BRICK.  The gen-333 death chain,
+                   fully named: the FW's INIKLD loader (inikld.lst 121300) calls
+                   the ROM's dispatch through the vector cell 173016 (live-poked
+                   = 175722, the loader entry); the ROM's loader plants -1 in
+                   PM 414 (176614), writes the force-int CSR 0o11320 (176622 =
+                   DIS|ME + the CS byte 0o320 = the WD2797 Type-IV bare form,
+                   bits 3-0 = 0), and WAITS for PM 414 == 0 (176630) - the
+                   vec-230 interrupt's ISR (176572) is what clears it.  The
+                   HS571's ch-11 paraphrase reads "if bits 10-13 are zero, no
+                   interrupt occurs", but the handoff's working trace
+                   (HANDOFF.stalecognitohazerd.md:783) shows the vec-230 firing
+                   IMMEDIATELY after the bare force-int with the CSR's IE bit
+                   CLEAR (0o11320 has no IE) - the WD's INTRQ pulses on the
+                   command LOAD, the chip's own line, not gated by the CSR's
+                   IE.  The S7 set above makes the ROM's status check pass
+                   (Table 11-10: S7 = Not Ready for type I, the honest spin-up
+                   state right after ME 0->1); THIS line raises the interrupt
+                   that ends the ROM's otherwise-infinite wait - the gen-333
+                   death ("the ROM waiting for an interrupt nothing will
+                   raise") dies here.  fl_setint()'s IE gate deliberately
+                   bypassed: SET_INT (FL) direct, per the trace. */
+                SET_INT (FL);
                 if (cmd & 07) {                         /* I0/I1/I2 conditions armed */
                     fl_unit[unitno].CMD = cmd;
                     fl_csr = fl_csr | FLSTS_BSY;        /* BUSY retained as event-slot lock only

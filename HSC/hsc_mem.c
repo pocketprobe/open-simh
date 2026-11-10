@@ -46,6 +46,8 @@ extern FILE *sim_log;
 extern int16 inst_pc;
 extern int32 R[];                                       /* A283: the odd-abort witness's register snapshot */
 extern int32 SP;
+extern DEVICE kh_dev;                                   /* A385: the invisible-write ledger's
+                                                           print device (TRACE lane) */
 
 extern int32 calc_ints (int32 nipl, int32 trq);
 
@@ -1317,6 +1319,27 @@ if (ADDR_IS_CMEM (pa)) {
         else if (PCSR & PCSR_LCK) {                     /* lock cycle */
             CCYCLE = 04;
             WrxMemW (CM, pa, 0100000);                  /* indicate locked */
+            /* A385 (gen-325): THE INVISIBLE-WRITE LEDGER.  The lock
+               clobber is the one CM write class with NO film line
+               (direct WrxMemW: no CWIN, no KGWW note, no cache
+               invalidation) - and the gen-321/322/323 two-arm diff
+               left the living-vs-raw fork divergence with every
+               VISIBLE layer identical (88,725 PM writes; CM reads;
+               waits), while the gen-324 heart proved the service
+               body no-ops at the fork era (no queue/KI/TX prints in
+               either arm) - cadence was not the mechanism.  The
+               remaining carrier: the clobber ORDERINGS.  The old
+               cameras' double-dispatched reads clobbered these cells
+               TWICE per FW locked-read (and could land after the
+               FW's own restore-under-lock, re-clobbering it), and
+               the clobber itself never invalidates the J-11 cache -
+               so storage and the FW's cached view could legally
+               diverge between builds.  Film every clobber: cell,
+               requester pc.  Print-only (DBG_TRC on kh_dev, a lane
+               every run config carries). */
+            sim_debug (KG_DBG_TRC, &kh_dev,
+                "A385: lock clobber (rd) pa=%o pc=%o\n",
+                pa, (uint16) inst_pc);
             kg_poll (pa, 300);
             }
         else CCYCLE = 01;                               /* read/write cycle */
@@ -1344,6 +1367,61 @@ if (ADDR_IS_PMEM (pa)) {                                /* program memory addres
 EADR = pa;
 setCPUERR (CPUE_NXM);
 ABORT (TRAP_NXM);
+}
+
+/* A383 v2 (gen-321 re-apply): THE RAW CM READ TWIN.  hsc_RdMemW's CM arm
+   performs a full Control-Bus cycle on every call - CADR/CDATA/CCYCLE
+   bookkeeping, the NMA/CIE/LCK special cycles (the lock cycle READS THE
+   OLD VALUE, CLOBBERS THE CELL TO 0100000, and pulses kg_poll), the
+   a305 ledger.  The gen-319 verdict: one camera PReadW = one REAL bus
+   dispatch - a Heisenberg camera since gen-286 (the A358 double-dispatch
+   corrupted every LCK-armed read in its ranges; ~11M double lock cycles
+   in the 317-era ritual spin alone).  The gen-320 round-trip then
+   re-ruled the ORIGINAL starvation theory (session 2's "reactive port,
+   fed only by camera breaths"): the 320 film's port traffic is
+   byte-identical to 317's through the death (the KGWW C-side ledger =
+   a strict prefix; identical KINI walk, identical A343/A344 consumes,
+   identical staging tour), the .WCS files simply never got ISSUED -
+   the loader's task machinery took a different branch (the 40450 EMT
+   path vs the 40624 task, different r0 work args) right where the
+   line-clock take (INT_V_CLK, vec 0100, the EXEC scheduler tick)
+   landed mid-task in 320 only.  The cameras' print volume shifted
+   where clock takes land (calibration wobble under `set throttle
+   350k` - the honest DCJ11 rate, Dana's bank); the side-effectful
+   reads were a TIMING SHIELD, not a request feeder.  So the raw twin
+   is safe port-side BY FILM, and the open wall is placement, not
+   service.  Bank-swap honored (same PCSR_CBK arithmetic as the real
+   arm); anything not CM returns -1 (camera ranges are CM windows by
+   construction - CAMERA LAW #4: feed the layer's own address form). */
+int32 hsc_rawwin_rd (int32 pa)
+{
+if (!ADDR_IS_CMEM (pa))
+    return -1;
+pa = pa & CMEMMASK;
+if (PCSR & PCSR_CBK)                                      /* bank swap? */
+    pa = pa + (CMEMSIZE >> 1);                            /* select upper half */
+#ifdef HSC_BRAKE
+{   /* A386 (gen-326): THE BRAKE TEST.  Gen-321..325 eliminated every
+       port-side carrier of the living-vs-raw fork divergence (PM
+       writes identical to the mailbox; CM traffic identical; TWO
+       lock clobbers total, none near the fork; the service body
+       provably idle - zero A209/queue/TX prints in both arms; the
+       A384 heart sustained from boot-time homing and changed
+       nothing; throttle/placement ruled by the 1M roll).  The last
+       surviving mechanism: the old cameras' PReadW C-cost inside the
+       FW's poll loops = pure wall-time, which shifts the calibrated
+       line clock's phase/density against those loops.  This brake
+       reproduces the cost WITHOUT the reads: a volatile busy-loop
+       where the PReadW used to be.  Falsifiable: raw+brake LIVES =
+       the cameras were brakes, the port was never the pacemaker;
+       raw+brake DIES = even the cost is innocent and the clock-phase
+       question (a fixed-tick build) becomes the next cut. */
+volatile int i;
+for (i = 0; i < 4000; i++)
+    ;
+}
+#endif
+return RdxMemW (CM, pa);                                  /* storage, no cycle */
 }
 
 int32 hsc_RdMemB (int32 pa)
@@ -1389,6 +1467,10 @@ if (ADDR_IS_CMEM (pa)) {
         else if (PCSR & PCSR_LCK) {                     /* lock cycle */
             CCYCLE = 04;
             WrxMemW (CM, pa, 0100000);                  /* indicate locked */
+            sim_debug (KG_DBG_TRC, &kh_dev,             /* A385: the invisible-
+                                                           write ledger (wr) */
+                "A385: lock clobber (wr) pa=%o pc=%o\n",
+                pa, (uint16) inst_pc);
             }
         else CCYCLE = 01;                               /* read/write cycle */
         CDATA = data;                                   /* data history */
@@ -1581,6 +1663,9 @@ if (ADDR_IS_CMEM (pa)) {
     else if (PCSR & PCSR_LCK) {                         /* lock cycle */
         CCYCLE = 04;
         WrxMemW (CM, pa, 0100000);                      /* indicate locked */
+        sim_debug (KG_DBG_TRC, &kh_dev,                 /* A385 (brd) */
+            "A385: lock clobber (brd) pa=%o pc=%o\n",
+            pa, (uint16) inst_pc);
         }
     else if (A303_SWEEP (inst_pc)) {                    /* A303: divert */
         CCYCLE = 01;
@@ -1745,6 +1830,9 @@ if (ADDR_IS_CMEM (pa)) {
     else if (PCSR & PCSR_LCK) {                         /* lock cycle */
         CCYCLE = 04;
         WrxMemW (CM, pa, 0100000);                      /* indicate locked */
+        sim_debug (KG_DBG_TRC, &kh_dev,                 /* A385 (bwr) */
+            "A385: lock clobber (bwr) pa=%o pc=%o\n",
+            pa, (uint16) inst_pc);
         }
     else if (A303_SWEEP (inst_pc)) {                    /* A303: divert (byte) */
         CCYCLE = 01;

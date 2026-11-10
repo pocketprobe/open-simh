@@ -3845,6 +3845,34 @@ hsc_cur_va = va;                                        /* A261: for the NXM wit
    (or never does), go on film.  A351's echo RETRACTED this gen (the
    block move re-owns the 060012 word every round; an echo there can
    only corrupt a command). */
+/* A387 v1 (gen-330): THE INVERTED BISECTION - A353 LIVE, A358 RAW.
+   The gen-330 film dig (317 vs 329, the PIO layer - the one layer
+   every elimination table missed): (1) the FW reads WBUSR (PIO
+   170022 = CADR>>1 = for window accesses the CURRENT WADR BASE)
+   EXACTLY 65,536 times in the download probe loop in BOTH builds,
+   then the arms part: the LIVING boot's WBUSR=3 read + CMSPLIT exit
+   launch the 144530/144064 task family (the RSPQ record walk at
+   CM 015000+, WBUSR barrier per rung, 1408 launches) - the RAW boot
+   launches NONE (0) and restarts at the manifest (020554).  (2) The
+   A358 camera fires ZERO times pre-fork in the dying arm (97
+   value-changes in living, all the 144156-ladder/ritual pcs) - IT
+   CANNOT CARRY THE FORK, so the agreed A358-first bisection was
+   inverted.  (3) THE CARRIER CANDIDATE, NAMED IN CODE: PReadW for
+   any memory address returns RdMemW(pa) = the hsc_cch_RdW MACRO -
+   THE CACHED WRAPPER (hsc_cch_cacheable: CMEM = cacheable, A323).
+   The A353 camera's ~131K download-era reads are NON-LCK, so in the
+   living build each is an EXTRA CACHED READ (J-11 cache fill/hit/
+   eviction + CHMR verdict machinery) - 131K cache transactions the
+   raw twin (hsc_rawwin_rd -> RdxMemW) never performs.  Cache state
+   is FW-VISIBLE (stale-vs-fresh hits) - the gen-329 "CADR/CDATA
+   bookkeeping residue" basket was wrong; for non-LCK reads those
+   regs are overwritten identically by the operand read.  THE CUT:
+   restore A353's side-effectful PReadW (cache churn returns), keep
+   A358 raw (it never fires pre-fork in the dying arm).  E1 boots ->
+   the carrier = the A353 cache churn, named to one camera.  E2 dies
+   -> crisis result: no camera can carry it (A358 dead pre-fork,
+   heart/ledger print-only) - reopen at the cache-coherency law
+   (the port's raw PUTW never invalidates the FW's cached CM view). */
 if (((va & 0177777) >= 020000) && ((va & 0177777) < 020100) && sim_log)
     fprintf (sim_log, "A353: ansrd va=%o = %o at pc=%o\n",
         va & 0177777, PReadW (pa), (uint16) inst_pc);
@@ -3859,7 +3887,37 @@ if (((va & 0177777) >= 020000) && ((va & 0177777) < 020100) && sim_log)
 if ((((va & 0177777) >= 0162400) && ((va & 0177777) <= 0162406)) ||
     (((va & 0177777) >= 0163400) && ((va & 0177777) <= 0163406))) {
     static int32 a358_last = -1;
-    int32 v = PReadW (pa);
+    extern int32 WADR[128][8];                           /* A388 (gen-330): CAMERA LAW #4
+                                                            bit the A383 v2 helper
+                                                            ITSELF: this camera's pa
+                                                            is the IO-PAGE physical
+                                                            form (17762400 = the
+                                                            22-bit alias of va
+                                                            0162400), not a CMEM
+                                                            address - hsc_rawwin_rd
+                                                            returned -1 for every
+                                                            read since gen-321 (v ==
+                                                            a358_last = -1 forever =
+                                                            the lane's silent death;
+                                                            the gen-330 film: zero
+                                                            A358 prints + the A359
+                                                            announce prints showing
+                                                            the 37777777777 = -1
+                                                            form).  Behavior-neutral
+                                                            (the announce sites fired
+                                                            24x in both boots; the
+                                                            FW's own operand reads go
+                                                            through cwin_rd
+                                                            untouched) - but the lane
+                                                            must see true storage
+                                                            again.  Translate the VA
+                                                            exactly like cwin_rd
+                                                            (live WINDR/WADR state),
+                                                            THEN raw. */
+    extern int32 WINDR;
+    int32 rg = (va >> 9) & 07;
+    int32 v = hsc_rawwin_rd ((((WADR[WINDR][rg] & 0177600) << 2) |
+        (va & 0777)) + CMEMBASE);
     if (sim_log && (v != a358_last))
         fprintf (sim_log, "A358: pair3rd va=%o = %o at pc=%o\n",
             va & 0177777, v, (uint16) inst_pc);
