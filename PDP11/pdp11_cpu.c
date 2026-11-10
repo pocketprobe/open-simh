@@ -4084,6 +4084,12 @@ int32 PReadW (int32 pa)
 {
 int32 data;
 
+/* A394d: THE CELL-READ CAMERA - PM reads print in no lane (the film-visibility
+   law) and the gen-336 watchpoint proved no WRITE ever set the cell's 2: the
+   gate's TST/MOV read it from a mis-mapped address. This names every read of
+   the three candidate cells with the value served. */
+if (pa == 0020516 || pa == 0046516 || pa == 0064516)
+    sim_debug (DBG_DISPATCH, &cpu_dev, "A394d: cell rd %06o = %06o at %06o\n", pa, RdMemW (pa), saved_PC);
 if (ADDR_IS_MEM (pa))                                   /* memory address? */
     return RdMemW (pa);
 if (pa < IOPAGEBASE) {                                  /* not I/O address? */
@@ -4214,6 +4220,18 @@ if (BPT_SUMM_WR &&
     (sim_brk_test (va & 0177777, BPT_WRVIR) ||
      sim_brk_test (pa, BPT_WRPHY)))                     /* write breakpoint? */
     ABORT (ABRT_BKPT);                                  /* stop simulation */
+/* A394: THE TASK-PARAM MAILBOX CAMERA (gen-336's verdict: the dispatch tail
+   (pc 10040) writes 24 task-param words to VA 177620-177656 - the notes'
+   Nov-2 carve "PMEM 0o177620-650, the 12-word task-parameter block" - but
+   the film's A330 prints decode every one as an IO-page ref (pa 1777762x):
+   IN OUR SIM THE MAILBOX UPDATES MAY NEVER LAND IN PM 177620. On real
+   hardware the top page maps identity-ish to PM (the mailbox = PM
+   177620+). This camera prints every va-keyed store into the mailbox
+   window with its TRANSLATED pa - the pa field = the verdict (PM-form =
+   landed; IO-form = lost). The A352 idiom. */
+if (((va & 0177777) >= 0177620) && ((va & 0177777) <= 0177657) && sim_log)
+    fprintf (sim_log, "A394: mailbox wr va=%o pa=%o = %o at pc=%o\n",
+        va & 0177777, pa, data & 0177777, (uint16) inst_pc);
 PWriteW (data, pa);
 }
 
@@ -4229,6 +4247,9 @@ if (BPT_SUMM_WR &&
     (sim_brk_test (va & 0177777, BPT_WRVIR) ||
      sim_brk_test (pa, BPT_WRPHY)))                     /* write breakpoint? */
     ABORT (ABRT_BKPT);                                  /* stop simulation */
+if (((va & 0177777) >= 0177620) && ((va & 0177777) <= 0177657) && sim_log)   /* A394: the byte twin (see WriteW) */
+    fprintf (sim_log, "A394: mailbox wrB va=%o pa=%o = %o at pc=%o\n",
+        va & 0177777, pa, data & 0377, (uint16) inst_pc);
 PWriteB (data, pa);
 }
 
@@ -4257,6 +4278,35 @@ PWriteW (data, pa);
 void PWriteW (int32 data, int32 pa)
 {
 if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
+    /* A393b: THE STATE-CELL WATCHPOINT, v2 (both map candidates). The gen-334
+       IOT = the exec's DMA-state FSM gate (043754) aborting 1513 because cell
+       VA 020516 held the illegal state 2. v1 guarded PM 046516 - a TRANSPOSED
+       address (PAR1=0640: VA 020516 -> PM 064516); its catches = all innocent
+       (ROM memtest 146314@176716, allocator free-fill 031463@34264, fl-DMA
+       sector re-reads @176634 - byte-exact vs EXEC.INI). The elimination
+       table: image DEAD (real EXEC.INI word = 016037), port-side DEAD (94K
+       class-tagged PMEM wr lines - DSPC/SPAWN/MIR/REC/ARB = the PORT's
+       classes; the CPU operand path prints nowhere). Remaining suspects =
+       CPU operand write or fl DMA at PM 064516 (kernel map) / PM 020516
+       (identity map - the A285-era UPARs can be all-zero). Guard BOTH
+       candidates + the v1 cell for continuity; labels name the cell. */
+    if (pa == 0064516 || pa == 0064517)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A393b: 064516 wr W: %06o at %06o\n", data, saved_PC);
+    else if (pa == 0020516 || pa == 0020517)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A393b: 020516 wr W: %06o at %06o\n", data, saved_PC);
+    else if (pa == 0046516 || pa == 0046517)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A393b: 046516 wr W: %06o at %06o\n", data, saved_PC);
+    /* A394b: THE PAR-VALUE CAMERA - the gate's cell = (PAR1<<6)+516 and the
+       gen-336 film's IOPG prints carry no data field; the live map at any
+       era = these values. KIPAR/UIPAR files only (~84 lines/boot). */
+    else if (pa >= 017772300 && pa <= 017772316)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: KIPAR[%d] wr %06o at %06o\n", (pa - 17772300) >> 1, data, saved_PC);
+    else if (pa >= 017772600 && pa <= 017772616)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: UIPAR[%d] wr %06o at %06o\n", (pa - 17772600) >> 1, data, saved_PC);
+    /* A394c: THE PM-FORM MAILBOX TWIN - if any path writes PM 0177620-57
+       directly (the identity-top route real hardware uses), this names it. */
+    else if (pa >= 00177620 && pa <= 00177657)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A394c: PM mailbox wr %06o: %06o at %06o\n", pa, data, saved_PC);
     WrMemW (pa, data);
     return;
     }
@@ -4271,6 +4321,18 @@ if (pa < IOPAGEBASE) {                                  /* not I/O address? */
 {   extern void hsc_cch_iopg_ref (int32 pa, int iswr, int isbyte);   /* A330: 3.3.6 - the explicit I/O-page ref records its MISS verdict */
     hsc_cch_iopg_ref (pa, 1, 0);
     }
+/* A394b v2 (moved from the memory branch where it was dead-placed): the
+   PAR-value camera. The gen-337 verdict: the task-param mailbox writes
+   (VA 177620-656) decode IO-form = dropped, and the whole case hangs on
+   the live PAR7 at those instants - under a PM PAR7 (identity-top, e.g.
+   0o1600) the same VAs map to PM 0o177620 (the 18-bit mask leaves pa
+   < 0760000 unextended). KIPAR/UIPAR files only; tiny volume. */
+if (pa >= 017772300 && pa <= 017772316)
+    sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: KIPAR[%d] wr %06o at %06o\n", (pa - 17772300) >> 1, data, saved_PC);
+else if (pa >= 017772600 && pa <= 017772616)
+    sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: UIPAR[%d] wr %06o at %06o\n", (pa - 17772600) >> 1, data, saved_PC);
+else if (pa >= 017777620 && pa <= 017777657)
+    sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: mailbox IO-form wr pa=%06o val=%06o at %06o\n", pa, data, saved_PC);
 #endif
 if (iopageW (data, pa, WRITE) != SCPE_OK) {             /* invalid I/O addr? */
     setCPUERR (CPUE_TMO);
@@ -4285,6 +4347,12 @@ return;
 void PWriteB (int32 data, int32 pa)
 {
 if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
+    if (pa == 0064516 || pa == 0064517)                 /* A393b: both map candidates, byte twin (see PWriteW) */
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A393b: 064516 wr B: %06o at %06o\n", data, saved_PC);
+    else if (pa == 0020516 || pa == 0020517)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A393b: 020516 wr B: %06o at %06o\n", data, saved_PC);
+    else if (pa == 0046516 || pa == 0046517)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A393b: 046516 wr B: %06o at %06o\n", data, saved_PC);
     WrMemB (pa, data);
     return;
     }
@@ -4348,6 +4416,9 @@ else {
     pa = va & 0177777;                                  /* mmgt off */
     if (pa >= 0160000)
         pa = 017600000 | pa;
+    if ((va & 0177777) == 0177620 && sim_log)           /* TEMP A395 probe: where does the unmapped mailbox VA go? */
+        fprintf (sim_log, "A395probe: reloc-unmapped va=177620 -> pa=%o at pc=%o\n",
+            pa, (uint16) inst_pc);
     }
 #ifdef HSC
 {   extern int32 hsc_cch_byp;                           /* A320: J-11 data chip 3.3.5.2 - "the
@@ -4579,6 +4650,9 @@ else {
     pa = va & 0177777;                                  /* mmgt off */
     if (pa >= 0160000)
         pa = 017600000 | pa;
+    if ((va & 0177777) == 0177620 && sim_log)           /* TEMP A395 probe: where does the unmapped mailbox VA go? */
+        fprintf (sim_log, "A395probe: reloc-unmapped va=177620 -> pa=%o at pc=%o\n",
+            pa, (uint16) inst_pc);
     }
 #ifdef HSC
 {   extern int32 hsc_cch_byp;                           /* A320: the write-side PDR<15> latch
@@ -4732,6 +4806,9 @@ else {
     pa = va & 0177777;                                  /* mmgt off */
     if (pa >= 0160000)
         pa = 017600000 | pa;
+    if ((va & 0177777) == 0177620 && sim_log)           /* TEMP A395 probe: where does the unmapped mailbox VA go? */
+        fprintf (sim_log, "A395probe: reloc-unmapped va=177620 -> pa=%o at pc=%o\n",
+            pa, (uint16) inst_pc);
     }
 return pa;
 }
