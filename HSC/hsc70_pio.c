@@ -164,6 +164,8 @@ int32 fl_csr = 0;
 int32 fl_madr0 = 0;
 int32 fl_madr1 = 0;
 int32 fl_madr2 = 0;
+int32 fl_int_pending = 0;                                /* A399 (gen-341): the chip's INTRQ line - LATCHED (held level) */
+int32 fl_last_ctype = 0;                                 /* A399: the last command's WD type (bits 7-6: 0=I,1=II,2=III,3=IV) */
 
 extern DIB dli_dib;
 extern DEVICE dli_dev;
@@ -185,6 +187,7 @@ t_stat rom_rd (int32 *data, int32 pa, int32 access);
 t_stat rom_boot (int32 unitno, DEVICE *dptr);
 t_stat fl_rd (int32 *data, int32 pa, int32 access);
 t_stat fl_wr (int32 data, int32 pa, int32 access);
+int32 fl_int_ack (void);                                /* A399 (gen-341) */
 t_stat fl_svc (UNIT *uptr);
 t_stat fl_reset (DEVICE *dptr);
 t_stat fl_boot (int32 unitno, DEVICE *dptr);
@@ -301,7 +304,7 @@ DEBTAB fl_debug[] = {
 
 DIB fl_dib = {
     IOBA_FL, IOLN_FL, &fl_rd, &fl_wr,
-    1, IVCL (FL), VEC_FL, { NULL }
+    1, IVCL (FL), VEC_FL, { &fl_int_ack }
     };
 
 UNIT fl_unit[] = {
@@ -1342,7 +1345,25 @@ switch (rg) {                                           /* decode pa<2:1> */
 
     case 000:                                           /* CSR */
         *data = fl_csr;
-        sim_debug (DBG_REG, &fl_dev, "fl_csr rd: %o at %o\n", *data, (uint16)inst_pc);
+        if ((fl_last_ctype == 1) || (fl_last_ctype == 2))   /* A399 (gen-341): S2's class-context.  Table 11-8/
+                                                           11-10: bit 2 = TRK0 after a type I command but LOST
+                                                           DATA after types II/III.  Ours kept the type-I TRK0
+                                                           (set by the boot's auto-restore, only ever cleared
+                                                           by type I handlers) visible across type II/III
+                                                           reads - and the EXEC's status mask (BIT
+                                                           #140235,@#177400; the post-write check at 044274+)
+                                                           includes bit 2, so the first honest write would
+                                                           read as Lost Data.  After II/III the bit reads
+                                                           clear (we never lose data - the atomic transfer). */
+            *data = *data & ~FLSTS_TRK0;
+        fl_int_pending = 0;                             /* A399: the status read releases the FDC's line (the
+                                                           WD law, twin of the command load; the FW's own
+                                                           protocol - TM 11.7.3.4 "The CSR must be examined").
+                                                           The ROM loader's post-force-int status check lands
+                                                           here: the A392 pulse's edge already delivered, the
+                                                           read drops the line.  The LINE only - the DC003's
+                                                           latched edge is unaffected (v2's lesson). */
+        sim_debug (DBG_REG, &fl_dev, "fl_csr rd: %o at %o (line released)\n", *data, (uint16)inst_pc);
         return SCPE_OK;
 
     case 001:                                           /* MADR0 */
@@ -1373,6 +1394,13 @@ switch (rg) {                                           /* decode pa<2:1> */
 
     case 000:                                           /* CSR */
         sim_debug (DBG_REG, &fl_dev, "fl_csr wr: %o at %o\n", data, (uint16)inst_pc);
+        if ((data & FLCSR_IE) && ((fl_csr & FLCSR_IE) == 0) &&
+            fl_int_pending)
+            SET_INT (FL);                               /* A399 v2: the IE gate OPENS onto a held line - the
+                                                           DC003 sees the edge NOW and delivers (the assertion
+                                                           that arrived while the gate was closed waits for
+                                                           exactly this moment; before the command-load
+                                                           dismissal below so the delivery survives it) */
         unitno = (data & FLCSR_SEL) >> FLCSR_V_SEL;     /* select changes with this write */
         me_prev = fl_csr & FLCSR_ME;
         if ((data & FLCSR_ME) && (me_prev == 0))
@@ -1382,6 +1410,13 @@ switch (rg) {                                           /* decode pa<2:1> */
             sim_cancel (&fl_unit[1]);                   /* (TM Table 11-3 bit 9): terminate */
             }                                           /* any in-flight service event */
         fl_csr = data & FLCSR_RW;
+        fl_int_pending = 0;                             /* A399: a command load releases the FDC's line (the WD
+                                                           law, twin of the status read) - the LINE only; the
+                                                           DC003's already-latched edge (delivered above at the
+                                                           gate-opening, or at the assertion) is the bus's own
+                                                           latch and stays until its take.  Order: before the
+                                                           force-int branch, so a force-int's own pulse asserts
+                                                           a fresh edge after its load - the A392 shape. */
         if (fl_csr & FLCSR_ME) {                        /* motor enabled */
             if (me_prev == 0) {                         /* ME 0->1 edge */
                 if ((fl_madr2 & FLMA2_DMA) == 0) {      /* DMA test spins motors down (TM 11.7.1.4.3) */
@@ -1390,7 +1425,8 @@ switch (rg) {                                           /* decode pa<2:1> */
                     sim_activate (&fl_unit[unitno], FL_WAIT);
                     }
                 }
-            cmd = data & FLCSR_CS;
+                cmd = data & FLCSR_CS;
+            fl_last_ctype = (cmd >> 6) & 03;            /* A399: the WD type field for the S2 class-context */
             if ((cmd >> 4) == 015) {                    /* force interrupt? */
                 sim_cancel (&fl_unit[0]);               /* terminate any commands in the */
                 sim_cancel (&fl_unit[1]);               /* controller's busy domain (TM 11.7.4.4) */
@@ -1404,34 +1440,50 @@ switch (rg) {                                           /* decode pa<2:1> */
                     }
                 else if ((fl_unit[unitno].flags & UNIT_ATT) == 0)
                     fl_csr = fl_csr | FLSTS_NRDY;       /* no diskette installed (TM Table 11-10) */
-                /* A392 (gen-334): THE BARE FORCE-INT'S LOAD-PULSE INTRQ - THE
-                   LOAD-BEARING WALL'S LAST BRICK.  The gen-333 death chain,
-                   fully named: the FW's INIKLD loader (inikld.lst 121300) calls
-                   the ROM's dispatch through the vector cell 173016 (live-poked
-                   = 175722, the loader entry); the ROM's loader plants -1 in
-                   PM 414 (176614), writes the force-int CSR 0o11320 (176622 =
-                   DIS|ME + the CS byte 0o320 = the WD2797 Type-IV bare form,
-                   bits 3-0 = 0), and WAITS for PM 414 == 0 (176630) - the
-                   vec-230 interrupt's ISR (176572) is what clears it.  The
-                   HS571's ch-11 paraphrase reads "if bits 10-13 are zero, no
-                   interrupt occurs", but the handoff's working trace
-                   (HANDOFF.stalecognitohazerd.md:783) shows the vec-230 firing
-                   IMMEDIATELY after the bare force-int with the CSR's IE bit
-                   CLEAR (0o11320 has no IE) - the WD's INTRQ pulses on the
-                   command LOAD, the chip's own line, not gated by the CSR's
-                   IE.  The S7 set above makes the ROM's status check pass
-                   (Table 11-10: S7 = Not Ready for type I, the honest spin-up
-                   state right after ME 0->1); THIS line raises the interrupt
-                   that ends the ROM's otherwise-infinite wait - the gen-333
-                   death ("the ROM waiting for an interrupt nothing will
-                   raise") dies here.  fl_setint()'s IE gate deliberately
-                   bypassed: SET_INT (FL) direct, per the trace. */
-                SET_INT (FL);
+                /* A400 (gen-342): THE BARE FORCE-INT GOES SILENT - the A392
+                   load-pulse RETIRED, honorably.  The A392 story (kept for
+                   the record): the gen-333 ROM-loader wait needed a vec-230
+                   after the CSR write 0o11320, and the handoff's trace
+                   ("vec-230 firing IMMEDIATELY after the bare force-int",
+                   HANDOFF.stalecognitohazerd.md:783) was read as the WD's
+                   INTRQ pulsing on the command LOAD itself - this line.  But
+                   TWO manuals say the opposite - the TM 11.7.4.4: "If 10-13
+                   are all set to zero, NO INTERRUPT OCCURS but the command
+                   presently being executed will be terminated immediately",
+                   and the WD2797 datasheet's own force-int words agree - and
+                   the gen-340/341 films caught the pulse's real price: every
+                   bare force-int (the FW's terminator JSR 42714 issues them,
+                   0o21320 at 041236/042724) delivers a SPURIOUS vec-230 into
+                   whatever context is live - the take at pc_was=042730 ran
+                   the FW's ISR (`CLR 22(R5)` at 014444) against the WRONG
+                   TCB, 8 counts before the FDC-ownership semaphore's double-
+                   park (cell 020516 -> 2 -> abort 1513).  The trace's
+                   adjacency was most plausibly the PREVIOUS command's
+                   completion (the loader's read loop ran IE-ON, 0o23216).
+                   THE FALSIFIABLE: (a) the ROM loader survives without the
+                   pulse = the adjacency was misattributed and the semaphore
+                   protocol uncorrupts - the good future; (b) the 333-class
+                   loader wait returns = the pulse is real silicon (a
+                   force-int-termination nuance the paraphrases miss) - then
+                   the WD datasheet (Dana's standing offer to source it) is
+                   the arbiter; (c) the same wall = the poison lives in the
+                   audit's remaining ranks.  The S7 stand-in above stays
+                   (the ROM's status check needs it).  The ARMED forms below
+                   (I0/I1/I2 timer, I3 immediate) keep their interrupt
+                   semantics - the TM's words, and A399 v2's edge model. */
                 if (cmd & 07) {                         /* I0/I1/I2 conditions armed */
-                    fl_unit[unitno].CMD = cmd;
-                    fl_csr = fl_csr | FLSTS_BSY;        /* BUSY retained as event-slot lock only
-                                                           (TM says type IV resets busy; nothing
-                                                           polls BSY in these windows) */
+                    fl_unit[unitno].CMD = cmd;          /* the armed condition - TM 11.7.4.4: the interrupt comes
+                                                           "when the condition for interrupt is met"; our timer
+                                                           stands in for the unmodeled ready-transition/index
+                                                           pulse.  GEN-341: the "event-slot lock" BSY re-set is
+                                                           REMOVED - TM 11.7.4.4: a force-int TERMINATES any
+                                                           command and RESETS BUSY (1397 above already does);
+                                                           the lock's gen-311 justification ("nothing polls BSY
+                                                           in these windows") went stale the day the boot
+                                                           reached the transfer machinery - the exec's
+                                                           command-issue path hits exactly these windows, and
+                                                           a BSY-locked chip silently eats real commands
+                                                           (fl_wr's not-busy guard). */
                     sim_activate (&fl_unit[unitno], FL_WAIT);
                     }
                 if (cmd & 010)                          /* I3 */
@@ -1464,10 +1516,40 @@ switch (rg) {                                           /* decode pa<2:1> */
 return SCPE_NXM;
 }
 
+/* A399 v2 (gen-341): THE LINE LATCH + THE DC003 EDGE.  v1's forever-held
+   level re-asserted at every ack and the ROM's own loader taught us the
+   physics in one run: the ROM's vec-230 ISR (176572-176576, CLR @#414 +
+   RTI) never reads the CSR, so the held line never dismissed - the take
+   looped every 2 counts, 1.15M acks, the boot dead in the first
+   handshake (gen-341's "didn't even get the loader print").  THE REAL
+   MACHINE'S TRUTH (the handoff trace + the TM): the FDC's INTRQ is a
+   held LINE, but a DC003 sits between it and the bus (TM 11.7.3.4:
+   "Interrupt control and vector timing is done with a DC003") - the
+   DC003 presents ONE interrupt per ASSERTION EDGE and its latch clears
+   at the vector transaction.  THE MODEL: fl_int_pending = the FDC's
+   line (set at assertion, dismissed by a status read or a command load
+   - the WD law, the FW's own protocol); the DELIVERY = one SET_INT per
+   0->1 edge: at assertion if IE is open, and - the latch's whole value
+   - at the IE 0->1 gate-opening when the line was already held (an
+   assertion that arrived while the FW had the gate closed waits, then
+   delivers the moment it opens: the audit's lost-wake class, without
+   the storm).  The A392 bare force-int pulse stays UNgated (the trace;
+   load-bearing for the ROM loader test - and the ROM's loader reads the
+   status right after, dismissing its line). */
 void fl_setint ()
 {
-if (fl_csr & FLCSR_IE)
-    SET_INT (FL);
+if (fl_int_pending == 0) {                               /* a NEW assertion edge (0->1) only */
+    fl_int_pending = 1;                                  /* the FDC's line goes up... */
+    if (fl_csr & FLCSR_IE)
+        SET_INT (FL);                                   /* ...through an open gate: the DC003 latches */
+    }
+}
+
+int32 fl_int_ack (void)
+{
+sim_debug (DBG_REG, &fl_dev, "A399: vec230 ack - line %s (the DC003 edge consumed)\n",
+    fl_int_pending ? "still held" : "released");
+return VEC_FL;
 }
 
 t_stat fl_svc (UNIT *uptr)
@@ -1690,6 +1772,13 @@ fl_csr = 0;
 fl_madr0 = 0;
 fl_madr1 = 0001;                                        /* SREG init 001 on power up/BINIT (TM 11.7.1.3.2) */
 fl_madr2 = 0;
+fl_int_pending = 0;                                     /* A399: fresh line */
+fl_last_ctype = 0;
+CLR_INT (FL);                                           /* A399: the ack hook rides the DIB (fl_dib's ack[0] =
+                                                           &fl_int_ack) - pdp11_io_lib.c:392 populates int_ack
+                                                           from the dib at every dib-tab build, so the dib IS
+                                                           the durable wiring (a manual int_ack assignment in
+                                                           reset gets clobbered by the io_lib's rebuild) */
 return SCPE_OK;
 }
 

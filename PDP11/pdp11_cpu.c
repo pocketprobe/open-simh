@@ -4084,14 +4084,32 @@ int32 PReadW (int32 pa)
 {
 int32 data;
 
-/* A394d: THE CELL-READ CAMERA - PM reads print in no lane (the film-visibility
-   law) and the gen-336 watchpoint proved no WRITE ever set the cell's 2: the
-   gate's TST/MOV read it from a mis-mapped address. This names every read of
-   the three candidate cells with the value served. */
-if (pa == 0020516 || pa == 0046516 || pa == 0064516)
-    sim_debug (DBG_DISPATCH, &cpu_dev, "A394d: cell rd %06o = %06o at %06o\n", pa, RdMemW (pa), saved_PC);
-if (ADDR_IS_MEM (pa))                                   /* memory address? */
-    return RdMemW (pa);
+/* A394d+A396: THE CELL-READ CAMERA, v2 - PM reads print in no lane (the
+   film-visibility law). The session-7 decode (gen-340 era): the gate at
+   043754 ran USER mode with MMR3 UDS set (BIS #17,@#172516 at DBG
+   12,488,203, the instruction live-read at PM 15740), so its VA 020516
+   operand reads take GeteaW's (adr|dsenable) form through UDPAR1 = 0o1440
+   -> PM 0o144516 - the task's D-SPACE state cell (holds 2, live-verified
+   in the parked corpse). A396 = that cell, read side; A393b (PWrite*) has
+   the write side. A394d keeps the three I-file twins (020516/046516/
+   064516): their SILENCE in the death era is the exoneration on film.
+   V2 LAW: ONE bus cycle. v1's print called RdMemW itself (a SECOND cached
+   read: line-fill/hit + CHMR churn) and the return performed a THIRD -
+   the camera perturbed the very hit/miss verdicts it filmed. Read once,
+   print the served word. */
+if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
+    int32 dcell = RdMemW (pa);                          /* the ONE cycle */
+    if (pa == 0144516)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A396: cell rd 144516 = %06o at %06o\n",
+            dcell, (uint16) inst_pc);
+    else if (pa == 0020516 || pa == 0046516 || pa == 0064516)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A394d: cell rd %06o = %06o at %06o\n",
+            pa, dcell, (uint16) inst_pc);
+    else if (pa == 000230 || pa == 000232)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A397: vec230 rd %06o = %06o at %06o\n",
+            pa, dcell, (uint16) inst_pc);
+    return dcell;
+    }
 if (pa < IOPAGEBASE) {                                  /* not I/O address? */
     setCPUERR (CPUE_NXM);
 #ifdef HSC
@@ -4296,13 +4314,34 @@ if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
         sim_debug (DBG_DISPATCH, &cpu_dev, "A393b: 020516 wr W: %06o at %06o\n", data, saved_PC);
     else if (pa == 0046516 || pa == 0046517)
         sim_debug (DBG_DISPATCH, &cpu_dev, "A393b: 046516 wr W: %06o at %06o\n", data, saved_PC);
-    /* A394b: THE PAR-VALUE CAMERA - the gate's cell = (PAR1<<6)+516 and the
-       gen-336 film's IOPG prints carry no data field; the live map at any
-       era = these values. KIPAR/UIPAR files only (~84 lines/boot). */
-    else if (pa >= 017772300 && pa <= 017772316)
-        sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: KIPAR[%d] wr %06o at %06o\n", (pa - 17772300) >> 1, data, saved_PC);
-    else if (pa >= 017772600 && pa <= 017772616)
-        sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: UIPAR[%d] wr %06o at %06o\n", (pa - 17772600) >> 1, data, saved_PC);
+    /* A396: THE TASK STATE CELL, WRITE SIDE - the session-7 decode: PM
+       0o144516 = the task's D-SPACE FSM cell (UDPAR1 = 0o1440 maps VA
+       020516-D there after the task install's BIS #17,@#172516 flips
+       split I/D). Holds 2 = dispatched-never-finished, a WRITE-class DMA
+       task (the abort's saved old R0 = 4 = the direction flag, on the
+       user stack by the FW's own hand). This names every write: the stamp
+       trampoline's INC (011122) through the D-map, the release CLR at
+       041432 IF IT EVER RUNS, and any clobber. The A393b trio above =
+       the I-file twins (wrong candidates, kept for the film's
+       exoneration-by-silence). */
+    else if (pa == 0144516 || pa == 0144517)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A396: 144516 wr W: %06o at %06o\n",
+            data, (uint16) inst_pc);
+    /* A397: THE VEC-230 DOOR, WRITE SIDE - the floppy completion door. The
+       predecessors' handoff: "at 175116 the ROM re-installs vector 230 =
+       176566" - the ROM and the FW FIGHT over the completion door, and the
+       stuck write-class task's release (the CLR at 041432) runs only if
+       the completion arrives through the door ITS handler owns. Every
+       install/swap names its writer. (gen-340 v1 placement lesson: this
+       guard lived in the IO branch first - PM 0o230 is MEMORY land and
+       never reaches it; the A394b v2 lesson INVERTED. The read side -
+       the dispatch door-reads - lives in PReadW: ReadCW funnels there.) */
+    else if (pa == 000230 || pa == 000232)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A397: vec230 wr %06o: %06o at %06o\n",
+            pa, data, (uint16) inst_pc);
+    /* (gen-340: the A394b copy that lived here guarded IO pas inside the
+       MEMORY branch - dead-placed since gen-337, never fireable; removed
+       per the adapter-honesty law. The live copy is in the IO branch.) */
     /* A394c: THE PM-FORM MAILBOX TWIN - if any path writes PM 0177620-57
        directly (the identity-top route real hardware uses), this names it. */
     else if (pa >= 00177620 && pa <= 00177657)
@@ -4326,13 +4365,31 @@ if (pa < IOPAGEBASE) {                                  /* not I/O address? */
    (VA 177620-656) decode IO-form = dropped, and the whole case hangs on
    the live PAR7 at those instants - under a PM PAR7 (identity-top, e.g.
    0o1600) the same VAs map to PM 0o177620 (the 18-bit mask leaves pa
-   < 0760000 unextended). KIPAR/UIPAR files only; tiny volume. */
+   < 0760000 unextended). KIPAR/UIPAR files only; tiny volume.
+   GEN-340 HYGIENE: (1) the guards were octal but the INDEX args decimal
+   (17772300 = 17.7M, never the pa - the KIPAR[-6790435] garbage on every
+   gen-339 print); both now octal. (2) the labels corrected per the
+   session-7 dib decode: pa 17772300-16 = the KIPDR file (I PDRs - the
+   stock block order I-PDR/D-PDR/I-PAR/D-PAR), pa 17772600-16 = the
+   offset-12600 land (VAs 172600-616 - claimed by NO dib in our sim; if
+   the FW loads a real file there, these prints name every value that is
+   currently DROPPING - the mirror-class question, Dana's cont60/61
+   family). (3) saved_PC -> inst_pc (the staleness lesson). */
 if (pa >= 017772300 && pa <= 017772316)
-    sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: KIPAR[%d] wr %06o at %06o\n", (pa - 17772300) >> 1, data, saved_PC);
+    sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: KIPDR[%d] wr %06o at %06o\n", (pa - 017772300) >> 1, data, (uint16) inst_pc);
 else if (pa >= 017772600 && pa <= 017772616)
-    sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: UIPAR[%d] wr %06o at %06o\n", (pa - 17772600) >> 1, data, saved_PC);
+    sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: UIPDR12600[%d] wr %06o at %06o\n", (pa - 017772600) >> 1, data, (uint16) inst_pc);
 else if (pa >= 017777620 && pa <= 017777657)
-    sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: mailbox IO-form wr pa=%06o val=%06o at %06o\n", pa, data, saved_PC);
+    sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: mailbox IO-form wr pa=%06o val=%06o at %06o\n", pa, data, (uint16) inst_pc);
+/* A398: THE UDPAR FILE - the one map file every camera missed (the
+   mailbox guards above ended at 177657; the user D-space PARs live at
+   pa 17777660-17777676, past the cliff - IOBA_UDPAR = IOPAGEBASE+017660,
+   a real dib, the loads land but never printed). The session-7 case:
+   the dump's UDPA(0-7) DIVERGES from UPAR (UDPA1 = 0o1440 - the gate's
+   very mapping!) and its install went unfilmed. This names every D-PAR
+   value as it lands. */
+else if (pa >= 017777660 && pa <= 017777676)
+    sim_debug (DBG_DISPATCH, &cpu_dev, "A398: UDPAR[%d] wr %06o at %06o\n", (pa - 017777660) >> 1, data, (uint16) inst_pc);
 #endif
 if (iopageW (data, pa, WRITE) != SCPE_OK) {             /* invalid I/O addr? */
     setCPUERR (CPUE_TMO);
@@ -4353,6 +4410,14 @@ if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
         sim_debug (DBG_DISPATCH, &cpu_dev, "A393b: 020516 wr B: %06o at %06o\n", data, saved_PC);
     else if (pa == 0046516 || pa == 0046517)
         sim_debug (DBG_DISPATCH, &cpu_dev, "A393b: 046516 wr B: %06o at %06o\n", data, saved_PC);
+    /* A396: the task D-space state cell, byte twin (see PWriteW). */
+    else if (pa == 0144516 || pa == 0144517)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A396: 144516 wr B: %06o at %06o\n",
+            data, (uint16) inst_pc);
+    /* A397: the vec-230 door, byte twin (installs are word MOVs; a byte
+       write here would itself be news). */
+    else if (pa >= 000230 && pa <= 000233)
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A397: vec230 wrB %06o: %06o at %06o\n", pa, data, (uint16) inst_pc);
     WrMemB (pa, data);
     return;
     }
