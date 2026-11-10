@@ -1825,6 +1825,41 @@ while (reason == 0)  {
             (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[4], (unsigned) R[6]);
         }
+    /* A381 (gen-318 CAMERA): THE POLLER CENSUS - who reads the locked
+       queue cell 21,985,918 times.  The gen-317 verdict: the dance
+       landed (the pane's first "completed"), the FW built pair-3 (head
+       = our announced ID 0o74017, the CMSPLIT allocations at DBG
+       14.665M), planted 0o40000 at the tail cell CM 0o144402, wrote
+       it UNDER LCK during the retry dwell (the manual's law: the cell
+       ENDS 0o100000 - our gen-290 ruling), and has polled it 21.9M
+       times since KSEL#2 - the cell never leaves the lock state.  THE
+       LOCK IS A WORK ORDER: on real hardware the K.ci's arbiter
+       services the locked op and the cell leaves 0o100000; our sim
+       clobbers faithfully and nobody answers the door.  THREE SUSPECT
+       LANDS: (a) 037106-037160 - the post-loopback fork ritual, whose
+       BVS loop (037122 BIS #1,@#PIOCSR / 037130 MOV 2(R4),R3 / NEG /
+       BVS) exits ONLY when the cell stops being 0o100000 (NEG sets V
+       only for exactly 0o100000 - the FW loops on "still locked?");
+       (b) 010310-010470 - the exec dispatcher poll (the old
+       campaign's waiter-cell reader); (c) 016240-016350 - the idle
+       land the USER-RTIs land at (pc=16266/16346).  CAPPED PRINTS:
+       first 300 per land, then every 500000th (21.9M spins -> ~45
+       more).  Falsifiable: one land hot at the spin's magnitude,
+       R3/R4 carrying the locked cell's window - the poller named. */
+    if (sim_log) {
+        static uint32 a381c[3] = {0, 0, 0};
+        uint16 a381pc = (uint16) inst_pc;
+        int a381r = -1;
+        if ((a381pc >= 037106) && (a381pc <= 037160)) a381r = 0;
+        else if ((a381pc >= 010310) && (a381pc <= 010470)) a381r = 1;
+        else if ((a381pc >= 016240) && (a381pc <= 016350)) a381r = 2;
+        if ((a381r >= 0) &&
+            ((++a381c[a381r] <= 300) || ((a381c[a381r] % 500000) == 0)))
+            fprintf (sim_log, "A381: poller land=%d n=%u pc=%o IR=%06o PSW=%06o R0=%o R2=%o R3=%o R4=%o SP=%o\n",
+                a381r, a381c[a381r], a381pc, IR & 0177777, PSW & 0177777,
+                (unsigned) R[0], (unsigned) R[2], (unsigned) R[3],
+                (unsigned) R[4], (unsigned) R[6]);
+        }
     /* A365 (gen-295 CAMERA; v2 gen-296 - THE RANGE TYPO FIX; v3
        gen-297 - THE FOLLOW-CAMERA): the handler's fetches with IR +
        PSW + registers.  v1 was vacuous (the range typo 0120 < 01066);
