@@ -712,6 +712,39 @@ kg_poll (kh_dib.cma + KH_LNK, 300);
 }
 
 
+/* A408: THE SOONER-OF WAKE (gen-351).  The whole datagram story was
+   one wrong primitive: the FW's window posts trigger kg_poll(pa, 300)
+   on the CM-write path (hsc_mem.c) - a 300-count fast wake, exactly
+   right - but kh_poll armed it with sim_activate_abs, which in SIMH
+   is a NO-OP WHEN THE UNIT IS ALREADY ACTIVE.  The 25k heartbeat is
+   always pending, so every fast wake the FW ever requested was
+   silently eaten: the 36-kick datagram burst (gen-350, ~269-count
+   cadence, a ~10k-count window) always closed before the port's next
+   breath could answer - the FW's poll timed out at 15.008M while our
+   kh_local_cmd completion (status 006624, on the corpse) landed a
+   breath later into a mailbox nobody watched.  The port was never
+   deaf; it was silently never woken.  This helper re-arms the
+   service to the SOONER of the pending breath and the requested
+   delay - work landing on any queue door pulls the breath in.  The
+   census print fires only when the wake actually moved earlier (the
+   build reporter: zero pulls in a post-enable film = wrong binary). */
+static void kh_wake_sooner (int32 delay)
+{
+int32 rem = 0;
+if (sim_is_active (&kh_unit))
+    rem = sim_activate_time (&kh_unit);
+if (rem == 0) {                                  /* no pending breath: plain arm */
+    sim_activate (&kh_unit, delay);
+    return;
+    }
+if (rem <= delay)                                /* pending breath already sooner: leave it */
+    return;
+sim_cancel (&kh_unit);                           /* pull the pending breath in */
+sim_debug (DBG_TRC, &kh_dev,
+    "A408: work-queue fast wake (pending breath %d -> %d)\n", rem, delay);
+sim_activate (&kh_unit, delay);
+}
+
 t_stat kh_poll (DEVICE *dptr, uint32 addr, int32 interval)
 {
 if (addr == kh_dib.cma + KH_3WK) {
@@ -747,14 +780,14 @@ if (addr == kh_dib.cma + KH_3WK) {
                 GETW (hm + i + 4), GETW (hm + i + 6));
         }
     }
-    sim_activate_abs (&kh_unit, interval);
+    kh_wake_sooner (interval);                    /* A408: the sooner-of wake */
     }
 else if (addr == kh_dib.cma + KH_2WK)
-    sim_activate_abs (&kh_unit, interval);
+    kh_wake_sooner (interval);                    /* A408 */
 else if (addr == kh_dib.cma + KH_1WK)
-    sim_activate_abs (&kh_unit, interval);
+    kh_wake_sooner (interval);                    /* A408 */
 else if (addr == kh_dib.cma + KH_0WK)
-    sim_activate_abs (&kh_unit, interval);
+    kh_wake_sooner (interval);                    /* A408 */
 else if (addr == kh_dib.cma + KH_LNK) {                 /* A240 RETIRED (the A246 era): the
                                                            same-breath inbox drain = the
                                                            fake-era "eating" (dequeue-and-
@@ -764,7 +797,7 @@ else if (addr == kh_dib.cma + KH_LNK) {                 /* A240 RETIRED (the A24
                                                            the port's job = executing them,
                                                            not draining them.  The heartbeat
                                                            arm on the enqueue stays. */
-    sim_activate_abs (&kh_unit, interval);
+    kh_wake_sooner (interval);                    /* A408: the sooner-of wake */
     }
 return SCPE_OK;
 }
@@ -1793,6 +1826,35 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
         kg_send (cq, rsc);                             /* A258: the record onto the response lane */
         sim_debug (DBG_TRC, &kh_dev,
             "A258: lane post (record %06o -> lane %06o)\n", rsc, cq);
+        /* A409: THE QUEUE-0 WAITER NOTICE (gen-352).  The A408 gen
+           answered all 36 datagram kicks on time - the DQE stamped
+           (A177) and returned to the lane its +4 names (the DRR,
+           A178) - and the FW never noticed: "returning the buffer to
+           the DRR alone writes none of the cells the FW's loops
+           watch."  THE WAITER IS THE Q0 COMPLETION PROCESSOR, parked
+           since ~13.6M on queue 0's waiter cell (CM 015004, the
+           A181 lane: head 015000, WTHD 015004), and the contract our
+           own gen-123 verdict wrote: "the watchdog polls THE WTHD,
+           exiting when it LEAVES 000001 - write the record pointer;
+           the watchdog exits, the task runs, dequeues the head,
+           reads the answer" (the A259 law: the insert IS the wake
+           for a polled waiter, the RQA semantics).  So: when a
+           completion returns a record to the DRR, ALSO write the
+           record pointer into queue 0's WTHD - not an enqueue (the
+           record is linked on the DRR; a second link would corrupt
+           it - the A303 class), just the pointer the waiter polls.
+           The A254 bell check reads the same cell: a real pointer
+           (non-zero, non-marker) satisfies the raise gate and rings
+           the RQA bell honestly - CIE-held (A243/A256) to a safe
+           latch, so no bed-take.  Falsifiable: the parked processor
+           sees the pointer, wakes, finds the DRR non-empty, runs -
+           the 000401/A201 bugcheck class dies and the datagram
+           consumer completes for the first time. */
+        if (cq == kh + KH_DRR) {
+            PUTP (015004, rsc);                    /* queue 0's waiter cell = the record */
+            sim_debug (DBG_TRC, &kh_dev,
+                "A409: queue-0 waiter notice (record %06o -> WTHD 015004)\n", rsc);
+            }
         /* A232: RECORD + BELL ONLY.  Scout-2's verdict (the exec's trap
            machinery, EXEC.INI 6742-7546/11114-11274/5414/12174-12262):
            the machinery NEVER runs the dispatcher inline by design - it
@@ -2120,6 +2182,44 @@ if (!hsc_preinit && (kh_dib.cma != 0)) {
         sim_debug (DBG_TRC, &kh_dev,
             "A390: version delivered pa=%o = %o\n",
             vrspa, (2 << 8) | 0050);
+        }
+    }
+}
+
+/* A410: THE TERMINATOR/IDENTITY CELL (gen-354, Dana's call - the A402
+   spike reborn in the working era: "maybe we now need to do *that*").
+   ONE VALUE, THREE PROTOCOLS: CM 0o144750 = KH+0o350 = (1) the
+   loader's expected CI-microcode CHECKSUM constant (0o74017), (2) the
+   cell SUBLBI planted at 26.995M in the old boots and the FW polled
+   3x - never answered by our port (the A403 audit's rank-2 mirror
+   protocol), (3) THE POOL WALK'S ODD TERMINATOR - the arena's
+   end-stop.  The gen-353 verdict made it load-bearing: with the A303
+   shadow retired, the FW's own mem-test fills the arena with 0o31463
+   markers; the boot runs deeper than any generation (61M+, new
+   display phases 2040/377, no crash) and LIVES the pool walk into a
+   livelock - the walk's six reads of 0o144750 all got the marker
+   (0o31463 points to the self-referential desert), because SUBLBI's
+   plant never happened in the diverged boot.  THE PORT PRESENTS ITS
+   OWN CELL: post-enable, on the A390 breath, self-disarming (fires
+   only while the cell = 0 or the residue markers - never over a
+   FW-written value), on-stage and diary-visible.  The walk gets its
+   terminator; the checksum question gets its answer; the mirror
+   protocol completes - one write, in the grammar the FW itself
+   defined.  The A402-era "harder fall" context is gone: the A392
+   spurious force-int is retired (A400) and the system now works
+   through its middle era. */
+{
+extern int32 hsc_preinit;                            /* hsc70_pio.c: 1 until the enable */
+extern int32 PCSR;                                   /* hsc_mem.c: the PIO CSR */
+if (!hsc_preinit && (kh_dib.cma != 0)) {
+    uint32 terpa = 016000000 + kh_dib.cma + 0350;    /* CM 0144750 = KH + 0350 */
+    uint32 cur = hsc_rawwin_rd (terpa);
+    if (!(PCSR & (PCSR_LCK | PCSR_CIE | PCSR_NMA)) &&
+        ((cur == 0) || (cur == 031463) || (cur == 0146314))) {
+        hsc_WrMemW (terpa, 074017);                  /* the checksum/identity/terminator */
+        sim_debug (DBG_TRC, &kh_dev,
+            "A410: terminator/identity presented pa=%o = 74017 (was %o)\n",
+            terpa, cur);
         }
     }
 }

@@ -54,44 +54,29 @@ extern int32 calc_ints (int32 nipl, int32 trq);
 uint16 *CM = NULL;                                      /* control memory */
 uint16 *DM = NULL;                                      /* data memory */
 
-/* A303: THE SWEEP SHADOW.  Channel archaeology (gen 180): the boot mem-
-   test's CM writes DO reach CM, but NOT via the window - they are direct
-   CPU physical writes (the exec's MMU keeps a flat CM view), so my cwin
-   taps never saw them.  Question that decides the theory: does POST read
-   its garbage back (writes load-bearing, pollutes everything it scans
-   later) or is the residue inert?  EXPERIMENT: divert the sweep-era CM
-   accesses (pcs 034140-034276, the whole 146314/031463 family) into a
-   private shadow: writes land ONLY in the shadow, reads echo the shadow
-   for cells it wrote.  The exec's real CM (pool arena 155000 etc.) stays
-   pristine - if POST still passes and the boot then sails past the
-   SRV$EVTGO vec-4, the residue was THE wall and the true fix is upstream
-   of (or replacing) this experiment.  If POST fails on a readback the
-   shadow should have served - the mask/PC set is off, not the theory. */
-#define A303_NWORDS     (CMEMSIZE >> 1)                 /* shadow the whole CM */
-static uint16 a303_shadow[CMEMSIZE >> 1];
-static uint8  a303_valid[CMEMSIZE >> 1];
-static int32  a303_noted = 0;
+/* A303 RETIRED (gen-353, Dana's call: "cut the lie out").  The gen-180
+   sweep shadow diverted the mem-test's CM accesses (pcs 034000-034276,
+   the 146314/031463 family) into a private array: writes landed only in
+   the shadow, reads echoed it - an experiment to decide whether the
+   boot-time mem-test residue was load-bearing.  It stayed in the tree
+   for 170+ generations as a lie by the adapter-honesty law's standards:
+   the FW's writes to its own CM were being silently swallowed.  The
+   gen-352 verdict made the retirement live: the system now WORKS through
+   its middle era (the A408/A409 wake: 36 kicks answered, 86+ EMTs where
+   351 starved at 11) and dies of the pool walk's exhaustion - 1,149
+   block-reads up the chain to the odd terminator at KH+350, no big rung
+   anywhere - the A404-staged question ("did the carve-era frees that
+   should have coalesced fail on poisoned adjacency?") is now testable in
+   a working boot.  With the shadow gone, the mem-test's writes reach
+   real CM; if the pool grows rungs and the walk finds them, the shadow
+   was the freeze's cause.  The A303_SWEEP define STAYS: the A305 census
+   still excludes the sweep pcs from its observer lane (camera hygiene,
+   not behavior). */
 #define A303_SWEEP(pc)  ((uint16) (pc) >= 034000 && (uint16) (pc) <= 034276)
-                                        /* GEN182 hole: the mem-test's FIRST
-                                           destructive pass writes CM at pcs
-                                           034104-034116 - BELOW my first
-                                           floor (034140).  The shadow caught
-                                           the later family only, so the
-                                           arena still filled with 146314
-                                           (and the gen-181 'refutation' of
-                                           the residue theory was just a
-                                           coverage hole).  034000-034276
+                                        /* GEN182 hole history: 034000-034276
                                            covers every tracked fill/flip pc
                                            (34054/34064/34104-34116/34144-
                                            34152/34264/34270/34272). */
-static void a303_note (uint32 off, int w)
-{
-if (!a303_noted)
-    sim_debug (DBG_CWIN, &pio_dev,
-        "A303: sweep CM shadow active (first divert at CM %o %s)\n",
-        off, w ? "wr" : "rd");
-a303_noted = 1;
-}
 
 /* A305: THE KSA DANCE CENSUS.  Gen 183's cell-level forensics named the
    collision: the FW's per-port KSA staging (MSCP.SYM task, runtime base
@@ -241,6 +226,40 @@ if ((((uint32) (pa & ~1)) >= 026720) && (((uint32) (pa & ~1)) <= 026740)) {
 if ((((uint32) (pa & ~1)) >= 026100) && (((uint32) (pa & ~1)) <= 026200)) {
     if (sim_log)
         sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (FORK): %07o = %0*o at %o\n",
+            iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
+    }
+/* A407: THE VECTOR-BLOCK WINDOW (gen-350).  Gen-349's first bell
+   (A406, since reverted per the adapter-honesty law - its proof is
+   banked in the films) DELIVERED: ring #1 at DBG 14.698M, vec-134
+   take the same count - and the FW died ON THE TAKE: the handler at
+   001066 = console-input code (CMPB R2,#'a / MOVB R2,@6(R3)) running
+   on the LOADER task's registers (R3=031107, the DRR-pointer family,
+   KDPA[3]=0) - the MOVB @6(R3) wrote unmapped D-page-3 -> SUBSYSTEM
+   EXCEPTION within 2 counts -> the FW's own quarantine ("K.ci
+   disabled", its console print) -> the arc's first FULL crash dump ->
+   a real reboot (the ROM's probes clobbered the fork window with
+   003777/007777) -> SDR 2230 = 0o30 "no working K-modules" per the
+   service-manual table.  THE QUARTET PROOF THE BED IS A BED: vec 134
+   taken at 001066 at 11.42M SURVIVED (the ROM-era context's
+   registers were benign for console code) - the same bed is
+   context-sensitive, the signature of code never meant to be that
+   vector's handler.  THE A208b QUESTION (gen 55: "a real handler PC
+   at 134 vs zero/garbage settles it") = SETTLED: the exec NEVER
+   installs its real K.ci handler in our boot - the install lives in
+   a phase our port's silence starves (the chicken-and-egg, closed:
+   the deferred routines that would build the interrupt relationship
+   cannot run until the port rings; the port cannot ring - fatally -
+   until they have run; on real HW something breaks the circle early).
+   This camera films the vector block's biography - PM 0o100-0o140
+   (byte pa, the PReadW form the A208b dump uses): vec 100/102 = the
+   CLOCK (the positive control - 1691 working takes, its install MUST
+   appear; a zero there = the wrong binary, per the gen-338 law), and
+   the K quartet 120/122...136.  WHO writes them, WHEN, WHAT VALUE -
+   the moment 134 becomes real = the moment the honest bell returns.
+   An observation lane only - no behavior. */
+if ((((uint32) (pa & ~1)) >= 000100) && (((uint32) (pa & ~1)) <= 000140)) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (KVEC): %07o = %0*o at %o\n",
             iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
     }
 if (iswr) {
@@ -1324,10 +1343,6 @@ if (ADDR_IS_CMEM (pa)) {
         }
     else {
         data = RdxMemW (CM, pa);
-        if (A303_SWEEP (inst_pc) && a303_valid[pa >> 1]) {          /* A303: echo */
-            data = a303_shadow[pa >> 1];
-            a303_note (pa, 0);
-            }
         if (PCSR & PCSR_CIE) {                          /* interrupt cycle */
             CCYCLE = 02;
             if (data & 010)
@@ -1472,10 +1487,6 @@ if (ADDR_IS_CMEM (pa)) {
         }
     else {
         data = RdxMemB (CM, pa);
-        if (A303_SWEEP (inst_pc) && a303_valid[pa >> 1]) {          /* A303: echo (byte) */
-            data = (a303_shadow[pa >> 1] >> ((pa & 1) ? 8 : 0)) & 0377;
-            a303_note (pa, 0);
-            }
         if (PCSR & PCSR_CIE) {                          /* interrupt cycle */
             CCYCLE = 02;
             if (data & 010)
@@ -1691,12 +1702,6 @@ if (ADDR_IS_CMEM (pa)) {
             "A385: lock clobber (brd) pa=%o pc=%o\n",
             pa, (uint16) inst_pc);
         }
-    else if (A303_SWEEP (inst_pc)) {                    /* A303: divert */
-        CCYCLE = 01;
-        a303_shadow[pa >> 1] = data & 0177777;
-        a303_valid[pa >> 1] = 1;
-        a303_note (pa, 1);
-        }
     else {
         CCYCLE = 01;                                    /* read/write cycle */
         WrxMemW (CM, pa, data);
@@ -1857,17 +1862,6 @@ if (ADDR_IS_CMEM (pa)) {
         sim_debug (KG_DBG_TRC, &kh_dev,                 /* A385 (bwr) */
             "A385: lock clobber (bwr) pa=%o pc=%o\n",
             pa, (uint16) inst_pc);
-        }
-    else if (A303_SWEEP (inst_pc)) {                    /* A303: divert (byte) */
-        CCYCLE = 01;
-        if (pa & 1)
-            a303_shadow[pa >> 1] = (a303_shadow[pa >> 1] & 0377) |
-                                   ((data & 0377) << 8);
-        else
-            a303_shadow[pa >> 1] = (a303_shadow[pa >> 1] & 0177400) |
-                                   (data & 0377);
-        a303_valid[pa >> 1] = 1;
-        a303_note (pa, 1);
         }
     else {
         CCYCLE = 01;                                    /* read/write cycle */

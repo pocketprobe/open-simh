@@ -4377,6 +4377,18 @@ if (pa < IOPAGEBASE) {                                  /* not I/O address? */
    family). (3) saved_PC -> inst_pc (the staleness lesson). */
 if (pa >= 017772300 && pa <= 017772316)
     sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: KIPDR[%d] wr %06o at %06o\n", (pa - 017772300) >> 1, data, (uint16) inst_pc);
+else if (pa >= 017772340 && pa <= 017772356)
+    /* A411: THE KPAR FILE CAMERA (gen-355).  The gen-354 bitflip hunt:
+       the verify sub-test at 8.54M writes its result word (0o164000 vs
+       0o164001, ONE BIT), then pc 34646 writes KPAR4 - and the verify's
+       CM target lands 0o400002 vs 0o400102 (+0o100).  The chain word at
+       31366 later carries the same delta (0o100000 vs 0o100020).  The
+       KPAR write's VALUE was the one dark datum (A330 prints pa/va/pc
+       but no value; A394b covered only the PDRs) - this sibling prints
+       it.  Dana's stale-cache + complement theory (the verify loop's
+       PM cell = 0o44002, a live D6-stack-window cell under the cache)
+       gets its arbiter in the same gen: CCHTRC on in the ini. */
+    sim_debug (DBG_DISPATCH, &cpu_dev, "A411: KPAR[%d] wr %06o at %06o\n", (pa - 017772340) >> 1, data, (uint16) inst_pc);
 else if (pa >= 017772600 && pa <= 017772616)
     sim_debug (DBG_DISPATCH, &cpu_dev, "A394b: UIPDR12600[%d] wr %06o at %06o\n", (pa - 017772600) >> 1, data, (uint16) inst_pc);
 else if (pa >= 017777620 && pa <= 017777657)
