@@ -1684,6 +1684,55 @@ while (reason == 0)  {
             (unsigned) R[2], (unsigned) R[4]);
 #endif
 #ifdef HSC
+    /* A412 (gen-356 CAMERA): THE CROSS-CALL DISPATCH TABLE + THE FREE
+       ENTRIES.  The gen-355 pool-economics case: the boot's CM pool only
+       ever DRAINS - 1,377 allocations carve ~51.5KB of real payload but
+       fragment ~65% of CM into unlisted alignment gaps, the walk's 52-byte
+       (26-word) demand dies against a chain of ~1,396 uniform 16-word
+       fragments, and the free/coalesce path (SUBLBI 0o146422-0o146670:
+       size from bytes, exact-adjacency coalesce BOTH directions + the
+       0o146642 double-merge through the junction) ran ZERO times in every
+       filmed boot (352/355 both, all eleven pcs).  Its ONLY entry = the
+       cross-call stub at 0o150052; the table's live entries (0o150030 =
+       the CMGET2 stub, ~1.4k calls in the pre-doorbell boots) prove the
+       table itself is executed code.  This camera keys every fetch in the
+       whole 0o150030-0o150076 table region PLUS the free routine's own
+       entry pcs (0o146422 entry, 0o146446 the size calc): any hit at
+       150052/146422/146446 = the free EXISTS in-band and suspect 1 falls
+       (the hunt moves to its caller); zero hits again = the confirmed
+       dead entry.  The IR names each stub's own instruction; the
+       registers carry the argument grammar (ptr/size) for the live
+       entries.  Bounded: ~5 fetches per stub call. */
+    if (sim_log &&
+        ((((uint16) inst_pc >= 0150030) && ((uint16) inst_pc <= 0150076)) ||
+         ((uint16) inst_pc == 0146422) || ((uint16) inst_pc == 0146446)))
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A412: crosscall/free pc=%o IR=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+            (uint16) inst_pc, IR & 0177777,
+            (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+            (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
+            (unsigned) R[6]);
+#endif
+#ifdef HSC
+    /* A413 (gen-356 CAMERA): THE CMALLOC2 ARITHMETIC.  The pool case's
+       suspect 2: the aligned carve (CMALLOC2, SUBLBI 0o144536-0o144604:
+       ADD #1000,R3 / BIC #777,R3 / CMP R1,R3 / BLOS fail, bounds via the
+       0o153326 EMT-wrapped helper) is the fragmentation ENGINE - the
+       film's uniform +0o1000-word fragment stride is its fingerprint - but
+       the units of the #1000/#777 immediates are the dig's one unresolved
+       decode (words? bytes? pages? decides whether each carve wastes a
+       ~1KB gap vs real HW's).  Ten samples of R1/R2/R3 at the three
+       arithmetic pcs settle the units.  Volume: once per acceptance-
+       tested candidate (gated by the walk loops, not per-iteration) -
+       bounded against the ~22k/pass walk traffic. */
+    if (sim_log &&
+        (((uint16) inst_pc == 0144536) || ((uint16) inst_pc == 0144566) ||
+         ((uint16) inst_pc == 0144600)))
+        sim_debug (DBG_DISPATCH, &cpu_dev, "A413: CMALLOC2 pc=%o IR=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
+            (uint16) inst_pc, IR & 0177777,
+            (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+            (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
+#endif
+#ifdef HSC
     /* A362 (gen-292 CAMERA): THE POST-KSEL CALLER.  The gen-291 film:
        A361's answer accepted - the FIRST KSEL SUCCESS (no halt write,
        the tour era gone) - and the boot still blinks 26, now compressed
