@@ -84,7 +84,7 @@ extern int32 trap_req;
 extern DEVICE pio_dev;
 extern DEVICE kh_dev;
 extern int32 ipl;
-extern HDIB *KSTS[10];
+extern HDIB *KSTS[16];
 
 extern int32 calc_ints (int32 nipl, int32 trq);
 
@@ -587,7 +587,7 @@ void kg_poll (uint32 addr, int32 interval)
 uint32 i;
 HDIB *dibp;
 
-for (i = 0; i < 10; i++) {                              /* for each HSC device */
+for (i = 0; i < 16; i++) {                              /* for each HSC device */
     dibp = KSTS[i];
     if (dibp != NULL) {                                 /* device in this slot? */
         if (dibp->dptr->flags & DEV_DIS)                /* disabled? */
@@ -635,7 +635,7 @@ for (i = 0; i < KG_MAX_QUEUE; i++) {                    /* clear lock queue */
     kg_lkq[i].itm = 0;
     }
 
-for (j = 0; j < 10; j++)
+for (j = 0; j < 16; j++)
     KSTS[j] = NULL;                                     /* set all slots empty */
 
 for (i = 0; (dptr = sim_devices[i]) != NULL; i++) {     /* locate all HSC devices */
@@ -658,7 +658,7 @@ for (i = 0; (dptr = sim_devices[i]) != NULL; i++) {     /* locate all HSC device
         KSTS[1] = dibp;                                 /* must be in slot 1 */
         }
     else {
-        for (j = 2; j < 10; j++) {                      /* find a free slot */
+        for (j = 2; j < 16; j++) {                      /* find a free slot */
             if (KSTS[j] == NULL) {
                 KSTS[j] = dibp;
                 break;

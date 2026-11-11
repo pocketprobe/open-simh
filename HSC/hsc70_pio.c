@@ -130,8 +130,25 @@ int32 hsc_tas_cnt = 0;                                  /* A345: instruction-fet
                                                            to the transform - the satellite's
                                                            DMA latency inside the FW's
                                                            two-read demand window */
-HDIB *KSTS[10];
-int8 kstr_ack[10];                                      /* A343: per-slot run-ack reads
+HDIB *KSTS[16];                                         /* A401b: THE SELECT-FIELD WIDTH.
+                                                           KINI<3:0> = the module SELECT -
+                                                           FOUR bits, slots 0-15.  Dana's
+                                                           nodisk chaos boot (no kg/ks)
+                                                           walked KINI = 0o30431-0o30433,
+                                                           i.e. SELECT 11: the KSTR read's
+                                                           KSTS[KINI & 017] fetched
+                                                           KSTS[11] = past the old [10]
+                                                           array into .bss garbage, and
+                                                           the guarded-if saw a wild non-
+                                                           NULL "dibp" -> deref at +0o70
+                                                           -> the SIGSEGV at DBG 22.86M
+                                                           (gdb: movzwl 0x68(%rcx) with
+                                                           rcx = 0x1d0000311b, the low 16
+                                                           bits = the KINI value family).
+                                                           The chassis polls all 16 select
+                                                           codes; empty slots stay NULL =
+                                                           absent, the honest answer */
+int8 kstr_ack[16];                                      /* A343: per-slot run-ack reads
                                                            remaining - the K-chip presents
                                                            KSTR=013 for the first poll(s)
                                                            after the slot's K_RUN; see the
@@ -972,6 +989,28 @@ switch (rg) {                                           /* decode pa<2:1> */
     case 023:                                           /* K status reg - NI */
         sim_debug (DBG_REG, &pio_dev, "K status wr: %o\n", data);
         dibp = KSTS[0];
+        if (dibp == NULL) {                             /* A401: THE NODISK GUARD.
+                                                           Dana's chaos boot (kh dis +
+                                                           ks disable, the min_nodisk
+                                                           era) segfaulted HERE at DBG
+                                                           22.9M: the FW's no-module
+                                                           walk writes K status after
+                                                           its last KINI poll and
+                                                           KSTS[0] = NULL when no
+                                                           requestor ever registered -
+                                                           the film's final line
+                                                           truncated mid-KGWW-print
+                                                           (the stdio buffer lost at
+                                                           the crash).  On the real
+                                                           K-bus the write addresses
+                                                           slot 0 with no module in
+                                                           it: nobody answers, the
+                                                           write lands nowhere.  Drop
+                                                           it, say so */
+            sim_debug (DBG_REG, &pio_dev,
+                "A401: K status wr with no requestor in slot 0 - dropped\n");
+            return SCPE_OK;
+            }
         dibp->sts = data;                               /* can only write to req 0 */
         return SCPE_OK;
         }
