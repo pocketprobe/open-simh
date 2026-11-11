@@ -219,6 +219,30 @@ if ((((uint32) (pa & ~1)) >= 026720) && (((uint32) (pa & ~1)) <= 026740)) {
         sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (REC): %07o = %0*o at %o\n",
             iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
     }
+/* A405: THE FORK-CELL WINDOW (gen-348).  Gen-347's three rolls died
+   identically - the tick-placement lottery ruled OUT (a c-universe
+   tick landed 500 counts before the loop window and the next never
+   came; the forks stayed queued regardless).  The pc histogram then
+   proved CIMSVC_V (cimgr_portio 0o24612-24676) executed all six
+   calls and fired EMT-10 six times - but the fork cell itself went
+   DARK: VA 0o142122 through the 27-loop task's D-map (UIPAR6=0o240,
+   the 17.0215M launch plant) = PM 0o026122, and every PMEM camera
+   class is pc- or pa-filtered outside it (the DSPC/ARBPC filters
+   cover pcs 0o11400-014000/016400-017000 only).  PM 0o026122 also
+   sits 0o576 words below the ARBITER'S RECORD CELLS (0o26720-40,
+   the (REC) class, gen-149/151's walk-sanction story) - Dana's
+   arbiter hunch: the fork/gating machinery lives in the arbiter's
+   own PM quarter, and the A232-era decode already named "the
+   fork-cell waiter list" as a DISPATCH GATE of the trap machinery.
+   Watch the cell's full biography - rd+wr, ANY pc: who seeds it,
+   who the six EMT-10s really handed R0=154377-class handles to,
+   and which pc (if any) ever CONSUMES it (the fork dispatcher's
+   true identity).  An observation lane only - no behavior. */
+if ((((uint32) (pa & ~1)) >= 026100) && (((uint32) (pa & ~1)) <= 026200)) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (FORK): %07o = %0*o at %o\n",
+            iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
+    }
 if (iswr) {
     uint32 pc = (uint16) inst_pc;
     if (((pc >= 011400) && (pc <= 014000)) ||
