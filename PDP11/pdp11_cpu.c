@@ -3971,32 +3971,31 @@ if ((((va & 0177777) >= 0162400) && ((va & 0177777) <= 0162406)) ||
         fprintf (sim_log, "A358: pair3rd va=%o = %o at pc=%o\n",
             va & 0177777, v, (uint16) inst_pc);
     a358_last = v;
-    /* A359 (gen-288 cut): THE MODULE ANNOUNCEMENT.  The gen-287 film
-       + EXEC.INI static (0144130-0144200): the late loop = THE MODULE-
-       RECOGNITION LADDER - CMP chains against wcs.md's constants
-       (0o106244/063750/062074/012000/012450... and the earlier rungs
-       74017/16014/4540) reading the MODULE BLOCK'S ID CELL = pair3's
-       head (CM 0144400, via va 0162400), any match BEQing to 0144502
-       (the payoff, rung-independent).  The queue drained item by item
-       (tail 070600->070200->0200) to the STUCK FINAL ITEM
-       (head=032200): the download's last act - the module announcing
-       its ID in its block - never happened.  The cut: when the
-       ladder's own poll (pc 0144156's CMP rung) reads the cell still
-       holding an item pointer (not a ladder ID), the satellite
-       completes the final command and writes ITS MODULE ID - the
-       first ladder constant 074017.  Falsifiable: the rung's BEQ
-       takes 0144502, the spin ends, the boot advances past the
-       ladder; if the rung identity matters downstream, the film
-       names it and the ID gets corrected. */
-    if (((va & 0177777) == 0162400) &&
-        ((uint16) inst_pc == 0144156) &&
-        (v != 074017) && (v != 0106244) && (v != 063750) &&
-        (v != 062074) && (v != 012000) && (v != 012450)) {
-        PWriteW (074017, pa);
-        if (sim_log)
-            fprintf (sim_log, "A359: module announce pa=%o %o -> 074017 at pc=%o\n",
-                pa, v, (uint16) inst_pc);
-        }
+    /* A359 (gen-288) RETIRED (gen-357, Dana's call - the adapter-honesty
+       law's cleanest case): the module-announcement write.  Its premise
+       (pc 0144156 = the module-recognition ladder polling pair3's ID
+       cell) died at gen-292 - pair3's head decoded as the loader's work
+       queue - but the key (va 0162400 + pc 0144156 + any non-ladder
+       value) matched the POOL WALK's own traffic perfectly: 0144156 =
+       CMWALK's `TST @R5' (the current chain node's word0 test) and
+       0162400 = window 2 offset 400 = the word0 of every chain node at
+       an x400 window position.  Every fire since gen-288 = CHAIN
+       POISON: the walk's link (a "non-ladder value" by construction)
+       overwritten with 074017 -> the phantom node at 0o360074 {0,0} ->
+       the chain truncated past the link.  Film-proven twice in
+       ReproKH_352 (console: "A359: module announce ... 40000 -> 074017"
+       = the link to rung 2 = CM 160000, severing rungs 2/3/4 =
+       196,608 bytes; "... 32200 -> 074017" = the link to the 12KB front
+       tail) and once in 356 (identical first truncation) - ~204KB of
+       the 256KB pool severed by our own satellite, the direct cause of
+       the 52-byte demand's code-22 death against the 2.2KB residue.
+       THE FULL-CIRCLE RECEIPTS: gen-352's "odd terminator 74017" =
+       A359's phantom, never a protocol; the "SUBLBI planted the
+       checksum cell" story = A359 planted it; A410 (the 74017 answer
+       cut) was built to ANSWER at a cell our own satellite was
+       POISONING.  The write is removed; the A358 read camera above
+       stays as the retirement verifier (on the next boot it films the
+       walk testing these cells clean, links intact). */
     }
 #endif
 if (BPT_SUMM_RD &&
