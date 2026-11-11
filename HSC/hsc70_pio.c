@@ -162,7 +162,7 @@ int32 hsc_preinit = 1;                                  /* A384: THE PHASE FLAG 
                                                            boundary (the A361 KSEL-token
                                                            consume = the post-enable ceremony;
                                                            see the A384 heart in hsc_kh.c). */
-int32 hsc_ki_answer = 0111;                              /* A380 (gen-317): THE LOOPBACK
+int32 hsc_ki_answer = 1;                                 /* A380/A404 (gen-346): THE LOOPBACK
                                                            ANSWER - the port's KSTR word
                                                            for the HOST-INIT ceremony.
                                                            The gen-316 grammar: KSTR bit 6
@@ -172,11 +172,32 @@ int32 hsc_ki_answer = 0111;                              /* A380 (gen-317): THE 
                                                            marker, honest), 1 = COMPLETED
                                                            (popcount 1 = odd, parity-safe;
                                                            bit 6 clear; code 1 - the FW's
-                                                           own CMPB #1 canon).  Flips at
-                                                           the ceremony's SECOND KSEL
-                                                           (the 031100-token consume) =
-                                                           the real-hardware rhythm: one
-                                                           NOT-completed round, then done. */
+                                                           own CMPB #1 canon).
+                                                           A404 (Dana's call, gen-346): the
+                                                           0111-first "dance" was gen-317's
+                                                           see-if-it-will-boot experiment -
+                                                           answer not-running, flip at the
+                                                           SECOND ceremony KSEL.  Gen-345's
+                                                           film measured its cost: the FW's
+                                                           retry dwell lasted 11M counts
+                                                           (ksel #1 at 14.669M, ksel #2 at
+                                                           25.5395M) - the whole middle boot
+                                                           frozen (zero allocs AND frees
+                                                           15M-25.9M, the Q0 completion
+                                                           processor parked, the 27-loop
+                                                           then starving on the fragment
+                                                           pool).  Real HW loops the packet
+                                                           in microseconds; the port needs
+                                                           no retry window.  Answer 1 FROM
+                                                           BOOT: the first ceremony KSEL
+                                                           reads COMPLETED, the FW takes the
+                                                           CLC path first time (the A379
+                                                           path, already film-proven when
+                                                           ksel #2 flipped), and the task
+                                                           era starts ~11M counts sooner.
+                                                           The dance counter (hsc_lbksel)
+                                                           stays as observability; its flip
+                                                           to 1 is now idempotent. */
 int32 fl_csr = 0;
 int32 fl_madr0 = 0;
 int32 fl_madr1 = 0;
