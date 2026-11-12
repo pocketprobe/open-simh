@@ -223,6 +223,24 @@ for (ki = 0; ki < 20; ki = ki + 2) {                    /* search for KI structu
         PUTW (ki + KI_KIA, -kia);
         kg = kia << 2;                                  /* convert to byte offset */
         *run = (ki == 4);                               /* run if not diagnostic startup */
+        /* A415 (gen-360): THE ENABLE BOUNDARY, MOVED HERE (from the retired
+           A361 consume, hsc70_pio.c).  The real K-Init ritual's RUN-SLOT
+           consume (ki=4: INIPIO's planted entry + SUBLBI's real KIA/CHK)
+           IS the post-enable world - the ceremony runs after the 147000
+           K-bus handshake, and the module that homes here owns the card
+           from now on.  Clear the phase flag: the pre-init heart
+           (hsc_kh.c A384) stops and the card-proper service owns the
+           port - Dana's phase design, honestly timed at last (the old
+           A361 clear rode the token-negate that the gen-359 film
+           convicted: it fired BEFORE the scan, un-consuming the real
+           assignment). */
+        if (*run) {
+            extern int32 hsc_preinit;                   /* hsc70_pio.c */
+            extern DEVICE kh_dev;
+            hsc_preinit = 0;
+            sim_debug (KG_DBG_TRC, &kh_dev,
+                "A415: enable boundary crossed (run-slot consume, KH=%o)\n", kg);
+            }
         break;
         }
     }

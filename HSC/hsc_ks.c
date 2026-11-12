@@ -678,8 +678,27 @@ if (act == K_RUN) {
         }
     else
         sim_debug (DBG_TRC, &ks_dev,
-            "K.sdi %d startup: no KG (%06o) - port stays DEAD (A295)\n",
-            req, kg_new);
+            "K.sdi %d startup: no KG (%06o) - port stays DEAD (A295) at %o\n",
+            req, kg_new, (uint16) inst_pc);
+    /* A414 (gen-359) RETIRED (gen-360): the KI registry presentation -
+       NEVER FIRED, and its guard was RIGHT TO REFUSE FOREVER: the KI land
+       (CM bytes 4-14) is LIVE FW WORKING CELLS (the gen-359 film: CIMGR's
+       heartbeat token entry {KIA=2, CHK=1, the consume negation}, the
+       staging TAS at byte 8), AND the entry it wanted to plant ALREADY
+       EXISTS - INIPIO plants the ritual entry's C1/C2 at bytes 4/6 (era
+       13.59M) and SUBLBI posts the real KIA/CHK at bytes 8/10 every
+       ritual.  THE FAULT-02 WALL WAS NEVER A MISSING REGISTRY: the
+       gen-359 film sealed it - the A344/A361 presentation layer has been
+       EATING the FW's real K-Init packets since gens 267/291 (the
+       negate BEFORE the module's own scan -> "no KG" -> SUBLBI's poll
+       reads our negate -> the FW believes the module ran -> the Disk
+       Server reads a never-delivered version cell -> fault 02).  The
+       un-poisoning = the A415 gates (hsc70_pio.c: A344 gated on walk-
+       entry liveness, A361 gated on assignment verifiability) + the
+       kg_init enable boundary (hsc_kg.c) + the corrected KH$VRS
+       (hsc_kh.c).  The old era's proof this scan once ran honestly:
+       gens 157/158/185 filmed "KH = 155040" + the 001452 delivery
+       reaching HSC> SHOW SYS. */
     if (!run)
         return SCPE_OK;
     if (kg_new < 0100000)                              /* A295: no home -> do not arm */

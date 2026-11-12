@@ -888,17 +888,41 @@ switch (rg) {                                           /* decode pa<2:1> */
                            revisions) are the hints; the real boot's film
                            rules the values. */
                         {
-                        int32 seed;
-                        if (cwin_rd (&seed, 0020004, 0) == SCPE_OK) {
-                            int32 neg = ((~seed) + 1) & 0177777;
-                            cwin_wr (neg, 0020004, 0);
-                            sim_debug (DBG_REG, &pio_dev,
-                                "A344: KIA consume (negate) slot %o seed=%o -> %o\n",
-                                slot, seed, neg);
+                        /* A415 (gen-360): THE WALK-ENTRY LIVENESS GATE - the
+                           A344 stands down at SUBLBI's rituals.  The gen-359
+                           film sealed the cause: the KI registry hosts TWO
+                           overlapping entries - the walk's (ki=0: C1/C2 at
+                           bytes 0/2, KIA/CHK at 4/6) and the ritual's (ki=4:
+                           C1/C2 at bytes 4/6, KIA/CHK at 8/10, planted by
+                           INIPIO at 13.59M).  BYTE 4 IS BOTH the walk entry's
+                           KIA cell AND the ritual entry's C1 - the unguarded
+                           A344 ate INIPIO's C1 (125252 -> 052526) at every
+                           ritual since gen-267, and the scan then read a
+                           broken pattern ("no KG" - the fault-02 wall).  The
+                           walk refills ITS C1/C2 at bytes 0/2 every pass;
+                           the ritual era's bytes 0/2 = the pool anchor
+                           (162000/002000-class, post-13.53M).  Gate on the
+                           walk's own fresh fills: consume ONLY while bytes
+                           0/2 read 125252/052525. */
+                        int32 seed, aw0, aw1;
+                        if ((cwin_rd (&aw0, 0020000, 0) == SCPE_OK) &&
+                            (cwin_rd (&aw1, 0020002, 0) == SCPE_OK) &&
+                            (aw0 == 0125252) && (aw1 == 0052525)) {
+                            if (cwin_rd (&seed, 0020004, 0) == SCPE_OK) {
+                                int32 neg = ((~seed) + 1) & 0177777;
+                                cwin_wr (neg, 0020004, 0);
+                                sim_debug (DBG_REG, &pio_dev,
+                                    "A344: KIA consume (negate) slot %o seed=%o -> %o\n",
+                                    slot, seed, neg);
+                                }
+                            else
+                                sim_debug (DBG_REG, &pio_dev,
+                                    "A344: seed read failed - no consume\n");
                             }
                         else
                             sim_debug (DBG_REG, &pio_dev,
-                                "A344: seed read failed - no consume\n");
+                                "A344: stands down (walk entry not live: %o/%o)\n",
+                                aw0, aw1);
                         }
                         /* A361 (gen-291): THE KSEL TOKEN CONSUME.  The
                            gen-290 film + SUBLBI's K-module select
@@ -933,21 +957,49 @@ switch (rg) {                                           /* decode pa<2:1> */
                         {
                         static int32 ksel_lastneg = -1;
                         int32 tok;
-                        if ((cwin_rd (&tok, 0020010, 0) == SCPE_OK) &&
+                        /* A415 (gen-360): THE ASSIGNMENT-VERIFIABILITY GATE
+                           - the A361 stands down at REAL K-Init assignments.
+                           Film (gen-359, 14.703M + 19.827M): SUBLBI posts the
+                           module's real assignment through window 0 (byte 8
+                           <- KIA, byte 10 <- CHK=KIA-1: the K.ci
+                           031100/031077, the K.sdi 033210/033207) - and the
+                           unguarded A361 negated the KIA BEFORE the module's
+                           own scan read it (146700/144570), so the scan's
+                           "consumed" gate skipped the fresh entry ("no KG" -
+                           the fault-02 wall), while SUBLBI's poll read our
+                           negate and BELIEVED the module ran - the Disk
+                           Server then read a never-delivered version cell ->
+                           fault 02.  A REAL assignment is verifiable (KIA
+                           names a KG base: >= 020000 words = 0100000 bytes;
+                           CHK guards the pair); on one, the module's own
+                           scan (kg_init, called next as dibp->init) performs
+                           the HONEST consume (PUTW -kia - the identical
+                           value SUBLBI polls for) and homes.  The bare-token
+                           fallback (unverified CHK) keeps the old negate -
+                           the walk's proof-of-life token KIA=2.  The A384
+                           enable clear moved WITH the consume: kg_init's
+                           run-slot success (hsc_kg.c) is the honest boundary
+                           now - this stand-down path never clears it. */
+                        int32 gtok, gchk;
+                        if ((cwin_rd (&gtok, 0020010, 0) == SCPE_OK) &&
+                            (cwin_rd (&gchk, 0020012, 0) == SCPE_OK) &&
+                            (gtok >= 020000) &&
+                            (gchk == ((gtok - 1) & 0177777))) {
+                            sim_debug (DBG_REG, &pio_dev,
+                                "A361: stands down (real K-Init assignment tok=%o chk=%o - the scan consumes)\n",
+                                gtok, gchk);
+                            }
+                        else if ((cwin_rd (&tok, 0020010, 0) == SCPE_OK) &&
                             (tok != 0) && (((uint32) tok) != ((uint32) ksel_lastneg))) {
                             int32 neg = ((~tok) + 1) & 0177777;
                             cwin_wr (neg, 0020010, 0);
                             ksel_lastneg = neg;
-                            /* A384: THE ENABLE BOUNDARY.  The KSEL-
-                               token consume IS the post-enable world
-                               (the ceremony runs after the 147000 K-
-                               bus handshake; gen-317 filmed the pair:
-                               K init wr 1000 at 14682028, then this
-                               consume).  Clear the phase flag: the
-                               pre-init heart (hsc_kh.c A384) stops
-                               and the card-proper service owns the
-                               port from here - Dana's phase design. */
-                            hsc_preinit = 0;
+                            /* (A384 RETIRED from here, gen-360: the enable
+                               boundary moved to kg_init's honest run-slot
+                               consume - see the A415 gate note above.  The
+                               fallback's bare-token negate never cleared
+                               pre-init legitimately: the walk's token era
+                               IS pre-init.) */
                             sim_debug (DBG_REG, &pio_dev,
                                 "A361: KSEL token consume slot %o tok=%o -> %o\n",
                                 slot, tok, neg);
@@ -984,7 +1036,7 @@ switch (rg) {                                           /* decode pa<2:1> */
                                 }
                             }
                         }
-                        }
+                    }
                     else if (action == K_HALT)
                         kstr_ack[slot] = 0;
                     dibp->init (slot, action);          /* send action */

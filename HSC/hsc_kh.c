@@ -612,7 +612,18 @@ if (act == K_RUN) {
            writes only its identity cells (KH$NAD/KG$VRS).  History: the
            ledger (session 19, the A242 audit). */
         PUTW (kh_dib.cma + KH_NAD, node);               /* KH$NAD - CI node address */
-        PUTW (kh_dib.cma + KG_VRS, (3 << 8) | 73);      /* KG$VRS - version (DS = 3, MC = 73) */
+        /* A415 (gen-360): THE VALUE CORRECTED (was (3<<8)|73 = 0o1511, the
+           A403-era audit's guess).  With the A344/A361 gates in place, this
+           identity block fires at the K.ci's REAL ritual (SUBLBI's
+           assignment KIA=031100 -> home 144400) for the first time since
+           gen-267 - and the FW's CIMGR validator (task VA 041650, the
+           gen-292/A390 decode) demands high byte == 2 (node) and MC in
+           [045,054): 0o1511 FAILS it and the A390 breath (gated "while the
+           cell reads 0") would stand down forever.  (2<<8)|050 = 0o1050
+           passes - and matches the A390 delivery's own (2<<8)|0o50 family,
+           the same grammar the KS version delivery carries (0o1452 =
+           DS 3 / MC 42). */
+        PUTW (kh_dib.cma + KG_VRS, (2 << 8) | 0050);     /* KG$VRS - version (DS = 2, MC = 50) */
         }
     /* A250: ARM ONLY ON THE REAL ENABLE - a K_RUN that HOMED the port
        (kg_init returned a sane KG base = a consumable KI was found).
