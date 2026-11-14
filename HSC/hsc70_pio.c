@@ -625,51 +625,23 @@ switch (rg) {                                           /* decode pa<2:1> */
                 }
             }
 #ifdef HSC
-{                                                       /* A160c: DROP THE BELL ON SERVICE.
-                                                           Real K-chip hardware: the
-                                                           device raises its Control-Bus
-                                                           attention line on an event and
-                                                           DROPS it when the host services
-                                                           it (the module handshake - the
-                                                           host's KSTR read/KINI write).
-                                                           Our A179/A160 rings int_req[7] |=
-                                                           INT_KCI every service breath and
-                                                           NEVER drops it: the line stays
-                                                           pending through the FW's handler
-                                                           (which runs at ipl 7, masked), and
-                                                           each new breath re-arms it.  The
-                                                           gen 60/62 A208d trace caught the
-                                                           result: our bell taken (vec 134),
-                                                           the L7 handler's EMT 66 at ipl 7,
-                                                           a SECOND stale-bell take at pc
-                                                           10720 (inside the EMT, the
-                                                           interrupted-EMT re-dispatch), ->
-                                                           the power-fail dump 25734 -> HALT.
-                                                            The FW's service action = the
-                                                            KSTR poll (this case): drop our
-                                                            line here, so a pending bell is
-                                                            consumed exactly once per
-                                                            service. */
-                                                        /* A254: this drop is the OTHER HALF
-                                                           of the bell-follows-the-queue
-                                                           contract: the raise (hsc_kh.c
-                                                           kh_process_queue) arms the line
-                                                           ONLY while a real entry sits on
-                                                           the response queue (CM
-                                                           015000/015004, the A181 lane);
-                                                           the FW's service of the module =
-                                                           the take - drop the line here,
-                                                           and the next completion re-raises
-                                                           it only if entries remain.  The
-                                                           bell follows the RSPQ state,
-                                                           never leads it (CI Port
-                                                           Architecture 8.2.2, PSR <0> RQA). */
-        extern int32 int_req[];
-        if (int_req[7] & INT_KCI)
-            sim_debug (DBG_REG, &pio_dev,
-                "A160c: bell dropped on KSTR service (slot %o)\n", KINI & 017);
-        int_req[7] &= ~INT_KCI;
-}
+/* A160c RETIRED (the jettison lesson, gen-362f): the service-breath drop
+   murdered every bell raised in the dialog era - the gen-362b/d films:
+   vec-134 taken ONCE (the boot era) while the bells rang through the
+   whole dialog, and a 25k-tick service breath between any raise and any
+   delivery window = the murder.  The gen-60/62-era crime it guarded
+   against (the stale-bell re-dispatch inside the L7 handler's EMT 66 ->
+   the 25734 power-fail) belonged to the pre-A233 PS-tracking era; the
+   CIE history settles the rest - 134,000+ CSR reads in the gen-362e
+   film and the FW NEVER sets PCSR_CIE (the KMTIE interrupt-enable):
+   the KCI interrupt is not the dialog's wake path by the FW's own
+   design.  The wake = the FW's own fork/queue machinery (the dig-6
+   choreography: the fork processor, the lane publications, the consumer
+   at pcs 14512-14600 - all filmed working).  The A254 raise-gate (the
+   bell arms only while a real entry sits on the response queue) remains
+   the bell's honesty: it follows the RSPQ state, never leads it (CI
+   Port Architecture 8.2.2, PSR <0> RQA).  Census class: the
+   presentation layer preempting the hardware. */
 #endif
         sim_debug (DBG_REG, &pio_dev, "K status rd\n", *data);
         return SCPE_OK;
@@ -1184,10 +1156,21 @@ if (PCSR & PCSR_LCK) {
     extern HDIB kh_dib;
     if ((pa >= CMEMBASE + kh_dib.cma) &&
         (pa < CMEMBASE + kh_dib.cma + 01777)) {
-        if (int_req[7] & INT_KCI)
-            sim_debug (DBG_CWIN, &pio_dev,
-                "A160f: bell dropped on control-area read (pa=%o)\n", pa);
-        int_req[7] &= ~INT_KCI;
+        /* A160f RETIRED (the interrupt-wedge fix, gen-362d).  The drop's
+           premise ("the handler's first action is reading the port's
+           queue/gate cells, and by then the line is already low") is
+           wrong for the dialog era: the window reads are THE POLLER'S
+           POLLS, not the handler's take - every poll murdered the
+           pending INT_KCI before simh's vector machinery could deliver
+           it.  The gen-362b receipt: vec-134 taken ONCE in the whole
+           film (count 11419744, the boot era, ipl=0) and never again,
+           while the bells rang through the whole dialog.  The real
+           K-chip's attention line is LEVEL-TRIGGERED and held until the
+           CPU's interrupt controller TAKES THE VECTOR - which is simh's
+           native get_vector auto-clear.  The line now lives until the
+           take, like the real chip's.  Dana's "interrupt wedging" call,
+           vindicated: this wedge = why no disk completions either (the
+           same drop class, the same murder). */
         }
     }
 sim_debug (DBG_CWIN, &pio_dev, "CWIN rd va=%o pa=%o = %o (set=%o wadr=%o)\n",
@@ -1322,6 +1305,19 @@ if (ADDR_IS_CMEM (pa)) {                                /* memory address? */
         hsc_WrMemB (pa, data);
     else
         hsc_WrMemW (pa, data);
+    {                                                   /* A422: THE REGION-WRITE WAKE (the
+                                                           kh's A208i analog, gen-362g): the
+                                                           FW's window writes into the KH's
+                                                           control region (the inbound queue's
+                                                           posts!) wake the drain immediately -
+                                                           the module's response latency =
+                                                           hardware-class (the heartbeat's
+                                                           700K-count drip = the gen-362e/f
+                                                           timeout killer).  The ks_poll
+                                                           pattern = hsc_ks.c:722. */
+        extern void kh_region_wake (uint32 off);
+        kh_region_wake (pa - CMEMBASE);
+        }
     /* A301 v2: ride CMSPLIT's own CLR (R3)+ (pcs 0144452/0144454): the
        write's pa IS the true CM cell - no register guessing.  Track
        (page base, next free offset); page-crossing flushes the previous

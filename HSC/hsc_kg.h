@@ -50,7 +50,7 @@
 #define K_HALT          0002
 
 #define GETB(off)       RdxMemB (CM, off)
-#define GETW(off)       RdxMemW (CM, off)
+#define GETW(off)       (hsc_cmr_note (off), RdxMemW (CM, off))
 #define GETL(off)       ((GETW (off + 2) << 16) | GETW (off))
 #define PUTB(off, val)  (hsc_cmw_note (off, val, 1), WrxMemB (CM, off, val))
 #define PUTW(off, val)  (hsc_cmw_note (off, val, 2), WrxMemW (CM, off, val))
@@ -64,10 +64,10 @@
 #define PUTDW(off, val) WrxMemW (DM, off, val)
 
 #define Q_LOCKED(q)     (GETW (q) == 0100000)
-#define Q_EMPTY(q)      ((GETW (q) == 0) || (GETW (q) == 0031463) || (GETW (q) == 0146314))
-                                                       /* A171: the FW's empties - the CIMGR
-                                                           sentinel-stocks 031463, the first
-                                                           pass writes 146314; popping either
+#define Q_EMPTY(q)      ((GETW (q) == 0) || (GETW (q) == 0031463) || (GETW (q) == 0146314))
+                                                       /* A171: the FW's empties - the CIMGR
+                                                           sentinel-stocks 031463, the first
+                                                           pass writes 146314; popping either
                                                            through GETP delivers garbage */
 
 /* transmission queue */
@@ -221,6 +221,7 @@
 /* A270: the C-side CM write ledger (the trace lives in hsc_kg.c) */
 
 void hsc_cmw_note (uint32 off, uint32 val, int w);
+void hsc_cmr_note (uint32 off);
 
 /* A160b: THE K.CI's OWN LEVEL-7 INTERRUPT LINE.
    A160 originally rang the port's doorbell as int_req[7] |= INT_PIR7

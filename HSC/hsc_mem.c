@@ -117,6 +117,14 @@ if ((pa >= 0155040 && pa <= 0155177) ||                 /* KG header + DRAT queu
     }
 }
 int32 CADR = 0;                                         /* control memory address */
+int32 kci_vec_real = 0;                                 /* A407v2 (gen-362q): the vec-134 plant witness -
+                                                           1 once a real-handler write lands on the
+                                                           physical vector cells 0120-0136 (the A407v2
+                                                           block in hsc_WrMemW).  The INT_KCI delivery
+                                                           gate in hsc_io.c (the A243/A256 CIE misread's
+                                                           replacement - dig #13): the honest bell
+                                                           delivers only into REALLY planted vectors.
+                                                           Reset in kh_reset (the reboot class). */
 int32 CDATA = 0;                                        /* control memory data */
 int32 CCYCLE = 0;                                       /* control memory cycle */
 int32 DADR = 0;                                         /* data memory address */
@@ -261,6 +269,30 @@ if ((((uint32) (pa & ~1)) >= 000100) && (((uint32) (pa & ~1)) <= 000140)) {
     if (sim_log)
         sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (KVEC): %07o = %0*o at %o\n",
             iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
+    /* A407v2: THE PLANT WITNESS (gen-362q; THE GRAMMAR FIXED gen-362r -
+       Dana's call from the 362q film).  A real write to the K-INT'S OWN
+       physical vector cells 0134-0136 (vec-134 = the cells 0134-0137 at
+       the 4-byte vector stride; 0120-0130 = the CB quartet's and the
+       clock's cells - THE 362q BUG: the witness keyed the whole 0120-
+       0136 range and FALSE-FIRED on the LOADER's vec-120-class install
+       (pa=120 = 15634 at pc=6246, DBG 2518362), opening the delivery
+       gate at 2.5M and killing the boot at the KINIT's run-completion
+       bell).  THE WITNESS = THE DIAGNOSTIC (the delivery = the enable
+       gate, hsc_io.c gen-362r): the film names the plant's truth - the
+       INTVECTAB family (010126/010510/010636) = the predicted first
+       plant, value in the exec image's span.  THE FILTERS: pc < 170000
+       (the ROM's mem-test fills excluded - boot-2's 017777 re-fill,
+       corpse-examined); the value span excludes the 001066 console-code
+       bed (INIPIO's chain-test install = the gen-103/120/122 class).
+       Reset in kh_reset (the reboot class). */
+    if (iswr && (((uint32) (pa & ~1)) >= 000134) && (((uint32) (pa & ~1)) <= 000136) &&
+        ((uint16) inst_pc < 0170000) && (data >= 010000) && (data <= 074000) &&
+        !kci_vec_real) {
+        kci_vec_real = 1;
+        sim_debug (DBG_MEMTRC, &pio_dev,
+            "A407v2: vec-134 plant witness pa=%o = %o at pc=%o\n",
+            pa, data, (uint16) inst_pc);
+        }
     }
 if (iswr) {
     uint32 pc = (uint16) inst_pc;
@@ -1341,9 +1373,18 @@ if (ADDR_IS_CMEM (pa)) {
         CCYCLE = 07;
         data = CDATA;
         }
-    else {
-        data = RdxMemW (CM, pa);
-        if (PCSR & PCSR_CIE) {                          /* interrupt cycle */
+        else {
+            data = RdxMemW (CM, pa);
+                                                            /* A426 RETIRED (gen-362o): the
+                                                               poll-observed lane-learning fed the
+                                                               A421 publish (now retired - the FW
+                                                               stages its own pair, pc 7602/7604,
+                                                               the gen-361 grammar, on film in
+                                                               gen-362n).  The (LCK) poll-watching
+                                                               diagnostic rides the film's own
+                                                               CMEM rd (LCK) lines; no C-side
+                                                               state needed. */
+            if (PCSR & PCSR_CIE) {                          /* interrupt cycle */
             CCYCLE = 02;
             if (data & 010)
                 SET_INT (CB7);
@@ -1385,6 +1426,19 @@ if (ADDR_IS_CMEM (pa)) {
         CDATA = data;                                   /* data history */
         }
     PCSR = PCSR & ~(PCSR_NMA | PCSR_CIE | PCSR_LCK);    /* reset special cycle */
+    if ((pa == 0144404) || (pa == 0015004) || (pa == 0106000))
+        sim_debug (DBG_MEMTRC, &pio_dev,                /* A417: the spine-cell READ ledger
+                                                           (the CPU-side reads of the three
+                                                           dialog spine cells, with the bank/
+                                                           lock state).  The KH's own GETWs
+                                                           print via A417: spine KH-rd
+                                                           (hsc_cmr_note, hsc_kg.c).  Gen-362n:
+                                                           sim_debug, not fprintf(sim_log) -
+                                                           the fprintf lanes land in the
+                                                           cmemwr log, never the film
+                                                           (dig-11 instrument law). */
+            "A417: spine rd off=%o = %o pc=%o PCSR=%o\n",
+            pa, data, (uint16) inst_pc, PCSR);
     if (sim_log)
         sim_debug (DBG_MEMTRC, &pio_dev, "CMEM rd (%s): %07o = %06o at %o\n", cycles[CCYCLE >> 1], pa, data, (uint16)inst_pc);
     a305_note (pa, data, 0, cycles[CCYCLE >> 1], 2);
@@ -1589,6 +1643,27 @@ if (((pa & 0177776) == 024000) || ((pa & 0177776) == 026004) ||
                                                            finding - and the cut. */
     fprintf (sim_log, "A374: cell wr pa=%o -> %o pc=%o\n",
         pa, data & 0177777, (uint16) inst_pc);
+if ((pa == CMEMBASE + 0144404) || (pa == CMEMBASE + 0015004) ||
+    (pa == CMEMBASE + 0106000))                      /* A417 (gen-362b CAMERA): THE DIALOG
+                                                           SPINE-CELL WRITE LEDGER - every
+                                                           hsc_WrMemW-path write (the CPU's
+                                                           stores, the cwin_wr window writes,
+                                                           the A385 lock clobbers) to the three
+                                                           dialog spine cells: KG$+4 (CM
+                                                           0144404, the request token), the
+                                                           response-lane token cell (CM 0015004),
+                                                           and the staging arena's first slot
+                                                           (CM 0106000).  PCSR = the bank/lock
+                                                           state at the write (the SELP1/CBK
+                                                           question).  The KH's own PUTWs print
+                                                           via KGWW (hsc_cmw_note) - this lane
+                                                           catches everything else. */
+    sim_debug (DBG_MEMTRC, &pio_dev,                    /* A417 (gen-362n): sim_debug, not
+                                                           fprintf(sim_log) - the fprintf lanes
+                                                           land in the cmemwr log, never the
+                                                           film (dig-11 instrument law) */
+        "A417: spine wr off=%o = %o pc=%o PCSR=%o\n",
+        pa - CMEMBASE, data & 0177777, (uint16) inst_pc, PCSR);
 if ((pa & 0177776) == 0140000)                       /* A363 (gen-293 CAMERA): THE
                                                            SUBLBI HEADER WORD.  The gen-292
                                                            film: CIMGR (the CI manager,

@@ -125,6 +125,25 @@ else
     sim_debug (KG_DBG_TRC, &kh_dev, "KGWW: %06o = %06o\n", off, val);
 }
 
+/* A417: THE SPINE-CELL READ LEDGER (the KH side).  The KGWW prints cover
+   the KH writes (hsc_cmw_note); the KH reads were invisible.  Keyed on
+   the three dialog spine cells (KG$+4 = 0144404, the response-lane
+   token cell = 0015004, the staging arena's first slot = 0106000) so
+   the gen-362b film shows both sides of every spine access - and names
+   the phantom writer of the token-pair zeros (the gen-362 film's
+   "KGWW: 144404 = 000000" writes that preceded the A416 read).
+   Gen-362n: sim_debug, not fprintf(sim_log) - the fprintf lanes land
+   in the cmemwr log, never the film (the dig-11 instrument law; 1129
+   A417 lines sat invisible in cmemwr_362k.log).  The phantom writer =
+   kg_receive's dequeue relink (hsc_kg.c:512-515) - INNOCENT, the
+   correct queue protocol; the real bug was the A416a check positioned
+   after the dequeue (see hsc_kh.c's A416a retirement). */
+void hsc_cmr_note (uint32 off)
+{
+if ((off == 0144404) || (off == 0015004) || (off == 0106000))
+    sim_debug (KG_DBG_TRC, &kh_dev, "A417: spine KH-rd off=%o = %o\n", off, RdxMemW (CM, off));
+}
+
 /* Search control memory to find the KI structure.
  * This starts with a pattern of alternating
  * 1s and 0s. The offset to the K control area can
@@ -133,6 +152,13 @@ else
  * to negate the offset as an indication that it
  * has been read.
  */
+
+/* A432 RETIRED (gen-362t, dig #15): the one-breath hold was the gen-362s
+   experiment's diagnostic, not a mechanism - the film proved the take was
+   structurally guaranteed (the exec-era A369 re-raise landed 526 counts
+   after the release; the fatal = the A340 pc=35566 ipl=6).  The honest
+   replacement = the A433 stale-latch clear at the boundary (below) + the
+   A369 fire's phase gate (pdp11_cpu.c). */
 
 uint32 kg_init (t_bool *run)
 {
@@ -236,8 +262,28 @@ for (ki = 0; ki < 20; ki = ki + 2) {                    /* search for KI structu
            assignment). */
         if (*run) {
             extern int32 hsc_preinit;                   /* hsc70_pio.c */
+            extern int32 int_req[];                     /* the CPU's pending-interrupt file
+                                                           (PDP11/pdp11_cpu.c) */
             extern DEVICE kh_dev;
             hsc_preinit = 0;
+            /* A433 (gen-362t, dig #15): THE STALE-LATCH CLEAR.  The loader
+               era's run-completion bells (the A369 canary - intact and
+               untouched) leave INT_KCI latched in int_req[7]; the delivery
+               gates held it pre-enable, so the residue crosses the enable.
+               The gen-362s film: the residue's release-count take (the
+               A208b BR7 at DBG 14708287, the ring-test context, benign)
+               and - 526 counts later - the exec-era A369 re-raise's fatal
+               take (the A340 pc=35566 ipl=6, sp 12102-4 = the dump's
+               kernel SP 012076 exactly).  The clear = the honest "the port
+               has nothing to say": the loader's waits are done, the wakes
+               were consumed by the polls (the boots worked), and post-
+               enable the port stays silent until a real door exists.  The
+               CB7 quartet (the FW's own PIOCSR bells, the designed vec
+               134/130/124/120 family) = untouched - the probe take that
+               survives every boot = bit 2, THEIRS, not ours. */
+            int_req[7] &= ~(1u << INT_V_KCI);
+            sim_debug (KG_DBG_TRC, &kh_dev,
+                "A433: stale KCI latch cleared at the enable (the loader-era residue stands down)\n");
             sim_debug (KG_DBG_TRC, &kh_dev,
                 "A415: enable boundary crossed (run-slot consume, KH=%o)\n", kg);
             }

@@ -1552,13 +1552,29 @@ while (reason == 0)  {
        fault code) + the K.ci's completion bell (level 7, INT_KCI =
        bit 12, vector 134 - the A160b line; the take traces as A208b
        "BR7 take" in get_vector).  One lifecycle step the sim's K-run
-       never had: ack (A343, instant) != completion (this, delayed). */
+       never had: ack (A343, instant) != completion (this, delayed).
+       A433 GATE (gen-362t, dig #15): the completion = the LOADER's
+       POST-AND-WAIT wake - the 14674-14676 NOP/SOB loop exists only in
+       the loader era, pre-enable.  The gen-362s film: the THIRD A369
+       fired at pc=26174 = an EXEC-era run-ack presenting outside its
+       design context - the bell raised 13 cmemwr-lines before the
+       fatal take (the A340 pc=35566 ipl=6 at the dispatcher's IPL-6
+       window, sp 12102-4 = the dump's kernel SP 012076 exactly); the
+       Kint handler ran with no parked waiter and the FW's own crash
+       protocol followed (the guarded HALT = "first crash: stop for
+       the operator", the c = its continue).  The fire now stands down
+       post-enable: the loader's wakes (pre-init) are untouched - the
+       canary holds by construction - and the exec-era run-acks arm a
+       countdown that expires silently.  The port's bell = the loader's
+       voice only; post-enable the port stays silent until a real door
+       exists (the adapter-honesty law). */
     {
     extern int32 hsc_kbell_cnt;
     extern int32 hsc_ki_answer;                        /* A380: the loopback answer */
     extern uint16 *CM;                                 /* the CM array (PUTW's substrate) */
     extern void hsc_cmw_note (uint32 off, uint32 val, int w);
-    if ((hsc_kbell_cnt > 0) && (--hsc_kbell_cnt == 0)) {
+    extern int32 hsc_preinit;                          /* A384: the phase flag (hsc70_pio.c) */
+    if ((hsc_kbell_cnt > 0) && (--hsc_kbell_cnt == 0) && hsc_preinit) {
         hsc_cmw_note (0142004, hsc_ki_answer, 2);
         CM[0142004 >> 1] = hsc_ki_answer;              /* PUTW idiom: the KSTR mirror
                                                           (A380: follows the loopback
