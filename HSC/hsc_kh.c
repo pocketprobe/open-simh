@@ -1859,6 +1859,36 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
                 sim_debug (DBG_TRC, &kh_dev,
                     "A416: request block %06o (token %06o) LOF %06o KG$+4 %06o\n",
                     rsc, tok, GETW (rsc + HM_LOF), kg4);
+                {                                       /* A435 (gen-362v, dig E): THE DIRECTIVE CONSUME - the
+                                                           FW's EMT-66 post-and-wait (12174-12262) spins NEG/BVS
+                                                           on the request block's word-0 (the window-1 mirror,
+                                                           R1 = the WADR readback) until the word's SIGN CHANGES
+                                                           = the module consumed the request.  The 362u film: the
+                                                           fulfillment ran post-abort, built + posted the block,
+                                                           and the spin NEVER BROKE (hollow) - the serve completed
+                                                           for a dead waiter.  THE CONSUME = the A345 foreign-write
+                                                           idiom (hsc_WrMemW + hsc_cch_inval - the FW's window
+                                                           reads = the CACHED path; the invalidation keeps a cached
+                                                           line from hiding the transform, the A344/KG/KH law).
+                                                           The flip = bit 15 set on the block's word-0 (the link
+                                                           field - the record = detached by the dequeue, the field
+                                                           = ours).  IMMEDIATE at the pull = the spin = brief = the
+                                                           real-HW-class timing (the 362t fatal = the long spin x
+                                                           the mid-trap take = the lottery; the fast consume = the
+                                                           narrow window).  The FW's next window read = fresh =
+                                                           the sign - the EMT-66 completes, the task resumes with
+                                                           the handoff done (NEW LAND past pc 12244). */
+                    extern void hsc_WrMemW (int32 pa, int32 d);
+                    extern void hsc_cch_inval (uint32 pa);
+                    int32 w0 = GETW (rsc);
+                    if (!(w0 & 0100000)) {
+                        hsc_WrMemW (rsc, w0 | 0100000);
+                        hsc_cch_inval ((uint32) rsc);
+                        sim_debug (DBG_TRC, &kh_dev,
+                            "A435: directive consumed - block %06o word0 %06o -> %06o (the EMT-66 spin breaks)\n",
+                            rsc, w0, w0 | 0100000);
+                        }
+                    }
                 if (a416_build_gate) {                  /* A416b/c: THE BUILD + POST - GATED
                                                            (the staging-grammar gate, gen-362b).
                                                            Gen-362's film convicted this block:
@@ -2269,39 +2299,30 @@ if (i > 0) {                                            /* A179: THE COMPLETION 
        raises / 126 withholds, all 3 = our own wake writes re-read -
        see the A434 gate below. */
     {
-    extern int32 hsc_preinit;                           /* A434: the phase flag (hsc70_pio.c) - 1 until the
-                                                           A415 enable (the inline-extern idiom: this
-                                                           function's scope, not kh_svc's) */
     uint32 rq_head = GETW (015000);                     /* A181: the RSPQ head cell */
     uint32 rq_wthd = GETW (015004);                     /* A181: the RSPQ wthd cell (1 = the parked-wait marker) */
-    if (hsc_preinit &&                                  /* A434 (gen-362u, dig C's count-exact census): THE RAISE
-                                                           GATE - the bell = the LOADER'S VOICE (the A369/A433
-                                                           philosophy completed).  The gen-362t film: the 129 A254
-                                                           lines = 3 raises + 126 withholds, and ALL THREE raises =
-                                                           OUR OWN wake-notice writes re-read by this gate (the A409
-                                                           x2 + the A416c x1) - the FW's lane = armed markers forever
-                                                           after init (its pc 10244 dequeue NEVER traced once).  The
-                                                           fatal chain: raise #2 -> A255#2 ring -> the BR7 line
-                                                           pended 74,519 counts -> delivered MID-TRAP into the
-                                                           kernel's K-int work routine (pc 10720, mid-kick at the
-                                                           EMT 60 = the kick's own staging) -> the FW's OWN guarded
-                                                           HALT at KS pc 025732 -> boot-2.  The exec never planted
-                                                           the real handler (the 001066 bed; the complete complex
-                                                           sits at 010510: the LCK cycle, the bell cell 165020, the
-                                                           door walk, the kicks - unplanted), and the POLL PATH = the
-                                                           real design (the INTVECTAB dispatcher polls at 0017030/
-                                                           0025342/0026200/0027660/0027040 + the watchdog bursts +
-                                                           the pc 36162 lane-wake, which CONSUMED our A409 pointer:
-                                                           the wake worked - the bell murdered).  Post-enable the
-                                                           port stays silent until a real door exists; the polls
-                                                           carry everything (they just proved they can: 126 honest
-                                                           withholds and the banner on them).  Pre-enable the raise
-                                                           = unchanged (the loader's voice; zero pre-enable
-                                                           ceremonies ever filmed). */
-        (((rq_head != 0) && (rq_head != 1) &&
-          (rq_head != 0031463) && (rq_head != 0146314)) ||
-         ((rq_wthd != 0) && (rq_wthd != 1) &&
-          (rq_wthd != 0031463) && (rq_wthd != 0146314)))) {
+    if (((rq_head != 0) && (rq_head != 1) &&
+         (rq_head != 0031463) && (rq_head != 0146314)) ||
+        ((rq_wthd != 0) && (rq_wthd != 1) &&
+         (rq_wthd != 0031463) && (rq_wthd != 0146314))) {
+        /* A434 RETIRED (gen-362v, dig E's architecture decode): the raise-gate
+           = the hollow-ring silence - and dig E proved the ring was never
+           hollow BY NATURE, only BY PAYLOAD.  The pass (26774-27070) = the
+           exception tail's only child (the listing: ONE branch, BR $26774),
+           the KINI walk = inline crash-path probe code, and ★the 362t chain
+           ran END-TO-END on film★: bell -> crash-path 26200 -> KINI walk ->
+           ritual -> THE FULFILLMENT'S DOOR READS (the gate took, the EMT-66
+           ran) - on the ROM blink's stale door residue, because nobody had
+           posted a request.  The door (PM 142400) + the second cell (142356)
+           = STATIC pointers (031101 = the 3WK door, 07570 = the request
+           block), set at load, preserved by the blink's restore - the
+           fulfillment's flow = correct-by-config all along; only the clock
+           (the bell) and the consume (the A435 sign-flip, the A416 site)
+           were missing.  The raise = the honest RQA again, now with the
+           handshake completing: the spin = brief (the A435 consume = at the
+           pull = immediate = the real-HW-class timing - the 362t fatal = the
+           long spin x the mid-trap take = the lottery), the serve = fed.
+           The A433 stale-latch clear = KEPT (the boot's residue = real). */
         /* A255: THE LOOP LATENCY - the ringback DEFERRED one service breath.
          Gen 120's time-zero crash (the A254 proved the COMPLETION bell
          innocent - zero raised!): the ASSASSIN = THIS ringback: our own
