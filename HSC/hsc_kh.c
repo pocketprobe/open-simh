@@ -2261,18 +2261,47 @@ if (i > 0) {                                            /* A179: THE COMPLETION 
        waiting for it to leave the 000001 armed marker, and the
        exec's dequeue relinks the head (pc 10244, the gen-47 trace).
        Raise the line ONLY while a real entry sits there (non-zero,
-       non-marker, non-poison); the FW's own dequeue consumes the
-       entry and its KSTR service read drops the line (the A160c
-       drop, hsc70_pio.c case 023) - the next completion re-raises
-       it if entries remain.  The FW's CIE arm (A243) still decides
-       when it hears us; A250's enable still decides when we exist. */
+       non-marker, non-poison).  THE STALE PREMISES FIXED (gen-362u):
+       the A160c drop = RETIRED gen-362d (the wedge fix - the line now
+       lives until the take; the FW's dequeue never dropped it), and
+       the CIE arm = RETIRED gen-362q (the A243 misread - the phase
+       gate replaced it).  Dig C's census (the gen-362t film): 3
+       raises / 126 withholds, all 3 = our own wake writes re-read -
+       see the A434 gate below. */
     {
+    extern int32 hsc_preinit;                           /* A434: the phase flag (hsc70_pio.c) - 1 until the
+                                                           A415 enable (the inline-extern idiom: this
+                                                           function's scope, not kh_svc's) */
     uint32 rq_head = GETW (015000);                     /* A181: the RSPQ head cell */
     uint32 rq_wthd = GETW (015004);                     /* A181: the RSPQ wthd cell (1 = the parked-wait marker) */
-    if (((rq_head != 0) && (rq_head != 1) &&
-         (rq_head != 0031463) && (rq_head != 0146314)) ||
-        ((rq_wthd != 0) && (rq_wthd != 1) &&
-         (rq_wthd != 0031463) && (rq_wthd != 0146314))) {
+    if (hsc_preinit &&                                  /* A434 (gen-362u, dig C's count-exact census): THE RAISE
+                                                           GATE - the bell = the LOADER'S VOICE (the A369/A433
+                                                           philosophy completed).  The gen-362t film: the 129 A254
+                                                           lines = 3 raises + 126 withholds, and ALL THREE raises =
+                                                           OUR OWN wake-notice writes re-read by this gate (the A409
+                                                           x2 + the A416c x1) - the FW's lane = armed markers forever
+                                                           after init (its pc 10244 dequeue NEVER traced once).  The
+                                                           fatal chain: raise #2 -> A255#2 ring -> the BR7 line
+                                                           pended 74,519 counts -> delivered MID-TRAP into the
+                                                           kernel's K-int work routine (pc 10720, mid-kick at the
+                                                           EMT 60 = the kick's own staging) -> the FW's OWN guarded
+                                                           HALT at KS pc 025732 -> boot-2.  The exec never planted
+                                                           the real handler (the 001066 bed; the complete complex
+                                                           sits at 010510: the LCK cycle, the bell cell 165020, the
+                                                           door walk, the kicks - unplanted), and the POLL PATH = the
+                                                           real design (the INTVECTAB dispatcher polls at 0017030/
+                                                           0025342/0026200/0027660/0027040 + the watchdog bursts +
+                                                           the pc 36162 lane-wake, which CONSUMED our A409 pointer:
+                                                           the wake worked - the bell murdered).  Post-enable the
+                                                           port stays silent until a real door exists; the polls
+                                                           carry everything (they just proved they can: 126 honest
+                                                           withholds and the banner on them).  Pre-enable the raise
+                                                           = unchanged (the loader's voice; zero pre-enable
+                                                           ceremonies ever filmed). */
+        (((rq_head != 0) && (rq_head != 1) &&
+          (rq_head != 0031463) && (rq_head != 0146314)) ||
+         ((rq_wthd != 0) && (rq_wthd != 1) &&
+          (rq_wthd != 0031463) && (rq_wthd != 0146314)))) {
         /* A255: THE LOOP LATENCY - the ringback DEFERRED one service breath.
          Gen 120's time-zero crash (the A254 proved the COMPLETION bell
          innocent - zero raised!): the ASSASSIN = THIS ringback: our own
@@ -2292,8 +2321,10 @@ if (i > 0) {                                            /* A179: THE COMPLETION 
          tick) ALWAYS beats the echo, the handler ALWAYS has its
          parked context, and the whole time-zero class dies by
          construction.  The packet PROCESSES inline (the delivery
-         machinery runs NOW); only the INTERRUPT waits - CIE-gated
-         (A243), consumed by the FW's service (A160c). */
+         machinery runs NOW); only the INTERRUPT waits (pre-enable
+         only now - the A434 gate; the CIE gate = the retired A243
+         misread, gen-362q; the A160c drop = retired gen-362d, the
+         line lives until the take). */
       kh_rbdelay = 1;                           /* A255: the deferred ring - next breath */
         sim_debug (DBG_TRC, &kh_dev,
             "A254: bell raised - RSPQ carries an entry (head %06o, wthd %06o), %d completion(s), queue %06o\n",
@@ -2856,11 +2887,20 @@ for (int i = 0; i < 20; i++) {                          /* avoid endless loop */
        untouched by the queue-following semantics - a network arrival
        is not a completion and the RSPQ gate below it belongs to the
        FW's own dequeue.) */
-    kh_rbdelay = 1;                             /* A255: the deferred ring - the frame
+    if (hsc_preinit)                            /* A434 (gen-362u): the bell = the loader's voice - post-enable
+                                                   a frame arrival wakes the POLLS only (the INTVECTAB
+                                                   dispatcher path; the exec never planted the real handler,
+                                                   dig C: 3/3 raises = ours, the fatal = the mid-trap
+                                                   delivery).  The A244's "CIE-gated" premise = the retired
+                                                   A243 misread (gen-362q) - the A255 below raises the line
+                                                   one breath later, now phase-gated like its sibling at the
+                                                   A254 gate (the one behavior, both doors). */
+        kh_rbdelay = 1;                         /* A255: the deferred ring - the frame
                                                        processed inline; the INTERRUPT
                                                        waits one heartbeat of CI loop
                                                        latency (the A255 at kh_svc's head
-                                                       raises it CIE-gated).  The old
+                                                       raises it; the CIE gate = retired,
+                                                       the phase = the gate).  The old
                                                        same-tick raise = the gen-120
                                                        time-zero assassin (see the A255
                                                        block above for the full history). */
