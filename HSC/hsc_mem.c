@@ -294,6 +294,43 @@ if ((((uint32) (pa & ~1)) >= 000100) && (((uint32) (pa & ~1)) <= 000140)) {
             pa, data, (uint16) inst_pc);
         }
     }
+/* A436: THE PLANT-WINDOW LENS (gen-362x, dig J's falsifiables #1/#2/#3).
+   Dig J settled C1: the film's pcs = BYTE addresses, PA = (VA & 017777) +
+   PAR * 0o100 (pdp11_cpu.c:4549, film-calibrated), and the ring/KINIT code
+   executing at VA 30574-30744 = RUNTIME-PLANTED into the page-1 window
+   (PA 14574-15144) - the copy is silent on every existing window class
+   and the ROM's reboot re-deposit erases it, so THE FILM = the only
+   record of those bytes.  Three windows, rd+wr, any pc:
+   (a) PLANT1 = PA 014000-015777: the KINIT's page-1 window - the ring
+       body's plant writes (this run recovers the ring code) plus the
+       deposit's task-block-builder traffic that shares the band.
+   (b) PLANT2 = PA 006000-006777: the loader's low-image rebuild - the
+       plant/bed code at pcs 6172-6734 addresses bytes the deposit does
+       not contain (the loader rebuilds its low image at runtime); the
+       probe body at its runtime address is capturable here (dig J #3).
+   (c) PLANT3 = PA 124110-124137: THE INTVECTAB (PM 124120-124127 =
+       010126/030240  010510/030240, deposit-verified gen-362x) - who
+       READS the table, WHEN, and under what gate = the deferred
+       install's trigger hunt (dig J #2; the A208b chicken-and-egg's
+       missing link).  A zero on this window through a whole run = the
+       definitive never-read, the install's trigger = in a phase no
+       held artifact covers.
+   An observation lane only - no behavior. */
+if ((((uint32) (pa & ~1)) >= 014000) && (((uint32) (pa & ~1)) <= 015777)) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (PLANT1): %07o = %0*o at %o\n",
+            iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
+    }
+if ((((uint32) (pa & ~1)) >= 006000) && (((uint32) (pa & ~1)) <= 006777)) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (PLANT2): %07o = %0*o at %o\n",
+            iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
+    }
+if ((((uint32) (pa & ~1)) >= 0124110) && (((uint32) (pa & ~1)) <= 0124137)) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (PLANT3): %07o = %0*o at %o\n",
+            iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
+    }
 if (iswr) {
     uint32 pc = (uint16) inst_pc;
     if (((pc >= 011400) && (pc <= 014000)) ||
