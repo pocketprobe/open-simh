@@ -1747,6 +1747,36 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
 
     switch (opc) {
         case 060000:                                    /* local command */
+            cq = GETP (rsc + HM_CQ);                   /* A438: THE ERA'S CQ PREFILL,
+                                                           restored for the COMMAND class
+                                                           only (gen-363, dig-12).  The era
+                                                           (eb6b4c6 kh_process_queue:1088/1095)
+                                                           prefilled cq = GETP (rsc + HM_CQ)
+                                                           for every record and completed
+                                                           every serve with kg_send (cq, rsc).
+                                                           The A178 below removed the prefill
+                                                           for the RIGHT reason on the TX path
+                                                           (the CB's HM_CQ names the FW's PMEM
+                                                           return queue 015034 - wrong space,
+                                                           wrong owner) but it also beheaded
+                                                           the FW's OWN command asks: dig-12
+                                                           proved the staging byte-identical
+                                                           in both eras (the FW's write
+                                                           `0032144 = 006575 at 10232` in BOTH
+                                                           films; both corpses hold
+                                                           16032144 = 006575; 006575<<2 =
+                                                           032764 = the ask's own completion
+                                                           queue), and the modern's sole ask
+                                                           (DBG 60694010) completed nowhere -
+                                                           the asker (the K.ci task, PCB
+                                                           031344) parked on 032764 with a
+                                                           hard 8s timer (the manual: "did not
+                                                           respond within 8 seconds"), read
+                                                           it empty, and delivered the 007005
+                                                           IOT @010364-010372.  The TX classes
+                                                           keep the A178 (their callees set
+                                                           *cq); only the command class reads
+                                                           the record's own field. */
             kh_local_cmd (rsc, &cq);
             break;
         case 034000:                                    /* send datagram (path A) */
@@ -2064,7 +2094,16 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
         }
 
     extern int32 hsc_preinit;                           /* hsc70_pio.c: 1 until the A415 enable */
-    if (!((rsc >= 0103000) && (rsc < 0107777))) {
+    if ((opc != 060000) && !((rsc >= 0103000) && (rsc < 0107777))) {
+        /* A438: THE COMMAND-CLASS BYPASS (gen-363, dig-12).  The FW's own
+           command asks (opc 060000, the maintenance/VC streams) stage their
+           HMs at 0321xx = OUTSIDE the staging band, and the address-only
+           form of this filter killed the modern idle film's sole ask (DBG
+           60694010: "A425: non-staging record 032140 dropped") - the missing
+           completion that starved the asker into the 8s 007005.  The command
+           class = the FW's direct mail (the opcode IS the grammar; the era
+           served 160/160 and idled healthy 647s; the modern served 0/1 and
+           died at 181s - dig-12's divergence table, edge 5). */
         /* A425: THE DOOR FILTER (gen-362l).  The gen-362k film: the 2WK door's
            queue carried a pointer-carrying record whose first word = 017720 =
            the DW of CM byte 075100 = THE INIPIO INIT-TEST REGION (the fill and
@@ -2080,6 +2119,28 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
             "A425: non-staging record %06o dropped (the door filter - not the module's mail)\n",
             rsc);
         continue;                                       /* the door's next record */
+        }
+    if (opc == 060000 && cq && !hsc_preinit) {
+        /* A438: THE ERA'S COMPLETION for the command class (gen-363) - the
+           era's kh_process_queue tail verbatim (`if (cq) kg_send (cq, rsc)`,
+           eb6b4c6:1130-1131): every served command record returns to its own
+           completion queue.  THE AIM: re-read the record's OWN CQ field here,
+           never trust *cq for this class - kh_local_cmd's A181 (*cq = 015000)
+           misaimed the first hunch film's completion (rsc 032140 -> 015000 =
+           the response lane, the OTHER waiter's food; the asker died at its
+           8s park timer exactly - dig-12 T4).  This print = the build
+           reporter (its presence in the film proves the build ran; a zero
+           with asks present = the wrong binary, per the build-reporter law).
+           VERIFIED ON FILM (the v2 worktree run): the asks complete to
+           032764, the 32-node stream re-arms (48 asks), the machine idles
+           past 7 minutes (ladder 000650, zero SDR-2230), and SETSHO exits
+           gracefully ("SETSHO-I Program Exit") - the circle-breaker: the
+           completions now speak the consumer's dialect. */
+        cq = GETP (rsc + HM_CQ);
+        kg_send (cq, rsc);
+        sim_debug (DBG_TRC, &kh_dev,
+            "A438: era-grammar LCMD completion (rsc %06o -> cq %06o)\n", rsc, cq);
+        continue;
         }
     if (cq && !hsc_preinit) {                           /* A424: THE ORDERING GATE (dig #10's
                                                            spec, gen-362k): the module's posts =
