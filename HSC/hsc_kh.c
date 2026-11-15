@@ -1220,25 +1220,19 @@ return kh_receive_int (pkt);
 
 void kh_counters (uint32 hm, uint8 node)
 {
+/* A437: THE COUNTERS NO-WRITE (gen-362y; dig K row 1 = the era's bc8ed7c3 ported WITH its quote).
+   HM_AKA (+0020) ALIASES HM$BMB: the firmware's resource collector (CIMGR) bounds-checks every
+   arrived HM's HM$BMB in [140000,160000) - the M.DAT band - at raise sites 13544/13552 -> 13560
+   (SV-002 code 007022 "Invalid BMB address"; the era's disasm citation, re-verified 2026-11-15).
+   The zero-fill below wiped the stamp on every get-counters LCMD, and the counters channel was
+   the only BMB-band polluter in the era's 600MB capture.  THE WRITE-OUT IS REMOVED: the hm
+   returns untouched; the counters stay zero (no real counter source - the SHOW CI readback was
+   always all zeros).  The band probe = THE WITNESS, never the gate (the 362q law): an arriving
+   HM already out of band = another polluter's receipt, filmed and left alone. */
 kg_print_struct (NULL, &kh_unit, hm, hmct_stc);
-PUTW (hm + HM_AKA + 000, 0);                            /* ACKs path A - low word */
-PUTW (hm + HM_AKA + 002, 0);                            /* ACKs path A - high word */
-PUTW (hm + HM_NKA + 000, 0);                            /* NAKs path A - low word */
-PUTW (hm + HM_NKA + 002, 0);                            /* NAKs path A - high word */
-PUTW (hm + HM_NRA + 000, 0);                            /* No response path A - low word */
-PUTW (hm + HM_NRA + 002, 0);                            /* No response path A - high word */
-
-PUTW (hm + HM_AKB + 000, 0);                            /* ACKs path B - low word */
-PUTW (hm + HM_AKB + 002, 0);                            /* ACKs path B - high word */
-PUTW (hm + HM_NKB + 000, 0);                            /* NAKs path B - low word */
-PUTW (hm + HM_NKB + 002, 0);                            /* NAKs path B - high word */
-PUTW (hm + HM_NRB + 000, 0);                            /* No response path B - low word */
-PUTW (hm + HM_NRB + 002, 0);                            /* No response path B - high word */
-
-PUTW (hm + HM_DGD + 000, 0);                            /* Discarded Datagrams - low word */
-PUTW (hm + HM_DGD + 002, 0);                            /* Discarded Datagrams - high word */
-PUTW (hm + HM_RDR + 000, 0);                            /* Discarded RTNDATs - low word */
-PUTW (hm + HM_RDR + 002, 0);                            /* Discarded RTNDATs - high word */
+if ((GETW (hm + HM_AKA) < 0140000) || (GETW (hm + HM_AKA) >= 0160000))
+    sim_debug (DBG_WRN, &kh_dev, "A437: COUNTERS hm %o HM$BMB(HM_AKA) %o out of M.DAT band\n",
+        hm, GETW (hm + HM_AKA));
 }
 
 /* Local command to get/set virtual circuit flags */
