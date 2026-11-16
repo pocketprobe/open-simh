@@ -31,6 +31,10 @@
 
 /* K.sdi control area */
 
+#define KS_SVC_TICK     25000                           /* A447: the ks's own service timer -
+                                                           instructions between services (the
+                                                           KH_SVC_TICK precedent, hsc_kh.c:86;
+                                                           the card-proper cadence) */
 #define KS_7SM          0040
 #define KS_7SC          0040
 #define KS_7FL          0036
@@ -703,10 +707,25 @@ if (act == K_RUN) {
         return SCPE_OK;
     if (kg_new < 0100000)                              /* A295: no home -> do not arm */
         return SCPE_OK;
-    sim_clock_coschedule (&ks_unit[0], tmxr_poll);      /* activate */
-    sim_clock_coschedule (&ks_unit[1], tmxr_poll);      /* activate */
-    sim_clock_coschedule (&ks_unit[2], tmxr_poll);      /* activate */
-    sim_clock_coschedule (&ks_unit[3], tmxr_poll);      /* activate */
+    /* A447: THE KS'S OWN TIMER (gen-374, Dana's ks-tick steer - the
+       root-dig's centerpiece, receipted).  The coschedule-with-tmxr_poll
+       NEVER FIRED: the 377 film's KS lane = four startup lines, ZERO
+       service after the resurrection - the door-nobody-knocks shape
+       (the service's tail re-arm never ran because the initial event
+       never elapsed).  THE ERA'S KS = EVENT-DRIVEN ABSOLUTE ACTIVATIONS
+       (the eb6b4c6 source: the A306-era sim_activate_abs triggers);
+       ours swapped those for the mux-poll coschedule and then A306
+       lawfully removed the wake - leaving NOTHING.  THE KH PRECEDENT:
+       hsc_kh.c's sim_activate_abs(kh_unit, KH_SVC_TICK) - its own
+       instruction-count timer, re-armed first every service (the
+       A202/A209/A250 lineage, the card-proper cadence, 25000).  The
+       ks gets the same treatment; the BODY is A306-safe by
+       construction (the DRAT no-op path + the gated A443 ask lane +
+       the A446 breath check - nothing consumes uninvited). */
+    sim_activate_abs (&ks_unit[0], KS_SVC_TICK);        /* the card-proper cadence */
+    sim_activate_abs (&ks_unit[1], KS_SVC_TICK);        /* activate */
+    sim_activate_abs (&ks_unit[2], KS_SVC_TICK);        /* activate */
+    sim_activate_abs (&ks_unit[3], KS_SVC_TICK);        /* activate */
     }
 else {
     sim_debug (DBG_TRC, &ks_dev, "K.sdi %d halt at %o\n", req, (uint16)inst_pc);
@@ -1572,6 +1591,61 @@ HDIB *dib = (HDIB *) dptr->ctxt;
 uint32 ks = dib->cma;                                   /* K.sdi control area */
 uint32 ksa, cq, dc;
 
+/* A446 v2: THE DISK-LIST POST (gen-373, Dana's "we as the adapter are
+   supposed to post the disk list" - the adapter's completion in the
+   era's grammar).  THE DEMAND (the FW's own code, era-sealed): the
+   registering pass polls the staging queue 037764 with a LOCKED window
+   read at pc 11352 (era cmemwr_eb6d.log:4466928: it reads 013173 and
+   chains to the drive scan -> the drives-known install -> the MSCP
+   bring-up -> the KSA anchors -> the units known; ours reads 000000
+   and legally no-ops - "No Disk units found").  THE ARITHMETIC SEAL:
+   013173 = 054754>>2 - the era's cell value IS a completion-item
+   form; the deposit = kg_send(037764, 054754), the queue whose window
+   descriptor is 7775 (7775<<2 = 037764).  The companion scan cell:
+   054760 <- (cma+060)>>2 (the era's 033240 - the drive record the FW
+   itself stages via windowed writes at cma+060, film: CMEM wr 0155100
+   = 031110; computed, not hardcoded).  THE ELIMINATION (the 375/376
+   films): the FW's CPU never posts it (no window loads in the era
+   gap, no STD writes, the A445 cache arm changed nothing); our C-side
+   never wrote it (KGWW = 0); the era's port = the only writer class
+   left - its ks was EVENT-DRIVEN (stage -> wake -> service ->
+   complete).  THE v1 RACE (the 376 film's receipt): the record staged
+   @17.006644M, the resurrection set cma @17.006699M - FIFTY-FIVE
+   COUNTS LATER: a write-moment wake in ks_poll loses by design (cma
+   = 0 at the write, the band matches nothing, and the record band is
+   never written again).  v2 = the BREATH check: race-free - whenever
+   the world is ready (the home set, the record's head staged non-
+   poison, the queue empty), post ONCE.  THE A306 LAW HOLDS: consumes
+   nothing, touches no fork block - a pure completion (the A438
+   grammar's class, the A303 no-duplicate guard). */
+{
+static int a446_done = 0;
+static uint32 a447_breaths = 0;
+uint32 rec;
+a447_breaths++;                                        /* A447: THE BREATH WITNESS - the
+                                                          service-alive receipt (the 377/378
+                                                          films' lesson: a silent service is
+                                                          indistinguishable from a dead one;
+                                                          one line per breath, the guard world
+                                                          rides along) */
+if (!(a447_breaths & 0xFF))                            /* every 256th breath - the volume valve */
+    sim_debug (DBG_SDI, dptr,
+        "A447: breath %u unit %d: ks=%06o q37764=%06o rec=%06o done=%d\n",
+        a447_breaths, (int) port, ks, GETW (037764), GETW (ks + 040), a446_done);
+if (!a446_done && ks && (GETW (037764) == 0)) {
+    rec = GETW (ks + 040);                              /* the drive record's staged head (0o40: 0o155040+0o40 = 0o155100 - the morning's 0o60 = an octal slip, the era's 033240 = (cma+0o40)>>2 the cross-check that catches it) */
+    if ((rec != 0) && (rec != 0146314) && (rec != 0031463)) {
+        kg_send (037764, 054754);                       /* the era's completion: the cell
+                                                           receives 054754>>2 = 013173 */
+        PUTW (054760, (ks + 0140) >> 2);                 /* the scan pointer = the era's 033240: (ks+0o140)>>2 - S0, the first DRIVE STATE AREA - the disk list = the four S-areas (the era's walk 033241-033245 = S0-S3, the four drives) */
+        a446_done = 1;
+        sim_debug (DBG_SDI, dptr,
+            "A446: DISK-LIST POST - record staged at %06o (head %06o): queue 037764 <- %06o (era 013173), scan 054760 <- %06o (era 033240)\n",
+            ks + 040, rec, GETW (037764), GETW (054760));
+        }
+    }
+}
+
 ksa = ks + KS_S0 + (port * 16);                         /* drive state area */
 if (GETW (ks + KG_RSL) == 0) {                          /* test started? */
     PUTW (ks + KG_RSL, 1);                              /* KG$RSL - result of self test */
@@ -1628,7 +1702,10 @@ else {
     ks_process_drat (uptr, ks, port);                   /* process DRAT queue */
     }
 kg_svc (uptr);
-sim_clock_coschedule (uptr, tmxr_poll);                 /* reactivate */
+sim_activate_abs (uptr, KS_SVC_TICK);                   /* A447: the card-proper cadence
+                                                           re-arms first every service (the
+                                                           kh idiom; the coschedule never
+                                                           fired - see the init-site note) */
 return SCPE_OK;
 }
 
