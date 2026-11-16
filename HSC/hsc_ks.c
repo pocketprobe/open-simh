@@ -1124,34 +1124,15 @@ for (int j = 0; j < 20; j++) {
     kg_print_struct (NULL, uptr, dc, dc_stc);
 
     rsp = GETP (dc + DC_RSB);                           /* get response buffer */
-    /* A281: THE RSB CONTRACT.  The FW's GET STATUS DCBs carry real
-       PUTP-encoded response pointers (e.g. 11354<<2 = the DC's own
-       IRT at dc+DC_IRT) - those decode and work.  But the GET
-       COMMON/SUBUNIT DCBs carry SMALL RSBs (the ladder: 3, 031,
-       057, 105 / 133, 200, 226, 254), which GETP<<2 maps to CM
-       12..0o1250 - the FW's OWN low-CM pointer table + KI zone
-       (gen 155's A280 LOW ledger: our response bytes sprayed at CM
-       12+, then the FW's builder (pcs 144452/144454) ZEROES and
-       REBUILDS the table right over them - the sprayed responses
-       DESTROYED, the table corrupted in the window).  A281 v1 tried
-       an FCB-queue route - gen 156 proved the queue is never staged
-       (zero A281 lines, silent fallback, spray continued).
-       A281 v2 - THE DU$ ROUTE: the small RSB = a PUTP-encoded offset
-       RELATIVE TO THE DC's DATA-UNIT POINTER (DC$DUC, the raw CM
-       pointer to the drive-unit structure): the drive
-       characteristics belong IN THE DU$ - the task's whole world is
-       the DU$ (its dispatch gifts: R2 = 043000 = the DUC, R3 = 043066
-       = a cell INSIDE the first COMMON response block if written at
-       DUC + 3<<2 = 043012).  The response goes at DUC + rsb. */
-    {
-    extern uint32 ks_rsp_route (uint32 rsp, uint32 dc);
-    uint32 rsp2 = ks_rsp_route (rsp, dc);
-    if (rsp2 != rsp) {
-        sim_debug_unit (DBG_SDI, uptr,
-            "A281: small RSB rsp %06o (dc %06o) -> DU$ %06o\n", rsp, dc, rsp2);
-        rsp = rsp2;
-        }
-    }
+    /* A281 RETIRED (gen-367, with the ask lane's restoration): the DU$
+       rsp-route was born of the anchor-eat era - when kg_receive
+       misconsumed the fork blocks, the DCBs it "answered" carried small
+       RSBs that GETP<<2 sprayed over the FW's low-CM pointer table.  The
+       root-dig's era decode: the REAL DCBs (staged by the MSCP at the
+       DHD/DTL anchors) carry genuine PUTP-encoded RSBs - the era's plain
+       form (era hsc_ks.c:1060, rsp = GETP(dc+DC_RSB), no route) is the
+       contract.  The misroute is dead code while the lane sleeps; with
+       the lane awake it would be a lie. */
     opc = GETW (dc + DC_STA);
     rsz = 0;
     switch (opc & 0177400) {
@@ -1176,7 +1157,45 @@ for (int j = 0; j < 20; j++) {
     fct = GETW (dc + DC_FCT);
     fct = fct - rsz;
     PUTW (dc + DC_FCT, fct);                            /* set response length */
-    kg_send (cq, dc);                                   /* send to completion queue */
+    /* A444v2: THE BANK-AWARE HEAD REPAIR (gen-369).  v1 never fired - the
+       mid-hang park's live receipts: the 0CQ target (CM 111524) reads
+       000000 (not either poison literal - guard 1's honest refusal; the
+       builder's sweep zeroed it), and the ECB block (015032-015036) reads
+       ALL POISON while the film shows the handler writing 020600 to 15034
+       x2062 - THE WRITES AND THE CELL DISAGREE.  THE LAYER (the A308b
+       law, hsc_mem.c:1190-1195): hsc_RdMemW/hsc_WrMemW apply the PCSR
+       bank swaps INSIDE (CM: pa += CMEMSIZE>>1 on PCSR_CBK) - the FW's
+       ECB accesses ride the window -> the pa accessors -> the SWAPPED
+       array view; the camera prints the bank-NORMALIZED pa (so the film
+       cannot tell the banks apart); and the raw C-side GETW/PUTP read
+       the UNSWAPPED view.  If the handler's context carries CBK, its ECB
+       lives at +0o200000 words and v1 (and its repair write!) touched
+       the empty twin.  v2: the witness prints the whole guard world
+       every ask round (cbk/bank/cqval/head/link - the instrument AND the
+       build reporter); the never-live class widens to ZERO-or-poison
+       (the live truth); the head read, the link check, and the repair
+       write all go through the bank-adjusted address - the same view the
+       FW's own accesses answer.  The A259/A409 tradition and the A303
+       no-duplicate law carry over unchanged. */
+    {
+    extern int32 PCSR;                                  /* the per-file extern law (hsc_io.c:132's idiom) */
+    uint32 bank = (PCSR & PCSR_CBK) ? (CMEMSIZE >> 1) : 0;
+    uint32 cqval = GETW (cq);
+    uint32 ecb_head = GETW (015034 + bank);
+    uint32 head_lnk = (ecb_head > 1) ? GETW ((ecb_head << 2) + bank) : 1;
+    sim_debug_unit (DBG_SDI, uptr,
+        "A444v2: ask round - cbk=%o bank=%o cq=%o cqval=%o head=%o lnk=%o dc=%o\n",
+        (PCSR & PCSR_CBK) != 0, bank, cq, cqval, ecb_head, head_lnk, dc);
+    if (((cqval == 0) || (cqval == 0146314) || (cqval == 0031463)) &&
+        (ecb_head > 1) && (head_lnk == 0)) {
+        PUTP (015034 + bank, dc);                       /* the era's token, the FW's bank */
+        sim_debug_unit (DBG_SDI, uptr,
+            "A444v2: HEAD REPAIR - bank=%o ECB015034 <- %o (was %o)\n",
+            bank, GETP (dc), ecb_head);
+        }
+    else
+        kg_send (cq, dc);                               /* the normal path */
+    }
     }
 }
 
@@ -1583,6 +1602,29 @@ else {
        frame") resumed from registers WE had corrupted.  Every
        KSA-region write and dequeue is GONE; the KS keeps only the
        DRAT path (KG+0000-0037, the documented K-chip interface). */
+    /* A443: THE ASK LANE RESTORED (gen-367, the root-dig's verdict).  The
+       A306 amputation cut the ONLY lane that ever carried disk asks: the
+       era's ks_process_dcb, consuming the MSCP's DHD/DTL anchors
+       (KSA+4/+6) - the era's SHOW DISK items answered on it
+       synchronously.  The dig's exoneration: kg_receive(ksa+KSA_DHD) was
+       the DESIGNED consumption (era hsc_ks.c:1056-1085 - dequeue, rsp =
+       GETP(dc+DC_RSB) PLAIN, the builders, kg_send(GETP(dc+DC_0CQ), dc) -
+       the A438 grammar); the A306 crimes were ks_notify reading the fork
+       LINK (+0) as a pointer (era :711-734 - STAYS DEAD), the KSA write
+       trigger racing the FW's staging (era :702-706 - STAYS CUT), and the
+       A281 DU$ rsp-route (STAYS RETIRED below).  The cell law: +0/+2/+12
+       = the exec's fork grammar (NEVER touch - the A306 law holds); +4/+6
+       = the asks (consume, self-gating: the era's exec leaves them 0
+       until the MSCP stages them); +0o16 = the IND lock (READ-ONLY gate,
+       the era's own :1449).  Film receipts: the era staged the anchors at
+       pcs 53006/53012 (0155206/0155204 = 011344, the 3-round retry) +
+       IND unlock at 53040 (cmemwr_eb6d.log); the modern films stage the
+       fork blocks ONLY (108 writes, 7.98-16.50M, ZERO anchors) while the
+       MSCP server parks in its EMT-60 watch (pc 11466 x7278, 19.01M to
+       the film's end) - the asks never come because nothing answers the
+       boot round.  This lane is the boot round's answerer. */
+    if ((GETW (ksa + KSA_DHD) != 0) && !Q_LOCKED (ksa + KSA_IND))
+        ks_process_dcb (uptr, ks, port);                /* the era's ask lane */
     ks_process_drat (uptr, ks, port);                   /* process DRAT queue */
     }
 kg_svc (uptr);

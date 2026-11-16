@@ -331,6 +331,71 @@ if ((((uint32) (pa & ~1)) >= 0124110) && (((uint32) (pa & ~1)) <= 0124137)) {
         sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (PLANT3): %07o = %0*o at %o\n",
             iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
     }
+/* A439: THE WAITER'S WINDOWS (gen-365, the SHOW DISK hang). The era decode:
+   SETSHO's item-wait loop (live from the eb6b4c6 corpse, VA 111442+) polls
+   the SUBL world-counter @#142026 (the D6 window, KDPAR6=UDPAR6=0240 ->
+   PM 026026), spinning while its delta from a snapshot stays < 0o74; the
+   heartbeat = the exec clock ISR's tail (TIMEADD, exec_full.lst:2490-2494):
+   DEC @#7750 / MOV #5 / ADD #1,@#142026 / ADC @#142030 every 5th tick.
+   The modern hang: 2278 clock takes, the counter frozen, the loop spins
+   ~104s into the SETSHO-F timeout IOT.  THE QUESTION THIS FILM ANSWERS: do
+   the ADD's writes happen (and the task reads stale), does the 7750 gate
+   starve them, or do they land elsewhere?  Two windows:
+   (a) TICK = PA 026012-026040, WR ONLY - the loop POLLS this band in a
+       tight spin (a rd window would print ~a million lines in the hang and
+       carry no news; the live disasm already proves the reads).  A beat =
+       "PMEM wr (TICK): 026026 = ... at 15316"; TICKRELOAD @26016 and the
+       coarse pair @26032/26034 ride along.
+   (b) TICKGATE = PA 007734-007760, rd+wr - the ISR's own state: CLKQHEAD
+       @7740, the walk stash @7742, the prescalers 7750/7752, CLKTICKS
+       @7754 (volume ~ a line per tick).  The healthy refs (the era corpse):
+       7750=0o22, 7752=0o104074, CLKQHEAD=0o4737.  Observation only. */
+if ((((uint32) (pa & ~1)) >= 026012) && (((uint32) (pa & ~1)) <= 026040) && iswr) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM wr (TICK): %07o = %0*o at %o\n",
+            pa, w, data, (uint16)inst_pc);
+    }
+if ((((uint32) (pa & ~1)) >= 007734) && (((uint32) (pa & ~1)) <= 007760)) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (TICKGATE): %07o = %0*o at %o\n",
+            iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
+    }
+/* A440: THE WAKE-CELL WINDOWS (gen-366, the DEMON decode's verifier). The
+   dig + the live corpse: the item IS posted (PM 24015 bit 0o100 = SET, the
+   descriptor 26274 = 003242 written) while DEMON (the resident dialog
+   daemon, the wait engine at VA 0o111442+) spins past it - the A441
+   bus-watcher fix (hsc_cch_WrW/WrB) makes the writer's post visible to the
+   cached reader; these windows film WHO writes the wake cells and with
+   what CSR special state (LCK/CIE/NMA printed on every line - the
+   special-cycle tell): (a) WAKE = PM 024010-024020: the budget byte
+   @24014 + the ready byte @24015 (bit 0o100 = "item ready in window");
+   (b) WAKED = PM 026270-026276: the item's window descriptor @142274.
+   WR ONLY (DEMON's reads = the spin = ~a million lines in a hang; the
+   disasm already proves them). */
+if ((((uint32) (pa & ~1)) >= 024010) && (((uint32) (pa & ~1)) <= 024020) && iswr) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM wr (WAKE): %07o = %0*o at %o [sp=%o]\n",
+            pa, w, data, (uint16)inst_pc, PCSR & (PCSR_LCK | PCSR_CIE | PCSR_NMA));
+    }
+if ((((uint32) (pa & ~1)) >= 026270) && (((uint32) (pa & ~1)) <= 026276) && iswr) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM wr (WAKED): %07o = %0*o at %o [sp=%o]\n",
+            pa, w, data, (uint16)inst_pc, PCSR & (PCSR_LCK | PCSR_CIE | PCSR_NMA));
+    }
+/* A442: THE TRUE-GATE WINDOW (gen-366's rider, the masker dig's target).
+   The clock prescaler's home is UNRESOLVED: the ISR's DEC @#7750 never
+   films at PM 007750 (identity, UDPAR0=0 - the TICKGATE window was armed
+   and silent for it) nor can PM 0131750 be it (the KDPAR0=0o1240 arm -
+   byte-identical "static" values in BOTH corpses, healthy-era and hung).
+   This window watches the KDPAR0-resolved band rd+wr; the DEC/MOV#5/ADD
+   pcs (15302/15310/15316) appearing HERE name the home; continued silence
+   + the ADD still firing at PM 26026 = the map answer is a third place
+   (the dig's call). */
+if ((((uint32) (pa & ~1)) >= 0131734) && (((uint32) (pa & ~1)) <= 0131762)) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (TGATE2): %07o = %0*o at %o\n",
+            iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
+    }
 if (iswr) {
     uint32 pc = (uint16) inst_pc;
     if (((pc >= 011400) && (pc <= 014000)) ||
@@ -1349,6 +1414,17 @@ if (!hsc_cch_cacheable (pa)) {
         return;
         }
     hsc_WrMemW (pa, data);
+    /* A441: THE BUS-WATCHER LAW (gen-366, the SHOW DISK hang's cure).  A
+       special-cycle (LCK/CIE/NMA) write reaches the bus and PM but the
+       early return skipped the line handling entirely - leaving a reader's
+       earlier-filled valid line STALE forever.  The gen-365/366 receipts:
+       the MSCP server's item post lands in PM (corpse: PM 24015 bit 0o100
+       SET, the descriptor 26274 = 003242) while DEMON (VA 0o111442+) spins
+       past it serving its dead line - the era (eb6b4c6, pre-cache) works.
+       The real cache watches the bus at word grain (the A322 law): ANY
+       bus write, special or not, kills the affected line.  (The A333 diag
+       arm above is exempt - its ALLOCATION is the law there.) */
+    hsc_cch_inval (pa);
     return;
     }
 key = hsc_cch_key (pa);
@@ -1359,6 +1435,11 @@ r = hsc_cch_ref (key, 1, 0, data & 0177777, 0);          /* the verdict + the Ta
                                                            inside; the returned code is unused */
 hsc_WrMemW (pa, data);                                  /* the bus write ALWAYS happens:
                                                            write-through / memory-only */
+if (r < 0)                                              /* A441: a bypass/force-miss write
+                                                           (r == -1) merges nothing - the same
+                                                           bus-watcher law: no write may leave
+                                                           a live stale line behind */
+    hsc_cch_inval (pa);
 (void) r;
 }
 
@@ -1373,6 +1454,8 @@ if (hsc_cch_probe) {
     }
 if (!hsc_cch_cacheable (pa)) {
     hsc_WrMemB (pa, data);
+    hsc_cch_inval (pa);                                 /* A441: the bus-watcher law, byte arm -
+                                                           see hsc_cch_WrW for the receipts */
     return;
     }
 key = hsc_cch_key (pa);
@@ -1381,6 +1464,8 @@ r = hsc_cch_ref (key, 1, 1, data & 0377, 0);             /* Table 9-7: a byte wr
                                                            allocates; a byte write HIT merges
                                                            into the held word (write-through) */
 hsc_WrMemB (pa, data);
+if (r < 0)                                              /* A441: bypass/force-miss write */
+    hsc_cch_inval (pa);
 (void) r;
 }
 
