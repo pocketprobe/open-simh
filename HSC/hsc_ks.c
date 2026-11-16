@@ -1010,6 +1010,17 @@ uint16 ks_cmd (UNIT *uptr, uint32 cmd, uint32 rsp)
 {
 uint8 opc = GETB (cmd);                                 /* get SDI opcode */
 uint16 rsz = 0;
+/* A451: THE RESPONSE WITNESS (gen-378).  The 385 ask cycle ran complete
+   (the KS STRUCT + KGWW receipts) but left an anomaly: the DCB's RSB
+   field = 000003 -> rsp = 3<<2 = CM 0o14 (the FW's ATTENTION-MAILBOX
+   block - the CIE ring's own cells, hsc_mem's rd+wr arms!), rsz came
+   back 0o30, and NO response writes appeared in the KGWW burst - the
+   response's content/destination question rides the next film.  This
+   prints the ask's shape (opcode, buffer words, response target) at
+   entry and the rsz at exit; ks_cmd is rare (one per ask) - no valve. */
+sim_debug_unit (DBG_SDI, uptr,
+    "A451: ks_cmd opc=%o cmd=%06o rsp=%06o (w0=%06o w1=%06o)\n",
+    opc, cmd, rsp, GETW (cmd), GETW (cmd + 2));
 
 switch (opc) {
     case 0x81:                                          /* CHANGE MODE */
@@ -1099,6 +1110,8 @@ for (int i = 3; i < (rsz << 1); i = i + 2)
    harmless - which is why the crash tracked the SUBUNIT-response era.
    Write ONLY the tag byte; the data byte stays what the builder wrote. */
 PUTB (rsp + ((rsz - 1) << 1) + 1, 0xB2);                /* end of frame tag only */
+sim_debug_unit (DBG_SDI, uptr,                          /* A451: the exit half (see the entry note) */
+    "A451: ks_cmd done opc=%o rsz=%o rsp0=%06o\n", opc, rsz, GETW (rsp));
 return rsz;
 }
 

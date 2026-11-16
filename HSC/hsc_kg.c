@@ -556,6 +556,25 @@ void kg_send (uint32 q, uint32 itm)
 {
 uint32 qh, qt, qn, qf, tq, sq, mask, pcb, i;
 
+/* A451: THE WAITER WITNESS (gen-378, the ask-cycle verdict's follow-on).
+   The 385 film sealed the ask cycle COMPLETE: dequeue (KGWW 155204/06=0,
+   045620=0) -> the KS STRUCT print -> the FCT write (045626=0, rsz=030)
+   -> THE COMPLETION POSTED (KGWW 053744/053746 = 011344 = the DCB's PUTP
+   form) - and the item then sat UNCONSUMED forever (zero FW traffic at
+   053744 in the whole film): no waiter was ever parked (the queue's prior
+   head read 0, not the waiter mark 1), so the era's waiter-interrupt
+   (qh==1 -> SET_INT(CB4-7), this function's own 580-block, verbatim from
+   the era) never rang, the bell consumer (pcs 10252/10320) never ran,
+   and the walker's node never got its bit 15.  This witness films EVERY
+   C-side send's prior queue state (head/tail, pre-GETP forms) - the
+   next run answers globally whether ANY round in our world ever parks
+   the waiter mark, and the ring line (inside the qh==1 block below)
+   fires its receipt if one ever does.  C-side sends are rare (dozens
+   per run) - one line each, no valve needed. */
+sim_debug (KG_DBG_TRC, &pio_dev,
+    "A451: kg_send q=%06o itm=%06o pre-head=%06o pre-tail=%06o\n",
+    q, itm, GETW (q), GETW (q + 2));
+
 if ((q >= 0155040 && q <= 0155377) ||
     (q >= 0045620 && q <= 0046375) ||
     (q >= 0043000 && q <= 0043100))                     /* A305: the enqueue detail */
@@ -579,6 +598,20 @@ if (Q_LOCKED (q + Q_HEAD)) {
 qh = GETP (q + Q_HEAD);
 if (qh == 1) {                                          /* software process waiting on queue */
     qh = 0;
+    sim_debug (KG_DBG_TRC, &pio_dev,                    /* A451: THE RING - the waiter-
+                                                           interrupt's receipt (a parked PCB
+                                                           answered; see the head note).
+                                                           gen-379: + the MASK receipt - the
+                                                           386 film's ring raised its CB line
+                                                           into the unsearched set (the
+                                                           int_internal gap, A452) with no
+                                                           film of WHICH line the waiter's
+                                                           mask chose; the mask word
+                                                           (q - Q_SRVC) names it: 010=CB7
+                                                           (vec 0134, the KINIT-armed cell!),
+                                                           004=CB6, 002=CB5, 001=CB4 */
+        "A451: RING q=%06o itm=%06o mask=%06o flags=%03o - waiter parked, CB-mask path entered\n",
+        q, itm, GETW (q - Q_SRVC), GETB (q - Q_FLGS));
     qf = GETB (q - Q_FLGS);                             /* get queue flags */
     pcb = GETW (q + Q_WTHD);
     if (qf & FLGS_IQ) {                                 /* interrupt queue */

@@ -74,8 +74,40 @@ static const int32 pirq_bit[7] = {
 
 static const int32 int_internal[IPL_HLVL] = {
     0,             INT_INTERNAL1, INT_INTERNAL2, INT_INTERNAL3,
-    INT_INTERNAL4, INT_INTERNAL5, INT_INTERNAL6,
-    INT_INTERNAL7 | INT_KCI                         /* A160b: + the K.ci device line */
+    INT_INTERNAL4 | INT_CB4,                        /* A452: THE CB QUARTET JOINS THE
+                                                       SEARCHED SET (gen-379).  The 386
+                                                       film's RING receipt: kg_send met a
+                                                       parked waiter (A451: pre-head=1 on
+                                                       the server's completion queue
+                                                       053744) and entered the CB-mask
+                                                       path (SET_INT(CB4-7) per the
+                                                       waiter's mask, kg_send's 580-block,
+                                                       verbatim from the era) - and the
+                                                       line was NEVER taken: this custom
+                                                       get_vector searches only
+                                                       int_req & int_internal[], and the
+                                                       stock masks (INT_INTERNAL4..7 =
+                                                       PIRn/CLK only - pdp11_defs.h) never
+                                                       included INT_CB4-7.  EVERY CB RING
+                                                       IN THE MACHINE'S HISTORY WAS RAISED
+                                                       INTO AN UNSEARCHED LINE (the era's
+                                                       mask = the same gap, verbatim at
+                                                       eb6b4c6e hsc_io.c:55 - never-built,
+                                                       not a regression).  THE LAW: TM
+                                                       Table 7-22 - PORT-initiated CB
+                                                       interrupt cycles DELIVER (the
+                                                       K.pli rang CB pri-7 unprompted,
+                                                       Table 7-5); the vectors VEC_CB4-7
+                                                       = 0120/0124/0130/0134 are
+                                                       registered in build_dib_tab - and
+                                                       0134 is the one the FW's KINIT
+                                                       armed (the banked "vec=134 = 1"
+                                                       take, the 364 film's canary).  The
+                                                       A160b KCI line got its mask seat;
+                                                       the quartet now gets its four. */
+    INT_INTERNAL5 | INT_CB5,
+    INT_INTERNAL6 | INT_CB6,
+    INT_INTERNAL7 | INT_KCI | INT_CB7                /* A160b: + the K.ci device line */
     };
 
 /* I/O page lookup and linkage routines
@@ -236,18 +268,26 @@ for (i = IPL_HLVL - 1; i > nipl; i--) {                 /* loop thru lvls */
 #include "hsc_kg.h"
 extern DEVICE kh_dev;
 #define DBG_CWIN_TRC KG_DBG_TRC
-            if ((i == 7) && (j == INT_V_KCI))
-                sim_debug (DBG_CWIN_TRC, &kh_dev,
-                    "A208b: BR7 take -> vec %o at ipl %d\n",
-                    int_vec[7][INT_V_KCI], nipl);
-            else
-                sim_debug (DBG_CWIN_TRC, &kh_dev,
-                    "A208b: take lvl %d bit %d -> vec %o at ipl %d\n",
-                    i, j, int_vec[i][j], nipl);
 #endif
             if (int_ack[i][j])
                 vec = int_ack[i][j]();
             else vec = int_vec[i][j];
+            /* A208b v4 (gen-379): the print now shows the DELIVERED
+               vector (post-ack) - the v2/v3 print read int_vec BEFORE
+               the ack override and filmed 3408 phantom "vec 0" takes
+               in the 386 run while the dispatches landed fine right
+               after them (the A208d receipts); the instrument bug,
+               owned and fixed. */
+#ifdef HSC
+            if ((i == 7) && (j == INT_V_KCI))
+                sim_debug (DBG_CWIN_TRC, &kh_dev,
+                    "A208b: BR7 take -> vec %o at ipl %d\n",
+                    vec, nipl);
+            else
+                sim_debug (DBG_CWIN_TRC, &kh_dev,
+                    "A208b: take lvl %d bit %d -> vec %o at ipl %d\n",
+                    i, j, vec, nipl);
+#endif
             return vec;                                 /* return vector */
             }                                           /* end if t */
         }                                               /* end for j */

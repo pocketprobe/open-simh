@@ -1557,8 +1557,23 @@ switch (rg) {                                           /* decode pa<2:1> */
                     sim_activate (&fl_unit[unitno], FL_WAIT);
                     }
                 }
-                cmd = data & FLCSR_CS;
-            fl_last_ctype = (cmd >> 6) & 03;            /* A399: the WD type field for the S2 class-context */
+            }
+        /* A448: THE COMMAND DISPATCH LEAVES THE MOTOR GATE (gen-375, the
+           382 film's verdict).  The loader's mid-run read: CSR wr 0320 at
+           pc 41142 @DBG 30.40M - the WD read command byte, ME (0001000)
+           CLEAR (the motor still spinning from the earlier era; the FW
+           issues mid-run reads without re-strobing ME) - and the command
+           fell into the ME gate's else-silence: ZERO fl_ activity for the
+           50M counts to the film's end, the loader polling its VA-1002
+           completion flag forever ("KMON-F Program Already Executing", the
+           parked spin at 5216-5226).  THE REAL CONTROLLER: the command
+           register EXECUTES regardless of the motor bit - ME is the
+           spindle output, not a dispatch gate; an unready disk answers
+           with error STATUS, never silence (the WD/TM 11.7 family).  The
+           ME-edge logic above stays motor-gated; the command path now
+           dispatches unconditionally. */
+        cmd = data & FLCSR_CS;
+        fl_last_ctype = (cmd >> 6) & 03;                /* A399: the WD type field for the S2 class-context */
             if ((cmd >> 4) == 015) {                    /* force interrupt? */
                 sim_cancel (&fl_unit[0]);               /* terminate any commands in the */
                 sim_cancel (&fl_unit[1]);               /* controller's busy domain (TM 11.7.4.4) */
@@ -1626,7 +1641,6 @@ switch (rg) {                                           /* decode pa<2:1> */
                 fl_csr = fl_csr | FLSTS_BSY;            /* set busy */
                 sim_activate (&fl_unit[unitno], FL_WAIT);
                 }
-            }
         return SCPE_OK;
 
     case 001:                                           /* MADR0 */

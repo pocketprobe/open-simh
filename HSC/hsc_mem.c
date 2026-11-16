@@ -1236,6 +1236,58 @@ int r;
 int take = 1;
 int pf = hsc_cch_fetch | hsc_cch_pend;                  /* A321b: the stream tag, incl. the
                                                            mode-27 one-shot */
+/* A449: THE GATE CAMERA (gen-376, Dana's "the cache is only enabled
+   later, after the test" + "put some cameras on it").  The loader's
+   queue gate: TST @#020630 at pc 041110 (exec listing) - zero takes
+   the BARE terminator path (the 320 + the mark + the consumer's
+   eternal poll: the 383 film's whole stall).  THE QUESTION this
+   camera answers in one line: what does the cell TRULY hold at the
+   moment of the TST?  The branch's filmed outcome is the other half
+   of the comparison: fresh-nonzero + bare-path-taken = THE STALE
+   LINE (Dana's cache hypothesis - the raw-write door's conviction);
+   fresh-zero + bare-path = the honest empty queue (the upstream
+   staging fork).  Prints the resolved pa, the fresh array value, and
+   the cache's own state (CCR, the PDR<15> bypass latch). */
+if (((uint16) inst_pc) == 041110) {
+    extern uint16 *M;                                   /* pdp11_cpu.c's PM array */
+    uint16 fresh = ADDR_IS_PMEM (pa) ? M[pa >> 1] :
+                   (ADDR_IS_CMEM (pa) ? CM[pa >> 1] : 0);
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev,
+            "A449: GATE TST pc=41110 pa=%o fresh=%06o CCR=%06o byp=%o (bare-path taken = STALE; clean-zero = upstream)\n",
+            pa, fresh, CCR & 0177777, hsc_cch_byp);
+    }
+/* A450: THE POLL WITNESS (gen-377, the sequencer dig's instrument).
+   The 384 film's spawn chain: the engine consumed its one message
+   (gate 020630, pa 0144630, fresh=000066 @DBG 27392953) -> the
+   EMT-64 send (pc_was=41134, trapnum 9) -> the engine's own
+   block-receive at its loop head (pc_was=40024) -> THE SPAWN: the
+   window-set copy + USER-RTI at=10124 pc=5226 psw=140000 with
+   r1=r5=160760 (the DPB) and the ring's tokens on the stack
+   (13174, 11344) - the task that then polls VA 1002 forever (the
+   382/384 parks at PC 5216/5226) while its DPB reads blanks (all-
+   177777, the 382 corpse) and its flag never sets.  This witness
+   prints the stalled world every 4096th access from the loop's
+   land (pc 05200-05240): the resolved pa is SELF-LOCATING (the
+   loop's operand pas arrive here whatever the live map holds),
+   plus the three keyed cells (gate 0144630, flag 0665002 under
+   the spawn's UDPAR0=006640, DPB head 01006060 under UDPAR3=
+   010051 - shell-computed, the arithmetic law).  Volume-valved
+   (1 line / 4096 polls); its first fire doubles as the build
+   reporter for the whole gen (the A450 write ledger's keyed
+   cells have no guaranteed traffic of their own).  */
+{
+static uint32 a450_n = 0;
+uint16 ipc = (uint16) inst_pc;
+if ((ipc >= 05200) && (ipc < 05240) && ((a450_n++ & 07777) == 0)) {
+    extern uint16 *M;                                   /* pdp11_cpu.c's PM array (the A449 idiom) */
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev,
+            "A450: poll pc=%o pa=%o fresh=%06o gate=%06o flag=%06o dpb=%06o CCR=%06o\n",
+            ipc, pa, (ADDR_IS_PMEM (pa) ? M[pa >> 1] : 0),
+            M[0144630 >> 1], M[0665002 >> 1], M[01006060 >> 1], CCR & 0177777);
+    }
+}
 hsc_cch_pend = 0;                                       /* the latch is spent whatever comes next */
 if (hsc_cch_probe)                                      /* phantom/instrument reads = invisible */
     return hsc_RdMemW (pa);
@@ -1786,6 +1838,57 @@ if ((pa == CMEMBASE + 0144404) || (pa == CMEMBASE + 0015004) ||
                                                            film (dig-11 instrument law) */
         "A417: spine wr off=%o = %o pc=%o PCSR=%o\n",
         pa - CMEMBASE, data & 0177777, (uint16) inst_pc, PCSR);
+if ((pa == 0144516) || (pa == 0144517) ||                /* A450 (gen-378 RE-KEY): THE
+                                                           SEQUENCER'S WRITE LEDGER, word
+                                                           lane - re-aimed at the manager's
+                                                           TRUE cells after the 385 film
+                                                           decoded the whole round (the
+                                                           gen-377 keys that proved dead
+                                                           are dropped: the stash 0665002
+                                                           and the mirror-residue DPB
+                                                           forms).  The cells: 0144516/17 =
+                                                           THE MANAGER'S ANSWER-QUEUE HEAD
+                                                           (VA 020516 - EMT 4's receive
+                                                           queue; the park mark = 1 per the
+                                                           era's own qh==1 grammar; the
+                                                           43754 checker reads it: 0
+                                                           pending / 1 waiting / a pointer
+                                                           = the answer arrived); 0144626/
+                                                           27 = THE COMPANION (VA 020626 -
+                                                           the request state: 0 idle, 1
+                                                           in-flight (MOV #1,@#20626,
+                                                           pc 42310), 2-5 retries (INC,
+                                                           pc 42336), >5 = the giveup error
+                                                           0o367 (MOVB, pc 42352));
+                                                           0144670-3 = THE 177777 BLANKS
+                                                           (JSR 41440's plants, the source
+                                                           of the all-177777 DPB reads);
+                                                           0144526/27 + 0144532/33 = THE
+                                                           STATIC DPB head + its 0o62 code
+                                                           word at +4 (MOV #20526,R1; MOV
+                                                           #62,4(R1); EMT 64 - the ask);
+                                                           0664010/11 = THE WALKER'S DONE
+                                                           BIT CELL (VA 0o10, word 037777,
+                                                           server.lst:1093 'TST 4(R2); BPL
+                                                           $5216' - bit 15 set = the node
+                                                           done, the spawn's exit);
+                                                           0664022/23 = the node link (VA
+                                                           0o22 = 4, the self-loop);
+                                                           0144630/31 = THE SEQUENCE COUNTER
+                                                           (kept from gen-377: INC @#20630
+                                                           at pc 42256, CLR at 41116).
+                                                           Every write names its pc. */
+    (pa == 0144626) || (pa == 0144627) ||
+    (pa == 0144670) || (pa == 0144671) ||
+    (pa == 0144672) || (pa == 0144673) ||
+    (pa == 0144526) || (pa == 0144527) ||
+    (pa == 0144532) || (pa == 0144533) ||
+    (pa == 0664010) || (pa == 0664011) ||
+    (pa == 0664022) || (pa == 0664023) ||
+    (pa == 0144630) || (pa == 0144631))
+    sim_debug (DBG_MEMTRC, &pio_dev,
+        "A450: seq wr pa=%o = %o pc=%o PCSR=%o\n",
+        pa, data & 0177777, (uint16) inst_pc, PCSR);
 if ((pa & 0177776) == 0140000)                       /* A363 (gen-293 CAMERA): THE
                                                            SUBLBI HEADER WORD.  The gen-292
                                                            film: CIMGR (the CI manager,
@@ -1987,6 +2090,22 @@ if (((pa & 0177774) == 030) && sim_log)              /* A365: the vector cells,
                                                            applied late). */
     fprintf (sim_log, "A365: vec30 wr(b) pa=%o = %o pc=%o\n",
         pa, data & 0377, (uint16) inst_pc);
+if ((pa == 0144516) || (pa == 0144517) ||                /* A450 (gen-378 RE-KEY): byte lane -
+                                                           the giveup's MOVB #367,2(R5) and
+                                                           the walker's bit-15 BIS are byte-
+                                                           class writers; keys = the word
+                                                           lane in hsc_WrMemW */
+    (pa == 0144626) || (pa == 0144627) ||
+    (pa == 0144670) || (pa == 0144671) ||
+    (pa == 0144672) || (pa == 0144673) ||
+    (pa == 0144526) || (pa == 0144527) ||
+    (pa == 0144532) || (pa == 0144533) ||
+    (pa == 0664010) || (pa == 0664011) ||
+    (pa == 0664022) || (pa == 0664023) ||
+    (pa == 0144630) || (pa == 0144631))
+    sim_debug (DBG_MEMTRC, &pio_dev,
+        "A450: seq wr(b) pa=%o = %o pc=%o PCSR=%o\n",
+        pa, data & 0377, (uint16) inst_pc, PCSR);
 if ((pa & 0177777) == 0177776) {                    /* A251: THE PSW MIRROR - the
                                                            FW's priority writes must reach
                                                            the REAL PSW.  The FW manages
