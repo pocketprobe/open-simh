@@ -1305,6 +1305,30 @@ if (ADDR_IS_CMEM (pa)) {                                /* memory address? */
         hsc_WrMemB (pa, data);
     else
         hsc_WrMemW (pa, data);
+    /* A445: THE WINDOW-WRITE ARM OF THE BUS-WATCHER LAW (gen-372, Dana's
+       "maybe it's another caching thing?").  A441 (gen-366) taught the
+       cache's own two unmerged-write doors to invalidate; THIS door was
+       missed: the window writes go through the RAW accessors
+       (hsc_WrMemW/B - no cache layer), so a windowed bus write to a
+       cached cell leaves the line STALE.  On real hardware the cache
+       watches the CONTROL BUS at word grain (the A322 law) - and a
+       window write IS a control-bus write; the CM window is inside the
+       cache estate (A323: the gen-236 specimen + TM 9.4.1.2's "six most
+       recent CPU memory references", no PM qualifier).  THE FILMED CASE
+       (gen-374, the post-victory world): the FW stages its drive record
+       via WINDOWED writes (CWIN wr pa=16155100 = 31110, set=14, @17.278M
+       - straight to the array, cache untouched), then its post-staging
+       branch reads back through the CACHED CPU path - a silent HIT
+       returns the pre-staging line, the FW concludes "not staged", and
+       SKIPS THE QUEUE POST (the 013173 -> 37764 / 033240 -> 54760 pair
+       the registering pass at pc 11352 demands - era cmemwr_eb6d.log
+       4466928/4466931); with the pair absent, the pass legally no-ops
+       and the machine honestly reports "No Disk units found".  The era
+       control: eb6b4c6 PREDATES the CPU cache entirely - every read
+       fresh, the post always ran, the four RA82s always known.  The
+       A441 law now covers every write door: the cache's internal arms
+       AND the window path. */
+    hsc_cch_inval (pa);
     {                                                   /* A422: THE REGION-WRITE WAKE (the
                                                            kh's A208i analog, gen-362g): the
                                                            FW's window writes into the KH's
