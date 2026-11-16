@@ -2207,9 +2207,26 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
            the 000401/A201 bugcheck class dies and the datagram
            consumer completes for the first time. */
         if (cq == kh + KH_DRR) {
-            PUTP (015004, rsc);                    /* queue 0's waiter cell = the record */
+            /* A409 RETIRED (gen-371, the session-25 bell-cell decode): this
+               was the A259's twin - the same gen-118/123 unread contract
+               ("the insert IS the wake for a polled waiter: write the
+               record pointer into the WTHD, the watchdog exits when it
+               LEAVES 000001"), implemented at the DRR-tail instead of
+               kg_send.  THE FILMED TRUTH (session 25, both films + both
+               corpses): CM 015004 = the FW's PRIVATE BELL-STATE cell -
+               armed 000001, consumed 000000, cycled by the FW's own
+               consumer (pcs 10252/10320), rung via the manager's
+               CIE-armed post (pc 12130 -> CB4).  The era's port NEVER
+               touches it.  Our pointer writes (the A409's 21 in the 373
+               film, the values the ECB head-walk) are the POISON the
+               FW's disk-world manager reads at its protocol's key branch
+               (the LCK read at pc 11770: era 000001, ours 021424 ->
+               divert -> no ring -> no consumer -> the drive-detect chain
+               stillborn).  The pointer-is-the-wake theory = backwards:
+               the pointer is what BREAKS the gate.  Retired with the
+               A259 (gen-370, hsc_kg.c) - Dana's CI-unjam precedent. */
             sim_debug (DBG_TRC, &kh_dev,
-                "A409: queue-0 waiter notice (record %06o -> WTHD 015004)\n", rsc);
+                "A409 RETIRED: DRR completion (record %06o) - the bell cell left to the FW\n", rsc);
             }
         /* A421 RETIRED (gen-362o): the registry-base capture + the cb-lane
            publication are gone - the gen-362n film showed the FW staging

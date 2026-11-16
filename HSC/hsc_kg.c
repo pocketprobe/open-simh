@@ -577,7 +577,6 @@ if (Q_LOCKED (q + Q_HEAD)) {
     return;
     }
 qh = GETP (q + Q_HEAD);
-uint32 was_waiter = (qh == 1);                          /* A259: the parked-waiter case */
 if (qh == 1) {                                          /* software process waiting on queue */
     qh = 0;
     qf = GETB (q - Q_FLGS);                             /* get queue flags */
@@ -615,25 +614,30 @@ if (qh == 1) {                                          /* software process wait
 if (qh == 0) {                                          /* queue empty */
     PUTP (q + Q_HEAD, itm);                             /* set head */
     PUTP (q + Q_TAIL, itm);                             /* set tail */
-    /* A259: THE WTHD WRITE - the parked waiter's polled cell.  Gen 124:
-       the FW's park = WTHD (015004) = 000001 + HEAD = 000001 (the
-       markers); the FW's watchdog polls THE WTHD "in 5-read bursts,
-       exiting when it LEAVES 000001" (the scout's gen-118 decode)
-       - but kg_send's insert wrote only the head/tail pair, NEVER
-       the WTHD: the waiter polled forever, the 8-second EMT-14
-       timer expired, verdict 007005 - with our answer sitting ON
-       THE LANE THE WHOLE TIME (the A258 post, correct bits, correct
-       lane!).  Burke's qh==1 branch READ the WTHD as the parked PCB
-       but the wake ritual (the CB-line SET_INTs) = dead cells (the
-       flags/mask at q-1/q-4 = 0, the FW staged a plain queue) - so
-       no interrupt either.  THE HONEST CONTRACT: a post to a
-       waiter-marked queue updates the WTHD too - the insert IS the
-       wake for a polled waiter (the RQA semantics: the entry
-       appearing = the wake).  Write the record pointer; the
-       watchdog exits (the cell left the marker), the task runs,
-       dequeues the head, reads the answer. */
-    if (was_waiter)
-        PUTP (q + Q_WTHD, itm);                     /* A259: the waiter's cell = the record */
+    /* A259 RETIRED (gen-370, the session-25 root decode): the WTHD
+       write was born of gen-124's EMT-14 watchdog era on the theory
+       "the insert IS the wake for a polled waiter" - the WTHD
+       (015004) taken as the parked waiter's answer cell.  THE
+       FILMED TRUTH (the eb6d era's complete dialog vs our hung
+       world, session 25): 015004 = THE FW'S PRIVATE BELL-STATE CELL
+       - armed 000001, consumed 000000, cycled by the FW's OWN
+       consumer (pcs 10252/10320, three clean boot cycles in the
+       era), rung via the manager's CIE-armed post (pc 12130 ->
+       SET_INT(CB4)).  The era's port NEVER touches the cell (its
+       whole 12-write biography = FW pcs).  Our A259 wrote record-
+       pointer forms (0206xx/0214xx, 21 writes in the 372 film,
+       the KGWW ledger) into the bell cell; the FW's disk-world
+       manager then read the pollution at its protocol's key branch
+       (the LCK read of 015004 at pc 11770: era read 000001, ours
+       read 021424) and DIVERTED - no CIE ring, no CB4, no consumer,
+       the drive-detect chain stillborn (queue 37764 unfed, no
+       drives-known install at 155200, no MSCP bring-up, no KSA
+       anchors, the dialog dead).  The insert-is-the-wake theory =
+       an unread contract (the wake = the FW's own interrupt); the
+       era it served (the EMT-14 watchdog / A258 lane) = long
+       retired - the A438 era-grammar completions are the wake now.
+       Dana's CI-unjam precedent, the same disease class: our
+       writes into the FW's protocol cells starve its world. */
     kg_poll (q + Q_HEAD, 0);                            /* poll devices */
     }
 else {                                                  /* queue is not empty */
