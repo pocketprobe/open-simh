@@ -1633,60 +1633,57 @@ HDIB *dib = (HDIB *) dptr->ctxt;
 uint32 ks = dib->cma;                                   /* K.sdi control area */
 uint32 ksa, cq, dc;
 
-/* A446 v3: THE DISK-LIST POST ON THE PARKED WAITER (gen-392, THE
-   POISONED ANCHOR's cure - Dana: "let us jettison the poisoned
-   anchor").  THE v2 VERDICT (the round-recurrence dig, 2026-11-16,
-   every link sealed on raw lines): the voluntary post onto an EMPTY
-   queue (head==0) landed at DBG 17306442 with pre-head=000000 - the
-   FW had NEVER parked on 037764 (0 parks vs the era's 10; the park
-   belongs to the FW's own ask ceremony) - and the item sat
-   unconsumed 17.3M->23.97M until the FW's checker (pc 11352) LCK-read
-   the head = 013173 = OUR OWN TOKEN, followed the stale link
-   (054754's word 0 = 007775), and PLANTED 007775 INTO ITS OWN QUEUE
-   HEAD (the era's identical instruction read 0 and wrote 0,
-   cmemwr_eb6d.log:4466929-30 vs our DBG 23974240).  THE SEALED HEAD
-   (007775, neither empty 0 nor waiter 1) permanently blocked the park
-   gate -> no waiter ever parked -> every later answer plain-appended
-   -> no token, no wake (0 executions at pcs 10222/10252/10320/10370
-   across all 259M counts), no round 2, 235M counts of silence - the
-   bell ARMED (15004=1) and read 2533 times, always 1, by the
-   watchdog at a door nobody knocks on.  THE ERA'S GRAMMAR (the
-   recurrence dig's 8 rounds): ask staged -> THE PARK (037764 head<-1
-   at pc 7604) -> the KS answers -> the delivery lands ON THE PARKED
-   WAITER -> the kg_send waiter-block (hsc_kg.c:599+, era-verbatim)
-   forwards + rings per its own mask + writes the token (15004 <-
-   007774) -> the wake (10222) consumes -> re-arms -> re-parks ->
-   next round.  v3 = THE GUARD: deliver only when the waiter is
-   parked (GETW(037764) == 1) - the FW's own ask ceremony gates the
-   delivery; same item, same scan cell, same once-only flag.  THE
-   FALSIFIABLE: the post's receipt prints with a parked head; the
-	   waiter-block receipt fires (A451 RING / A453 RETIRED FWD); the
-	   checker's epilogue writes 037764 <- 000000 (the empty form); the
-	   park appears (wr 0037764 = 000001 at 7604); and THE FIRST WAKE OF
-	   ROUND 2: 'CMEM rd (LCK): 0015004 = 007774 at 10222'.
-	   THE v4 TITHE (gen-393, the 392 film's verdict): the wake FIRED
-	   and the full ritual ran - but the waiter-block's dequeue (pc 10420:
-	   head <- item word0) read 054754 = 007775 and planted THE DESCRIPTOR
-	   into the head again (the poison re-formed, rung 3 failed: no
-	   epilogue ever cleans it, 109M counts at 007775).  The descriptor
-	   = the FW's OWN arm (pc 11446, DBG 17195361; the era arms the whole
-	   service-item band the same way, era 2249861-2258161).  THE ERA'S
-	   CONSUME READ 000000 (cmemwr_eb6d.log:4466929) - because the era's
-	   poster TAKES the descriptor OUT of the item before posting it:
-	   ks_notify's grammar (eb6b4c6e hsc_ks.c:726-731: sq = GETP(ksa);
-	   PUTW(ksa, 0); kg_send(sq, ksa)) - the invisible C-side clear the
-	   era's films can't see (no KGWW lane there).  Our v3 hardcoded the
-	   queue and skipped the clear.  v4 = the era's grammar verbatim:
-	   read word0 (the item declares its own service queue), CLEAR it,
-	   post.  THE FALSIFIABLE: the KGWW films '054754 = 000000' before
-	   the send; the dequeue at 10420 reads 000000 and writes
-	   0037764 <- 000000 (THE CLEAN FORM - the park gate reopens); round
-	   2's completion cascade (392: died at hop 2, 053744 -> 037764
-	   plain-append, no bell) completes through the bell queue; the
-	   rounds recur. */
+/* A446 v6: RETIRED - THE SECOND POST (gen-397, the ordering-audit
+   dig's verdict, cross-checked on raw lines in the main lane).  THE
+   CASE: the dig's first-inversion diff (era cmemwr_eb6d.log vs
+   ReproKH_396) found the era's 037764 FILM-SILENT from its registering
+   consume (era 4466930) to its boundary park (era 4467124 - the
+   boundary check at 4467120 read 000000 EMPTY with all four +300
+   answers still in flight: THE ERA HOLDS IN-FLIGHT ANSWERS UNTIL THE
+   ASKER PARKS), while OUR film holds TWO posts onto 037764 before any
+   check could run: the MEAL (DBG 15595351, kg_send q=037764 itm=054754
+   via ks_notify's own chain-forward - the A453-FWD receipt 'FWD
+   q=054760 -> sq=037764' names the former mystery sender; the era's
+   invisible equivalent) and THIS BLOCK's SECOND POST at DBG 22262833
+   (its gates went green only AFTER the FW's registering consume #1
+   emptied the queue at 22262142 and the A455 chain completed) - AN
+   EVENT CLASS WITH NO ERA COUNTERPART (the era's queue: zero posts,
+   194 lines of silence).  The second post re-staged the consumed item,
+   so answer 1's chain-forward (kg_send q=037764 itm=053740
+   pre-head=013173, same count) took the NON-EMPTY branch = THE
+   LINK-APPEND (KGWW 054754 <- 012770) - the one event class the era's
+   boundary round cannot produce; the consume at 11400 (MOV @(SP)+,@R1,
+   exec_full.lst:1733) then planted 012770 as the head (the poison
+   re-formed via a NEW author), the follow-consume advanced the round
+   mid-load, the user-road dispatch fired 0o600 bytes short of the jump
+   cell, TRAP_ILOP at DBG 22264064.  THE SCAFFOLD LAW: A446 was born
+   (gen-373) as THE poster when nothing else posted; A455 (gen-395)
+   restored the real builder (ks_notify, era hsc_ks.c:711-734, the core
+   :726-731, the FLGS_SVC once-per-arming grammar re-armed only by the
+   FW's own retire/ritual pass - era 4466932-39/4467281-88); the v5
+   gates then made A446 a DUPLICATE poster.  v6 = the retirement: NO
+   post, ever - the notify chain owns the disk list.  The old gates
+   stay as a one-shot would-have-fired receipt (the A409-RETIRED
+   idiom); the A451 pre-head cameras catch any residual poster on
+   q=037764 - if the boundary check still reads non-empty, the culprit
+   lane names itself.  THE FALSIFIABLE, pre-declared both ways: (A) THE
+   PARK BRANCH - check #2 reads 0037764 = 000000 at 11352, the FW parks
+   (wr 0037764 = 000001 at 7604, our first ever on 037764), the
+   chain-forward meets pre-head=000001 (head-REPLACE, no link), the
+   wake family fires (10222/10252/10320/10370/10420), the post-boundary
+   dispatch lands at pc 51532 (kernel road) AFTER the last DARK1 write,
+   no trapnum=6; (B) THE POLL BRANCH - check #2 still finds an item
+   (the residual poster = answer 1's chain-forward plain-appending onto
+   empty-unparked 037764 at ~DBG 22262833, ~1180 counts before the
+   check): the consume is CLEAN (053740's word0 tithed 000000 -> the
+   head returns to 0, no 012770 poison), the round advances via the
+   poll branch, and the next gate is named: the poll-vs-park divergence
+   (the era's check ran ~150 counts after anchor 1, INSIDE the +300
+   window; ours ~1480 - stretched by the load writes interleaving the
+   ask burst) + the road fork (why the user road at all - the era
+   stayed kernel at 51532). */
 {
 static int a446_done = 0;
-static int a446_declined = 0;
 static uint32 a447_breaths = 0;
 uint32 rec, sq;
 a447_breaths++;                                        /* A447: THE BREATH WITNESS - the
@@ -1699,52 +1696,21 @@ if (!(a447_breaths & 0xFF))                            /* every 256th breath - t
     sim_debug (DBG_SDI, dptr,
         "A447: breath %u unit %d: ks=%06o q37764=%06o rec=%06o done=%d\n",
         a447_breaths, (int) port, ks, GETW (037764), GETW (ks + 040), a446_done);
-if (!a446_done && ks && (GETW (037764) == 0) &&
-    (GETW (054762) == ((ks + 0220) >> 2))) {            /* v5: THE PLAIN APPEND onto the EMPTY
-                                                           queue + THE CHAIN-COMPLETE GATE (the
-                                                           tail = fork3, (ks+0o220)>>2 = 033254).
-                                                           The 394 verdict: the v4 waiter-delivery
-                                                           (the ring path) BYPASSED the registering
-                                                           pass - the era's first item SITS in
-                                                           plain form until the task's own 11352
-                                                           check consumes it (era 4466928: head
-                                                           = 013173 sitting, bell ARMED un-rung,
-                                                           first park AFTER the consume).  The
-                                                           fork chain (A455) must be complete
-                                                           first or the pump exits early at
-                                                           fork0's cleared link; the tail gate
-                                                           waits for all four posts. */
-    rec = GETW (ks + 040);                              /* the drive record's staged head (0o40: 0o155040+0o40 = 0o155100 - the morning's 0o60 = an octal slip, the era's 033240 = (cma+0o40)>>2 the cross-check that catches it) */
-	if ((rec != 0) && (rec != 0146314) && (rec != 0031463)) {
-        sq = GETP (054754);                              /* v4: the item's own word0 = the FW-planted
-                                                           service-queue descriptor (007775 = 7775<<2
-                                                           = 037764) - the era's sq = GETP(ksa) idiom */
-        PUTW (054754, 0);                                /* v4: THE ERA'S CLEAR (eb6b4c6e hsc_ks.c:727,
-                                                           PUTW(ksa,0)): the poster takes the descriptor
-                                                           out before posting - the consumer's dequeue
-                                                           (head <- item word0) then reads 000000 and
-                                                           writes the EMPTY form; the 392 poison (head
-                                                           <- 007775) never forms.  KGWW films this. */
-        if (sq == 037764) {                              /* the honest guard: the item declares its
-                                                           own queue - no hardcoded target left */
-            kg_send (sq, 054754);                        /* the era's completion: the cell
-                                                           receives 054754>>2 = 013173, PLAIN
-                                                           (no ring - the empty path); the scan
-                                                           head 054760 is the A455 appends' cell
-                                                           now (the manual write RETIRED - the
-                                                           chain builds it: head <- 033240 via
-                                                           the first fork append, era-exact) */
+if (!a446_done && ks && (GETW (037764) == 0) &&        /* the retired v5 gates, evaluated */
+    (GETW (054762) == ((ks + 0220) >> 2))) {           /* for the receipt only - no post */
+    rec = GETW (ks + 040);
+    if ((rec != 0) && (rec != 0146314) && (rec != 0031463)) {
+        sq = GETP (054754);                            /* word0 still the tithed 000000 - the
+                                                           meal's chain already took the
+                                                           descriptor out (DBG 15595351) */
+        if (sq == 037764) {
             a446_done = 1;
-            sim_debug (DBG_SDI, dptr,
-                "A446: DISK-LIST POST (v5 plain) - record staged at %06o (head %06o): sq=%06o tithe taken, queue <- %06o (era 013173), chain tail 054762=%06o\n",
-                ks + 040, rec, sq, GETW (037764), GETW (054762));
-            }
-        else if (!a446_declined) {                       /* the near-miss witness (the no-silent-guard
-                                                           law): an unexpected descriptor = a wrong-
-                                                           world receipt, not silence */
-            a446_declined = 1;
-            sim_debug (DBG_SDI, dptr,
-                "A446: v5 DECLINED - word0 descriptor %06o != 037764 (no post)\n", sq);
+            sim_debug (DBG_SDI, dptr,                  /* A446 RETIRED: the refusal receipt -
+                                                           fires exactly once, in the same world
+                                                           the second post used to (the A409
+                                                           idiom: the retirement names itself) */
+                "A446 RETIRED: second post refused - the notify chain owns the disk list (q=%06o tail=%06o; era: one post per arming)\n",
+                GETW (037764), GETW (054762));
             }
         }
     }
