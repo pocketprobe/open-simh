@@ -545,10 +545,8 @@ sim_debug (DBG_CWIN, &pio_dev,
    detector for the simh HISTORY-FILL traffic (cpu_ex at PC+2/+4/+6
    every instruction), now made probe-invisible in pdp11_cpu.c.
    Divergences are physics questions, never skip rules.
-   KEPT INSTRUMENTS: the 64-deep reference ring (every reference with
-   its REF-TIME CCR/pa/pc/va - the print-time-CCR debt paid), the A312
-   line snapshot, the A313/A313F idx-4000 and fill-site watches, A307 +
-   the cpumod check-site dumps at 40372/40406/40572/40620/40652/60010. */
+   The observation apparatus (the 64-deep reference ring, the A312/A313
+   watches, the check-site dumps) = Muntzed, phases 1+2. */
 #define HSC_CCH_N       4096
 static uint16 hsc_cch_dat[HSC_CCH_N];
 static uint16 hsc_cch_ctl[HSC_CCH_N];                   /* <15> valid, <8:0> label */
@@ -561,18 +559,6 @@ int32 hsc_cch_byp = 0;                                  /* 3.3.5.2: the PDR<15> 
 
 extern int32 hsc_cur_va;                                /* A261: the access's VA (pdp11_cpu.c) */
 
-struct hsc_cch_ref {
-    uint16 pc;
-    uint32 pa;                                          /* the ref-time FULL PA (the key) */
-    uint16 va;                                          /* the ref-time VA */
-    uint16 ccr;                                          /* the REF-TIME CCR latch (A320: the old
-                                                            print-time-CCR debt) */
-    uint8  flg;                                         /* <0> wr, <1> byte, <2> the recorded bit,
-                                                            <3> I-stream consume tag, <4> force-miss,
-                                                            <5> bypass, <7> the raw tag-compare hit */
-    };
-static struct hsc_cch_ref hsc_cch_hist[64];
-static int32 hsc_cch_hix = 0;
 
 void hsc_cache_flush (void)
 {
@@ -602,45 +588,6 @@ if (ADDR_IS_CMEM (pa)) {                                /* both CM banks: the FW
     }
 }
 
-void hsc_cch_dump (void)                                /* the check-site dumps (cpumod hooks) */
-{
-int i, j;
-if (sim_log == NULL)
-    return;
-sim_debug (DBG_CCHTRC, &pio_dev, "A320: ref ring (chmr=%06o):\n", hsc_chmr & 0177777);
-/* A312: THE CACHE-LINE SNAPSHOT - the body's lines' valid/label state at
-   the check site.  The gen216 ring showed [1] wr MISS @64010 (the copy
-   allocates!) followed by [73] rd MISS @64010 (the fetch misses!) - the
-   same PA.  Either the allocation didn't persist or something invalidated
-   between.  The cache's own belief = the definitive answer. */
-{   uint32 base = 064000 & ~07;
-    int k;
-    sim_debug (DBG_CCHTRC, &pio_dev, "A312: cache snapshot pa=64000..64016:\n");
-    for (k = 0; k < 8; k++) {
-        uint32 lpa = base + (k << 1);
-        uint16 ctl = hsc_cch_ctl[(lpa >> 1) & 07777];   /* A324: word-grain index */
-        sim_debug (DBG_CCHTRC, &pio_dev, "A312:   pa=%o ctl=%06o %s stored-lab=%o raw-lab=%o\n",
-            lpa, ctl, (ctl & 0100000) ? "VALID" : "INVAL",
-            ctl & 0777, (lpa >> 13) & 0777);
-        }
-    }
-for (j = 0; j < 64; j++) {
-    i = (hsc_cch_hix + j) & 077;                        /* oldest..newest */
-    sim_debug (DBG_CCHTRC, &pio_dev, "A320:   [%02o] pc=%o va=%o pa=%o ccr=%o %s%s%s%s%s %s%s\n",
-        j, hsc_cch_hist[i].pc, hsc_cch_hist[i].va, hsc_cch_hist[i].pa,
-        hsc_cch_hist[i].ccr,
-        (hsc_cch_hist[i].flg & 1) ? "wr" : "rd",
-        (hsc_cch_hist[i].flg & 2) ? "(b)" : "",
-        (hsc_cch_hist[i].flg & 010) ? " F" : "",       /* I-stream consume */
-        (hsc_cch_hist[i].flg & 020) ? " M" : "",       /* force-miss class */
-        (hsc_cch_hist[i].flg & 040) ? " B" : "",       /* bypass class */
-        (hsc_cch_hist[i].flg & 4) ? "HIT" : "MISS",     /* the bit the CHMR got */
-        (hsc_cch_hist[i].flg & 0200) ?
-            ((hsc_cch_hist[i].flg & 4) ? "" : " RAWHIT") : "");
-                                                          /* RAWHIT = the tag compared, but a
-                                                             force-miss reference recorded 0 */
-    }
-}
 
 /* Record one PM-scope reference (Table 9-7 + Table 9-1 + data chip 3.3.6).
    Returns 1 = a read HIT the caller serves from the line; 0 = a plain-
@@ -755,11 +702,6 @@ if (r == 0) {
     hsc_cch_dat[idx] = d & 0177777;
     hsc_cch_ctl[idx] = hsc_cch_par_gen (0100000 | ((key >> 13) & 0777));   /* A332: the fill's parity write */
     }
-if (sim_log && ((idx == 02000) || ((idx >= 02410) && (idx <= 02416))))
-                                                       /* A324: the body arena's word-idx;
-                                                          A326: + the 41020-block pull fills */
-    sim_debug (DBG_CCHTRC, &pio_dev, "A313F: RdW pullfill pc=%o pa=%o key=%o newctl=%06o ccr=%o\n",
-        (uint16) inst_pc, pa, key, hsc_cch_ctl[idx], CCR & 0177777);
 }
 
 /* A332: THE CACHE PARITY, SIMPLE HACK (per Dana's call; UG 1.6.1 Tab 1-16
@@ -821,27 +763,6 @@ int hit = ((*ctl & 0100000) != 0) && (((*ctl & 0777)) == lab);
 int force = (CCR & 0014) != 0;                          /* CCR<3:2> (Table 9-1) */
 int bypass = ((CCR & 01000) != 0) || (hsc_cch_byp != 0); /* CCR<9> + the PDR<15> latch (3.3.5.2) */
 int mbit;
-struct hsc_cch_ref *h;
-
-if (sim_log && ((idx == 02000) || ((idx >= 02410) && (idx <= 02416)) ||
-    ((idx >= 03010) && (idx <= 03232))))
-                                                        /* A324: THE BODY-ARENA WATCH (word-idx
-                                                           0o2000 = the old byte-idx 0o4000), all classes;
-                                                           A326: + THE 41020-BLOCK WATCH (word-idx
-                                                           0o2410-0o2416 = pa 0o45020-0o45036): the
-                                                           pass-2 CHMR bit1 crux lives on the
-                                                           pa-45030 line - this films its whole
-                                                           life story, per pass, killer included;
-                                                           A336 (gen-256): + THE 42XXX CODE-ROW WATCH
-                                                           (word-idx 0o3010-0o3232 = pa 0o46020-0o46464
-                                                           = the stuff/verify/mask-check code page):
-                                                           the bit2 crux rows (0o3142+ = pc 42304+,
-                                                           0o3162 = pc 42344) - films the stuff theft,
-                                                           the A336 bypass-miss fills, and every
-                                                           killer, verdict by verdict */
-    sim_debug (DBG_CCHTRC, &pio_dev, "A313: idx4000 %s pc=%o pa=%o hit=%d ctl=%06o ccr=%o\n",
-        iswr ? "wr" : (isfetch ? "fetch" : "rd"),
-        (uint16) inst_pc, pa, hit, *ctl, CCR & 0177777);
 mbit = hit;                                             /* every reference records its TRUE
                                                            tag-compare verdict (3.3.6) */
 if (!force && !bypass && hit && !iswr && (*ctl & (HSC_CCH_PTAG | HSC_CCH_PDAT))) {
@@ -953,19 +874,6 @@ else if (bypass) {                                      /* the reference goes to
                                                            the PCS<1> live-vs-latched question:
                                                            the PDR class never compares - the
                                                            distinction is unobservable */
-        if (sim_log &&
-            ((uint16) inst_pc >= 042000) && ((uint16) inst_pc <= 044500))
-                                                       /* A335 (gen-255 CAMERA, gen-261 the A339
-                                                          readout): every bypassed I-stream fetch
-                                                          in the 42xxx era, the RECORDED verdict
-                                                          (rec) now printed distinct from the
-                                                          line state (hit).  A339 predicts rec=1
-                                                          at every fetch with the ctl FROZEN.
-                                                          Cameras are free, zero behavior change
-                                                          beyond A339 itself */
-            sim_debug (DBG_CCHTRC, &pio_dev, "A335: byp fetch pc=%o va=%o pa=%o idx=%o hit=%d rec=%d ctl=%06o ccr=%o\n",
-                (uint16) inst_pc, (uint16) hsc_cur_va, pa, idx, hit, mbit,
-                *ctl, CCR & 0177777);
         }
     else if (hit)
         *ctl = 0;                                      /* the DATA-stream bypassed reference
@@ -1018,17 +926,6 @@ else {                                                  /* plain miss */
         }
     }
 hsc_chmr = ((hsc_chmr << 1) | (mbit & 1)) & 0177777;     /* TM 9.4.1.2: enter at bit<00> */
-h = &hsc_cch_hist[hsc_cch_hix];                         /* the ring: EVERY PM-scope reference,
-                                                           with its verdict and class */
-h->pc = (uint16) inst_pc;
-h->pa = pa;
-h->va = (uint16) hsc_cur_va;
-h->ccr = (uint16) CCR;                                   /* REF-TIME latch (the print-time debt) */
-h->flg = (iswr ? 1 : 0) | (isbyte ? 2 : 0) |
-         ((mbit & 1) ? 4 : 0) | (isfetch ? 010 : 0) |
-         (force ? 020 : 0) | (bypass ? 040 : 0) |
-         (hit ? 0200 : 0);
-hsc_cch_hix = (hsc_cch_hix + 1) & 077;
 if (iswr || force || bypass)
     return -1;                                          /* the bus cycle to memory, no fill */
 return hit ? 1 : 0;                                     /* read: serve the line, or fill after */
@@ -1096,23 +993,11 @@ return 0;
    mark (no F/M/B; verdict always MISS). */
 void hsc_cch_iopg_ref (int32 pa, int iswr, int isbyte)
 {
-struct hsc_cch_ref *h;
 if (hsc_cch_probe || (PCSR & HSC_CCH_SPECIAL))
     return;                                          /* console/probe/special cycles: invisible
                                                           (the GP class - 3.3.6's "not GP writes") */
 hsc_chmr = (hsc_chmr << 1) & 0177777;                /* TM 9.4.1.2: enter at bit<00>; the I/O page
                                                           never hits: the verdict is a MISS */
-h = &hsc_cch_hist[hsc_cch_hix];
-h->pc = (uint16) inst_pc;
-h->pa = (uint32) pa;
-h->va = (uint16) hsc_cur_va;
-h->ccr = (uint16) CCR;
-h->flg = 0100 | (iswr ? 1 : 0) | (isbyte ? 2 : 0);   /* I-class + wr/b; the verdict bit (4)
-                                                          stays 0 = MISS */
-hsc_cch_hix = (hsc_cch_hix + 1) & 077;
-sim_debug (DBG_IOPG, &pio_dev, "A330: iopg %s%s pa=%o va=%o pc=%o\n",
-    iswr ? "wr" : "rd", isbyte ? "(b)" : "", pa,
-    (uint16) hsc_cur_va, (uint16) inst_pc);
 }
 
 /* A308b: THE CACHE KEY = THE POST-BANK-SWAP ADDRESS.  hsc_RdMemW/
@@ -1263,7 +1148,6 @@ if (take) {
         return hsc_cch_dat[idx];
         }
     {   int32 d = hsc_RdMemW (pa);                      /* the real bus cycle */
-        uint16 prectl = hsc_cch_ctl[idx];
         if (r == 0) {                                   /* Table 9-7: read miss allocates;
                                                            bypass/force-miss (r == -1) change
                                                            nothing (the gen226 violation, fixed
@@ -1271,18 +1155,6 @@ if (take) {
             hsc_cch_dat[idx] = d & 0177777;
             hsc_cch_ctl[idx] = hsc_cch_par_gen (0100000 | ((key >> 13) & 0777));   /* A332: the fill's parity write */
             }
-        if (sim_log && ((idx == 02000) || ((idx >= 02410) && (idx <= 02416)) ||
-            ((idx >= 03010) && (idx <= 03232))))
-                                                        /* A324: THE FILL-SITE WATCH (word-idx);
-                                                           A326: + the 41020-block fill sites.
-                                                           The fills happen OUTSIDE hsc_cch_ref;
-                                                           this is the only honest film of an
-                                                           eviction (prectl = the pre-gate state);
-                                                           A336: + the 42xxx code rows - films the
-                                                           bypass-miss fills (r==0 now covers the
-                                                           PDR-bypass miss) and every eviction */
-            sim_debug (DBG_CCHTRC, &pio_dev, "A313F: RdW fill pc=%o pa=%o key=%o oldctl=%06o newctl=%06o ccr=%o\n",
-                (uint16) inst_pc, pa, key, prectl, hsc_cch_ctl[idx], CCR & 0177777);
         if (pf && (hsc_pipe_pull != HSC_PIPE_NONE))
             hsc_cch_pipe_pull_word (pa + 2);            /* the 5.4 fill lands after this slot's
                                                            demand cycle (the MC4 ordering that
@@ -1331,8 +1203,7 @@ if (r == 1) {                                           /* read hit */
     return (pa & 1) ? ((d >> 8) & 0377) : (d & 0377);
     }
 d = hsc_RdMemB (pa);                                    /* the real bus cycle */
-{   uint16 prectl = hsc_cch_ctl[idx];
-    if (r == 0) {                                       /* allocate the WHOLE WORD: the J-11's
+{   if (r == 0) {                                       /* allocate the WHOLE WORD: the J-11's
                                                             bus is 16 bits (BS7 selects the byte);
                                                             the line holds the full word the bus
                                                             returned - never a stale partner byte */
@@ -1344,11 +1215,6 @@ d = hsc_RdMemB (pa);                                    /* the real bus cycle */
             (((hi & 0377) << 8) | (d & 0377));
         hsc_cch_ctl[idx] = hsc_cch_par_gen (0100000 | ((key >> 13) & 0777));   /* A332: the fill's parity write */
         }
-    if (sim_log && ((idx == 02000) || ((idx >= 02410) && (idx <= 02416))))
-                                                       /* A324: the fill-site watch (word-idx);
-                                                          A326: + the 41020-block byte fills */
-        sim_debug (DBG_CCHTRC, &pio_dev, "A313F: RdB fill pc=%o pa=%o key=%o oldctl=%06o newctl=%06o ccr=%o\n",
-            (uint16) inst_pc, pa, key, prectl, hsc_cch_ctl[idx], CCR & 0177777);
     if (pf && (hsc_pipe_pull != HSC_PIPE_NONE))
         hsc_cch_pipe_pull_word (pa + 2);
     }
@@ -1363,9 +1229,6 @@ return d;
 static void hsc_cch_pipe_ovw (uint32 key, int32 pa, int isbyte)
 {
 if ((hsc_pipe_pull != HSC_PIPE_NONE) && (key == hsc_pipe_pull)) {
-    if (sim_log)
-        sim_debug (DBG_CCHTRC, &pio_dev, "A329: I-str OVRWRD kill pc=%o pa=%o%c pull=%o\n",
-            (uint16) inst_pc, pa, isbyte ? 'b' : 'w', hsc_pipe_pull);
     hsc_cch_pipe_kill ();
     }
 }
@@ -1595,27 +1458,6 @@ if (!ADDR_IS_CMEM (pa))
 pa = pa & CMEMMASK;
 if (PCSR & PCSR_CBK)                                      /* bank swap? */
     pa = pa + (CMEMSIZE >> 1);                            /* select upper half */
-#ifdef HSC_BRAKE
-{   /* A386 (gen-326): THE BRAKE TEST.  Gen-321..325 eliminated every
-       port-side carrier of the living-vs-raw fork divergence (PM
-       writes identical to the mailbox; CM traffic identical; TWO
-       lock clobbers total, none near the fork; the service body
-       provably idle - zero A209/queue/TX prints in both arms; the
-       A384 heart sustained from boot-time homing and changed
-       nothing; throttle/placement ruled by the 1M roll).  The last
-       surviving mechanism: the old cameras' PReadW C-cost inside the
-       FW's poll loops = pure wall-time, which shifts the calibrated
-       line clock's phase/density against those loops.  This brake
-       reproduces the cost WITHOUT the reads: a volatile busy-loop
-       where the PReadW used to be.  Falsifiable: raw+brake LIVES =
-       the cameras were brakes, the port was never the pacemaker;
-       raw+brake DIES = even the cost is innocent and the clock-phase
-       question (a fixed-tick build) becomes the next cut. */
-volatile int i;
-for (i = 0; i < 4000; i++)
-    ;
-}
-#endif
 return RdxMemW (CM, pa);                                  /* storage, no cycle */
 }
 

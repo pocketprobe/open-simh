@@ -53,10 +53,7 @@
    witness): cheap, and each is a standing regression oracle.  Zero
    behavior change - prints only; the laws live in the A-numbered
    comments regardless. */
-#define DBG_IOPG        0x0004                          /* A342: I/O-page ref trace (A330) */
 #define DBG_MEMTRC      0x0010                          /* A342: PM/DM/CM word+byte traffic */
-#define DBG_CCHTRC      0x0020                          /* A342: cache-era per-access cameras
-                                                           (A312/A313/A313F/A320/A329-kill/A335) */
 /* the cpu-side cameras (A316/A325/A327PQR/A328b/A329) live under
    DBG_RELTRC, defined in pdp11_cpu.c - every one of their print sites
    is in that file */
@@ -134,7 +131,6 @@ void hsc_cch_WrW (int32 pa, int32 d);
 void hsc_cch_WrB (int32 pa, int32 d);
 void hsc_cache_flush (void);
 void hsc_cch_inval (uint32 pa);
-void hsc_cch_dump (void);
 extern int32 hsc_chmr;
 extern int32 hsc_cch_fetch;     /* the I-stream consume RING TAG (pdp11_cpu.c's fetch sites) */
 extern int32 hsc_cch_probe;     /* the phantom/instrument pass-through (console, probes) */

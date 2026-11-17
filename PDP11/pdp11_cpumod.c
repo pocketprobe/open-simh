@@ -154,26 +154,6 @@ extern t_stat ubm_rd (int32 *data, int32 addr, int32 access);
 extern t_stat ubm_wr (int32 data, int32 addr, int32 access);
 extern void put_PIRQ (int32 val);
 
-#ifdef HSC
-/* A307: THE CACHE-TEST OBSERVER.  The boot's SINI "J11 cache disabled
-   due to failure" = one of INICAC's CCR/CHMR diagnostics failing.  Our
-   CPUJ CCR is a bare RW register and CHMR reads as HITMISS|010 (the
-   11/8X crutch) - which accidentally satisfies the STATIC checks but
-   not the DYNAMIC ones (the bulk read loops that expect the hit
-   pattern to MOVE).  Before modeling the real 4Kword direct-mapped
-   cache (HS571 TM 9.4.5: 12-bit index / 9-bit label, 29-bit entries,
-   Table 9-7 response matrix), watch the dialogue: every CCR write and
-   every CHMR/MSER access with the pc and live value.  These registers
-   are touched ONLY by the diagnostics, so the volume is tiny. */
-extern int16 inst_pc;
-extern FILE *sim_log;
-static void a307_note (const char *what, int32 pa, int32 val)
-{
-if (sim_log)
-    fprintf (sim_log, "A307: %s %06o = %06o at %o\n",
-        what, pa, val & 0177777, (uint16) inst_pc);
-}
-#endif
 
 /* Fixed I/O address table entries */
 
@@ -793,16 +773,10 @@ t_stat CPUJ_rd (int32 *data, int32 pa, int32 access)
 switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
 
     case 002:                                           /* MEMERR */
-#ifdef HSC
-        a307_note ("MSER rd", pa, MEMERR);              /* A307: INICAC's MSER checks */
-#endif
         *data = MEMERR;
         return SCPE_OK;
 
     case 003:                                           /* CCR */
-#ifdef HSC
-        a307_note ("CCR rd", pa, CCR);                  /* A307: the readback walk */
-#endif
         *data = CCR & ~000400;                          /* A331: Table 9-1 / UG Fig 1-25 /
                                                            PR 5.1.1: bit 08 FLUSH is WRITE-
                                                            ONLY ("Writing a 0 into this bit
@@ -842,41 +816,6 @@ switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
 
     case 005:                                           /* Hit/miss */
 #ifdef HSC
-        a307_note ("CHMR rd", pa, hsc_chmr);            /* A307: the live register now */
-        if ((uint16) inst_pc == 040372 || (uint16) inst_pc == 040406 ||
-            (uint16) inst_pc == 040572 || (uint16) inst_pc == 040620 ||
-            (uint16) inst_pc == 040652 || (uint16) inst_pc == 060010 ||
-            (uint16) inst_pc == 042346 || (uint16) inst_pc == 042404 ||
-            (uint16) inst_pc == 041000 || (uint16) inst_pc == 042570)                 /* A308v5: dump the dance at EVERY
-                                                           check site - pass or fail, one boot
-                                                           = the whole decision log.
-                                                           A335 (gen-255): + the verify-loop
-                                                           samples 042346 (the loop-body MOV
-                                                           @R4,R5) and 042404 (the mask branch's
-                                                           BIT) - the bit1/bit2 crux windows of
-                                                           the stuff/verify pair; + 041000/042570
-                                                           (the post-suite CHMR reads) */
-            hsc_cch_dump ();
-         if ((uint16) inst_pc == 060010 ||
-             (uint16) inst_pc == 041026 || (uint16) inst_pc == 041030) {
-                                                       /* A308v5/A328: dump at the sub-suite
-                                                          AND at the 41020-family crux - the
-                                                          slot-vs-cell paradox (the ROM's last
-                                                          U-I PAR2 cell write = 000001 at 10220,
-                                                          yet the fetch-consulted slot's field
-                                                          reads 44000-class at the test, the
-                                                          machine's own A327R arithmetic) gets
-                                                          settled by COLUMNS, not hand-decode:
-                                                          the whole 64-APR file at the moment
-                                                          of truth, both halves per slot */
-            extern int32 APRFILE[64];
-            int a316i;
-            if (sim_log)
-                for (a316i = 0; a316i < 64; a316i++)
-                    fprintf (sim_log, "A316c: APR[%02o] PAR=%06o PDR=%06o\n",
-                        a316i, (APRFILE[a316i] >> 16) & 0177777,
-                        APRFILE[a316i] & 0177777);
-            }
         *data = (hsc_chmr >> 1) & 077;                  /* A308/A312d: real CHMR - THE
                                                            SIX MOST RECENT (the TM = literal:
                                                            the <5:0> window; INITBL7 max 0o77,
@@ -922,16 +861,8 @@ switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
 
     case 016:                                           /* A326: 0o177774 rd - STKLIM absent
                                                            (PR 11.0; see the wr twin) */
-#ifdef HSC
-        a307_note ("STKLIM(177774) rd", pa, 0);
-#endif
         return SCPE_NXM;                                /* absent, as today */
 
-    case 017:                                           /* A327c: unreachable tombstone (the
-                                                           psw_dib owns the cell; see the wr
-                                                           twin) */
-        *data = 0;
-        return SCPE_NXM;
         }                                               /* end switch PA */
 
     *data = 0;
@@ -943,24 +874,11 @@ t_stat CPUJ_wr (int32 data, int32 pa, int32 access)
 switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
 
     case 002:                                           /* MEMERR */
-#ifdef HSC
-        a307_note ("MSER wr", pa, MEMERR);              /* A307: the clear + prior state */
-#endif
         MEMERR = 0;
         return SCPE_OK;
 
     case 003:                                           /* CCR */
 #ifdef HSC
-        a307_note ("CCR wr", pa, data);                 /* A307: every diagnostic write */
-        if ((uint16) inst_pc == 044532)                 /* A308: INIERR entry - the
-                                                           failing check just happened */
-            hsc_cch_dump ();
-        if ((uint16) inst_pc >= 040200 && (uint16) inst_pc <= 040370)
-            hsc_cch_dump ();                            /* A308v7: a checkpoint at EVERY walk/
-                                                           test CCR write - the CHMR's older bits
-                                                           (the b7 hit!) come from refs older than
-                                                           the 32-ring's window; the CCR writes
-                                                           bracket the whole timeline */
         /* A311c: the MKPB-kill RETIRED from the recording model - the CCR
            writes here are the TEST's OWN toggles, and killing the buffer
            on each made every subsequent fetch "young" = recorded (the
@@ -1017,20 +935,8 @@ switch ((pa >> 1) & 017) {                              /* decode pa<4:1> */
                                                            same SCPE_NXM the A263-era deliberately
                                                            kept (the boot's @#177774 probe NEEDS
                                                            the NXM), plus the film. */
-#ifdef HSC
-        a307_note ("STKLIM(177774) wr", pa, data);
-#endif
         return SCPE_NXM;                                /* absent, exactly as today */
 
-    case 017:                                           /* A327c: 0o17777776 = OWNED BY THE
-                                                           psw_dib (registered for every PSW_J
-                                                           model incl. the HSC70; the sanity
-                                                           conflict proved it).  This case is
-                                                           UNREACHABLE - kept only as the
-                                                           tombstone.  The live handler = PSW_wr;
-                                                           the A325W + PSW-path witnesses in
-                                                           pdp11_cpu.c film the real writes. */
-        return SCPE_NXM;
         }                                               /* end switch pa */
 
     return SCPE_NXM;                                        /* unimplemented */
