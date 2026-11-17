@@ -61,13 +61,6 @@ int32 kh_ki_ack = 0;                                   /* A276: the KI-ack toggl
                                                           restore the A275 acks) (1 = ack
                                                           the KI handshakes, 0 = the no-touch
                                                           test - see the consume site) */
-/* A237 RETIRED (the A254 sweep): the one-per-wait latch - the FW's
-   explicit-wait flag, set by the A182 WADR7 0165000 heuristic
-   (hsc70_pio.c).  It was a scaffold that accidentally synchronized
-   the bell to the FW's parked-waiter state; the A254 bell now follows
-   the response queue state (the RSPQ cells at CM 015000/015004)
-   directly.  Full history: the ledger (session 19 cont33 + close,
-   the gen-119/120 verdicts). */
 #define KH_HEART_TICK   100                             /* A384 v2 (gen-327, Dana's call): the
                                                             pre-init cadence cranked 300 -> 100.
                                                             Gen-324 (300) died at the fork; the
@@ -575,10 +568,6 @@ DEVICE kh_dev = {
     };
 
 
-/* A171 RETIRED (sweep): the fake-era synthetic SRR pool (the pantry) -
-   gen 60's census proved no free CM zone exists; the FW posts its own
-   buffers and kh_get_srr walks the real postings.  Full rationale in
-   the ledger (session 12, gen 60). */
 
 /* The version must be at least DS = 2, MC = 44 */
 
@@ -680,23 +669,6 @@ void kh_quantum (void)                                     /* A355 v3 (gen-283):
                                                            cells KH$NAD/KG$VRS, never the
                                                            queue heads. */
 {
-if (kh_dib.cma < 0100000) {                            /* A355v3 RETIRED (the Muntz day-one
-                                                           strip, gen-362c): the unhomed branch
-                                                           planted cma=0144400 + KH$NAD +
-                                                           KG$VRS = 0o1511 - THE VALUE A415
-                                                           CONVICTED (the CIMGR validator
-                                                           demands high byte 2, MC in [045,054);
-                                                           0o1511 fails it) - on the hottest
-                                                           path in the boot (every pc-020000
-                                                           fetch).  Gen-362/362b: ZERO fires -
-                                                           the branch never armed (the honest
-                                                           homing at kh_init covers it
-                                                           post-A415).  Census hardest-flag #1.
-                                                           The kg_poll doors below stay (the
-                                                           satellite service, honest). */
-    sim_debug (DBG_REG, &kh_dev,
-        "A355v3: RETIRED - unhomed at quantum, no plant (the honest homing covers it)\n");
-    }
 /* A356 (gen-284 CAMERA): THE THREE MODULE QUEUE PAIRS, per quantum.
    The 282/283 films: the healthy FW's queue pairs at CM 0144140/0144300/
    0144400 (head=040000, tail advancing 16020->15720->15640 - the insert
@@ -756,22 +728,6 @@ if (off >= (uint32) kh_dib.cma && off < (uint32) kh_dib.cma + 02000)
                                                            (the pending 25K heartbeat absorbs it). */
 }
 
-/* A421 RETIRED (gen-362o, the Muntz strip - the scaffold law's cleanest
-   kill yet).  The bridge was built for "the cb's lane = unwritten" (the
-   gen-362d starve); gen-362n filmed the premise's death END TO END: the
-   FW's OWN fulfillment stages the working pair itself - pc 7602 writes
-   the item (037444) to the item cell (+4) and pc 7604 writes the count
-   (000001) to the lane cell, the EXACT gen-361 working grammar - and the
-   consumer (pcs 14512-14600) consumes both and the EMT-66 handler
-   delivers into the parked frame (pc 12722, cell 0145360, the 361
-   receipt's own site) and the sleeper RESUMES (A271 RTI, r1=37444).
-   OUR publish = the CLOBBERER: 213 counts after the FW staged its
-   count=1, our PUTW overwrote it with a completed door record's DW -
-   the consumer then delivered OUR value into the sleeper's saved-r0 as
-   the "answer token" (r0=21474 at the wake RTI) and the SHOW CI died
-   with -F anyway.  The film's CMEM rd (LCK) lines carry the poll-watching
-   diagnostic for free; the module's job = the honest context (the A416
-   answer chain + the lane post), never the FW's own wake cells. */
 
 /* A420: THE STAGING-ARENA KEY (the Muntz cut, gen-362c).  The gen-362b
    film convicted the legacy completion ceremony: its A258 splices stamped
@@ -1480,18 +1436,6 @@ else
     pkt.path = CI_PATH_AUTO;                            /* path auto? */
 pkt.length = len;
 r = ci_send (&kh_unit, &pkt);
-/* A244: THE INSTANT-NACK RETIRED.  The A236 v2 completed every send
-   with CISE_NOPATH the instant the UDP send succeeded - honest for the
-   no-VAX era, but with the VAX BOOTED (gen 104!) it told the FW "the
-   path is dead" while the FW was running its PATH-CHECK: the FW saw
-   the dead-path verdict and bugchecked 007005 (the ORIGINAL wall, back
-   for the right reasons - the FW is far enough to check its paths!).
-   The SCS model: the FW's send stays PENDING; the completion = the
-   REPLY arriving (the VAX's STACK/response = the kh's RX path delivers
-   it and the FW's own machinery completes the record).  The LOF bit-15
-   completion flag (the A236 grammar) = set by the reply path, not by
-   the send.  The true no-remote case (the VAX absent) = the FW's own
-   timeout path - the FW expects to wait! */
 /* A244: the send stays PENDING - the completion = the VAX's reply
    arriving via the RX path (the SCS model); the FW's own timeout
    handles the true no-remote case. */
@@ -1521,11 +1465,6 @@ if (r != SCPE_OK) {                                     /* A204: THE ERROR COMPL
         "A204: send failed, HM$ERR <- CISE_NOPATH (hm %07o)\n", hm);
     }
 
-/* A191 RETIRED (sweep): the send-time instant-completion (036750 <-
-   0100000) = the same over-honesty the A244 retired at the NACK -
-   the FW's sends stay PENDING (the A244 model); the A235 head-driven
-   answer owns the record statuses.  (036750 = 036740+010: the A235
-   covers this exact cell.) */
 
 
 if (opc == 020000)                                      /* FIXME: APPMSG always goes to SRR? */
@@ -1724,8 +1663,6 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
             "A217: GATED pull q=%06o rsc=%06o (corrupt queue item)\n", wq, rsc);
         break;                                          /* stop draining a poisoned queue */
         }
-    /* A212 RETIRED (sweep): the per-pull trace - spent (it caught the
-       q=14 homing; the A213 fixed it). */
     /* A211: THE CLASS MASK MUST SEE BIT 15.  The old mask (074000)
        reduced the FW's class-1 work items (LOF = 100000 - bit 15 set,
        the port-command class) to 000000, and they fell into the FRB
@@ -1860,47 +1797,10 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
                                                            era's zero-fill (the A424 gate now
                                                            prevents that era's posts entirely). */
                 int tok = rsc >> 2;
-                /* A416a RETIRED (gen-362n, the dig-11 cross-check): the token
-                   check + the KG$+4 consume were VACUOUS BY POSITION.  KG$+4
-                   (0144404) is not a registry cell - it IS the KH_3WK door
-                   queue's HEAD cell (kh+4), and kg_receive's dequeue protocol
-                   (hsc_kg.c:512-515) consumes it before this handler runs.
-                   The film-convicted "KGWW: 144404/144406/036740 = 000000"
-                   triple at 25950006 = the dequeue's empty-queue relink +
-                   the popped record's link clear - CORRECT queue protocol,
-                   not a rogue cleanse.  The consume branch was dead code all
-                   era (the head can never still name this item post-dequeue);
-                   the exec's contract step 2 (the module consumes KG$+4) is
-                   satisfied by the dequeue itself.  The answer's gate = the
-                   013400 command-word predicate above + the A424 ordering +
-                   a416_build_gate. */
                 int kg4 = GETW (0144404);
-                /* A421's first attempt RETIRED (gen-362e): the block's +0o26 was
-                   MY misread - SETSHO's 015266 `mov 26(r6),@#170016` reads the
-                   STACK FRAME's arg, not the block's field.  The lane DW lives
-                   in the FW's stack (unreadable); the honest derivation = the
-                   drain's own dequeue walk (the A421 revival below). */
                 sim_debug (DBG_TRC, &kh_dev,
                     "A416: request block %06o (token %06o) LOF %06o KG$+4 %06o\n",
                     rsc, tok, GETW (rsc + HM_LOF), kg4);
-                /* A435 RETIRED (gen-362w, dig F): the "directive consume" was
-                   VACUOUS BY TIMING AND CORRUPTING BY EFFECT.  Dig F sealed the
-                   real EMT-66 grammar on film: the spin (12214-12226, NEG/BVS =
-                   loop-while-0100000) watches the 3WK DOOR HEAD (CM 144404 =
-                   KG$+4; R1 = the WADR7 readback, 031101<<2 = 144404 exactly),
-                   NOT this block's word-0; the head read 000000 at every filmed
-                   serve, so the spin NEVER LOOPED - the EMT-66 is self-completing
-                   (item <- token at KG$+6, block word0 <- old head, head <- token;
-                   filmed 24948507/14/15/16).  The A435 fired 17 counts AFTER the
-                   spin's only read and 8 AFTER the post (24948524 = the A416
-                   pull), and its 0100000 flip landed on a cell OUR OWN dequeue
-                   had just cleared (KGWW: 036740 = 000000, one line above) - a
-                   foreign write into the FW's staging arena (the A420 class).
-                   THE CONSUME = the dequeue's own relink (144404/144406/036740
-                   <- 0): no port-side flip exists in the protocol.  362u's
-                   "hollow spin" premise = false on film (28421003-05: the serve
-                   completed fully).  The no-scaffold-without-a-quote rule
-                   (Dana, 2026-11-14) = this block's epitaph. */
                 if (a416_build_gate) {                  /* A416b/c: THE BUILD + POST - GATED
                                                            (the staging-grammar gate, gen-362b).
                                                            Gen-362's film convicted this block:
@@ -1918,10 +1818,9 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
                                                            layout, what the module fills, where
                                                            the item values land) re-arms this.
                                                            The KG$+4 consume = kg_receive's
-                                                           dequeue relink itself (the A416a
-                                                           retirement above names it - the
-                                                           "KGWW: 144404 = 000000" phantom = the
-                                                           dequeue's own housekeeping). */
+                                                           dequeue relink itself (the dequeue's
+                                                           own housekeeping - the filmed
+                                                           "KGWW: 144404 = 000000" triple). */
                     int i;
                     int rec[5];
                     int v0, v1;
@@ -2165,75 +2064,6 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
                                                            flag).  ONLY THE CLEANSES stay gated
                                                            (the record mutations = the
                                                            FW's consumer's job, pcs 14512-14600). */
-        /* A258 RETIRED (gen-362n, dig-11 fix 3): the kg_send lane post
-           violated the A416 block's own never-write contract ("(4) NEVER
-           write CM 015000/015002/015010-015017") - kg_send enqueues via
-           the HEAD/TAIL cells (hsc_kg.c:522+), the film's
-           "KGWW: 015000/015002 = 010050" at 15045282.  Worse: the stale
-           splice value sat in the hook cell 0015004 for 11M counts and
-           TRIGGERED the exec's fulfillment ceremony on our garbage (the
-           lane-wake pc 36162 read 010050, the EMT-66 at 25949694 - the
-           362k dialog died answering a request woken by a stale
-           loader-era DW).  The completed record is already linked on its
-           own queue - a lane enqueue = the A303 second-link class.
-           THE HONEST COMPLETION = the A409 single-cell WTHD notice below
-           (the A259 law: the pointer write IS the wake for a polled
-           waiter); the FW's own dequeue relinks the lane head (pc 10244,
-           the gen-47 evidence - the delivery mechanism was never ours to
-           duplicate).  The wake-writes stay retired (A231 - the machinery
-           owns the wake). */
-        /* A409: THE QUEUE-0 WAITER NOTICE (gen-352).  The A408 gen
-           answered all 36 datagram kicks on time - the DQE stamped
-           (A177) and returned to the lane its +4 names (the DRR,
-           A178) - and the FW never noticed: "returning the buffer to
-           the DRR alone writes none of the cells the FW's loops
-           watch."  THE WAITER IS THE Q0 COMPLETION PROCESSOR, parked
-           since ~13.6M on queue 0's waiter cell (CM 015004, the
-           A181 lane: head 015000, WTHD 015004), and the contract our
-           own gen-123 verdict wrote: "the watchdog polls THE WTHD,
-           exiting when it LEAVES 000001 - write the record pointer;
-           the watchdog exits, the task runs, dequeues the head,
-           reads the answer" (the A259 law: the insert IS the wake
-           for a polled waiter, the RQA semantics).  So: when a
-           completion returns a record to the DRR, ALSO write the
-           record pointer into queue 0's WTHD - not an enqueue (the
-           record is linked on the DRR; a second link would corrupt
-           it - the A303 class), just the pointer the waiter polls.
-           The A254 bell check reads the same cell: a real pointer
-           (non-zero, non-marker) satisfies the raise gate and rings
-           the RQA bell honestly - CIE-held (A243/A256) to a safe
-           latch, so no bed-take.  Falsifiable: the parked processor
-           sees the pointer, wakes, finds the DRR non-empty, runs -
-           the 000401/A201 bugcheck class dies and the datagram
-           consumer completes for the first time. */
-        if (cq == kh + KH_DRR) {
-            /* A409 RETIRED (gen-371, the session-25 bell-cell decode): this
-               was the A259's twin - the same gen-118/123 unread contract
-               ("the insert IS the wake for a polled waiter: write the
-               record pointer into the WTHD, the watchdog exits when it
-               LEAVES 000001"), implemented at the DRR-tail instead of
-               kg_send.  THE FILMED TRUTH (session 25, both films + both
-               corpses): CM 015004 = the FW's PRIVATE BELL-STATE cell -
-               armed 000001, consumed 000000, cycled by the FW's own
-               consumer (pcs 10252/10320), rung via the manager's
-               CIE-armed post (pc 12130 -> CB4).  The era's port NEVER
-               touches it.  Our pointer writes (the A409's 21 in the 373
-               film, the values the ECB head-walk) are the POISON the
-               FW's disk-world manager reads at its protocol's key branch
-               (the LCK read at pc 11770: era 000001, ours 021424 ->
-               divert -> no ring -> no consumer -> the drive-detect chain
-               stillborn).  The pointer-is-the-wake theory = backwards:
-               the pointer is what BREAKS the gate.  Retired with the
-               A259 (gen-370, hsc_kg.c) - Dana's CI-unjam precedent. */
-            sim_debug (DBG_TRC, &kh_dev,
-                "A409 RETIRED: DRR completion (record %06o) - the bell cell left to the FW\n", rsc);
-            }
-        /* A421 RETIRED (gen-362o): the registry-base capture + the cb-lane
-           publication are gone - the gen-362n film showed the FW staging
-           its own working pair (pc 7602/7604, the 361 grammar) and our
-           publish CLOBBERING its count cell 213 counts later (the wake
-           RTI carried our value in r0 = the proof).  The FW's wake cells
-           are the FW's.  See the A421 tombstone at the definition site. */
         {                                               /* A423: THE ECB PUBLICATION (the
                                                            window ID into the wait-queue's count
                                                            cell, gen-362j).  Dig #9's decode: the
@@ -2291,14 +2121,6 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
                                                            port = the clearer - the half of the
                                                            handshake we never performed. */
         sim_debug (DBG_TRC, &kh_dev, "A185: CSR done-pulse (A232: record+bell only)\n");
-        /* A186 RETIRED (the Muntz day-one strip, gen-362c): the wake-bit
-           write stood self-contradicted - its own A231 verdict (the print
-           below) says the wake-writes are silenced and the trap machinery
-           owns the wake.  Gen-362/362b: zero justification surfaced (the
-           write fired on every completion, polluting a running task's
-           pcb cell - the gen-93 A230 trace's original crime).  The
-           census's hardest-flag #2.  The A231 print stays as the verdict
-           of record; the FW's own wake/fork path runs the show. */
 
         sim_debug (DBG_TRC, &kh_dev,
             "A231: NO WAKE-WRITES - the trap machinery owns the wake.  Gen 93: "
@@ -2610,14 +2432,6 @@ if (!hsc_preinit && (kh_dib.cma != 0) && (hsc_ki_answer == 1)) {
    bank-aware, diary-visible - the port filling in its own identity
    form the moment the FW hands it over.  Idempotent + self-disarming
    (fires only while the word is 0). */
-/* A390 RETIRED (the Muntz day-one strip, gen-362c): the version delivery
-   stood self-superseded - post-A415 the honest identity block at kh_init
-   (hsc_kh.c ~614-626) writes the SAME (2<<8)|0050 at every real homing,
-   so the cell is never 0 at A390's check: ZERO fires in gen-362 and
-   gen-362b (the film receipts).  The delivery = the paper; the honest
-   write = the machine.  Census verdict: "retire after one zero-fire
-   boot" - two boots delivered.  (The block's text lives in the git
-   history at 64f8ad80+uncommitted if the FW ever asks again.) */
 
 /* A410: THE TERMINATOR/IDENTITY CELL (gen-354, Dana's call - the A402
    spike reborn in the working era: "maybe we now need to do *that*").
@@ -2813,13 +2627,6 @@ if (kh_rbdelay) {
         }
     }
 
-/* A432 RETIRED (gen-362t, dig #15): the one-breath hold = the gen-362s
-   experiment's diagnostic.  The film proved the take was structurally
-   guaranteed: the exec-era A369 re-raise (pc=26174) landed 13 cmemwr-lines
-   before the fatal take (the A340 pc=35566 ipl=6 at the dispatcher's IPL-6
-   window) - the hold bought one heartbeat, not safety.  The honest
-   replacement = the A433 stale-latch clear at the boundary (hsc_kg.c) +
-   the A369 fire's phase gate (pdp11_cpu.c). */
 extern int32 hsc_preinit;                               /* A384: the phase flag (hsc70_pio.c) */
 
 sim_activate_abs (uptr, KH_SVC_TICK);                   /* A209 v2: the heartbeat re-arms
