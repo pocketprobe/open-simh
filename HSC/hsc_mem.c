@@ -54,24 +54,9 @@ extern int32 calc_ints (int32 nipl, int32 trq);
 uint16 *CM = NULL;                                      /* control memory */
 uint16 *DM = NULL;                                      /* data memory */
 
-/* A303 RETIRED (gen-353, Dana's call: "cut the lie out").  The gen-180
-   sweep shadow diverted the mem-test's CM accesses (pcs 034000-034276,
-   the 146314/031463 family) into a private array: writes landed only in
-   the shadow, reads echoed it - an experiment to decide whether the
-   boot-time mem-test residue was load-bearing.  It stayed in the tree
-   for 170+ generations as a lie by the adapter-honesty law's standards:
-   the FW's writes to its own CM were being silently swallowed.  The
-   gen-352 verdict made the retirement live: the system now WORKS through
-   its middle era (the A408/A409 wake: 36 kicks answered, 86+ EMTs where
-   351 starved at 11) and dies of the pool walk's exhaustion - 1,149
-   block-reads up the chain to the odd terminator at KH+350, no big rung
-   anywhere - the A404-staged question ("did the carve-era frees that
-   should have coalesced fail on poisoned adjacency?") is now testable in
-   a working boot.  With the shadow gone, the mem-test's writes reach
-   real CM; if the pool grows rungs and the walk finds them, the shadow
-   was the freeze's cause.  The A303_SWEEP define STAYS: the A305 census
-   still excludes the sweep pcs from its observer lane (camera hygiene,
-   not behavior). */
+/* A303 RETIRED (gen-353, "cut the lie out"): the gen-180 sweep shadow is
+   gone - the FW's writes reach real CM.  The A303_SWEEP define stays: the
+   A305 census still excludes the sweep pcs from its observer lane. */
 #define A303_SWEEP(pc)  ((uint16) (pc) >= 034000 && (uint16) (pc) <= 034276)
                                         /* GEN182 hole history: 034000-034276
                                            covers every tracked fill/flip pc
@@ -117,14 +102,6 @@ if ((pa >= 0155040 && pa <= 0155177) ||                 /* KG header + DRAT queu
     }
 }
 int32 CADR = 0;                                         /* control memory address */
-int32 kci_vec_real = 0;                                 /* A407v2 (gen-362q): the vec-134 plant witness -
-                                                           1 once a real-handler write lands on the
-                                                           physical vector cells 0120-0136 (the A407v2
-                                                           block in hsc_WrMemW).  The INT_KCI delivery
-                                                           gate in hsc_io.c (the A243/A256 CIE misread's
-                                                           replacement - dig #13): the honest bell
-                                                           delivers only into REALLY planted vectors.
-                                                           Reset in kh_reset (the reboot class). */
 int32 CDATA = 0;                                        /* control memory data */
 int32 CCYCLE = 0;                                       /* control memory cycle */
 int32 DADR = 0;                                         /* data memory address */
@@ -211,88 +188,6 @@ if ((((uint32) (pa & ~1)) >= 026720) && (((uint32) (pa & ~1)) <= 026740)) {
     if (sim_log)
         sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (REC): %07o = %0*o at %o\n",
             iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
-    }
-/* A405: THE FORK-CELL WINDOW (gen-348).  Gen-347's three rolls died
-   identically - the tick-placement lottery ruled OUT (a c-universe
-   tick landed 500 counts before the loop window and the next never
-   came; the forks stayed queued regardless).  The pc histogram then
-   proved CIMSVC_V (cimgr_portio 0o24612-24676) executed all six
-   calls and fired EMT-10 six times - but the fork cell itself went
-   DARK: VA 0o142122 through the 27-loop task's D-map (UIPAR6=0o240,
-   the 17.0215M launch plant) = PM 0o026122, and every PMEM camera
-   class is pc- or pa-filtered outside it (the DSPC/ARBPC filters
-   cover pcs 0o11400-014000/016400-017000 only).  PM 0o026122 also
-   sits 0o576 words below the ARBITER'S RECORD CELLS (0o26720-40,
-   the (REC) class, gen-149/151's walk-sanction story) - Dana's
-   arbiter hunch: the fork/gating machinery lives in the arbiter's
-   own PM quarter, and the A232-era decode already named "the
-   fork-cell waiter list" as a DISPATCH GATE of the trap machinery.
-   Watch the cell's full biography - rd+wr, ANY pc: who seeds it,
-   who the six EMT-10s really handed R0=154377-class handles to,
-   and which pc (if any) ever CONSUMES it (the fork dispatcher's
-   true identity).  An observation lane only - no behavior. */
-if ((((uint32) (pa & ~1)) >= 026100) && (((uint32) (pa & ~1)) <= 026200)) {
-    if (sim_log)
-        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (FORK): %07o = %0*o at %o\n",
-            iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
-    }
-/* A407: THE VECTOR-BLOCK WINDOW (gen-350).  Gen-349's first bell
-   (A406, since reverted per the adapter-honesty law - its proof is
-   banked in the films) DELIVERED: ring #1 at DBG 14.698M, vec-134
-   take the same count - and the FW died ON THE TAKE: the handler at
-   001066 = console-input code (CMPB R2,#'a / MOVB R2,@6(R3)) running
-   on the LOADER task's registers (R3=031107, the DRR-pointer family,
-   KDPA[3]=0) - the MOVB @6(R3) wrote unmapped D-page-3 -> SUBSYSTEM
-   EXCEPTION within 2 counts -> the FW's own quarantine ("K.ci
-   disabled", its console print) -> the arc's first FULL crash dump ->
-   a real reboot (the ROM's probes clobbered the fork window with
-   003777/007777) -> SDR 2230 = 0o30 "no working K-modules" per the
-   service-manual table.  THE QUARTET PROOF THE BED IS A BED: vec 134
-   taken at 001066 at 11.42M SURVIVED (the ROM-era context's
-   registers were benign for console code) - the same bed is
-   context-sensitive, the signature of code never meant to be that
-   vector's handler.  THE A208b QUESTION (gen 55: "a real handler PC
-   at 134 vs zero/garbage settles it") = SETTLED: the exec NEVER
-   installs its real K.ci handler in our boot - the install lives in
-   a phase our port's silence starves (the chicken-and-egg, closed:
-   the deferred routines that would build the interrupt relationship
-   cannot run until the port rings; the port cannot ring - fatally -
-   until they have run; on real HW something breaks the circle early).
-   This camera films the vector block's biography - PM 0o100-0o140
-   (byte pa, the PReadW form the A208b dump uses): vec 100/102 = the
-   CLOCK (the positive control - 1691 working takes, its install MUST
-   appear; a zero there = the wrong binary, per the gen-338 law), and
-   the K quartet 120/122...136.  WHO writes them, WHEN, WHAT VALUE -
-   the moment 134 becomes real = the moment the honest bell returns.
-   An observation lane only - no behavior. */
-if ((((uint32) (pa & ~1)) >= 000100) && (((uint32) (pa & ~1)) <= 000140)) {
-    if (sim_log)
-        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (KVEC): %07o = %0*o at %o\n",
-            iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
-    /* A407v2: THE PLANT WITNESS (gen-362q; THE GRAMMAR FIXED gen-362r -
-       Dana's call from the 362q film).  A real write to the K-INT'S OWN
-       physical vector cells 0134-0136 (vec-134 = the cells 0134-0137 at
-       the 4-byte vector stride; 0120-0130 = the CB quartet's and the
-       clock's cells - THE 362q BUG: the witness keyed the whole 0120-
-       0136 range and FALSE-FIRED on the LOADER's vec-120-class install
-       (pa=120 = 15634 at pc=6246, DBG 2518362), opening the delivery
-       gate at 2.5M and killing the boot at the KINIT's run-completion
-       bell).  THE WITNESS = THE DIAGNOSTIC (the delivery = the enable
-       gate, hsc_io.c gen-362r): the film names the plant's truth - the
-       INTVECTAB family (010126/010510/010636) = the predicted first
-       plant, value in the exec image's span.  THE FILTERS: pc < 170000
-       (the ROM's mem-test fills excluded - boot-2's 017777 re-fill,
-       corpse-examined); the value span excludes the 001066 console-code
-       bed (INIPIO's chain-test install = the gen-103/120/122 class).
-       Reset in kh_reset (the reboot class). */
-    if (iswr && (((uint32) (pa & ~1)) >= 000134) && (((uint32) (pa & ~1)) <= 000136) &&
-        ((uint16) inst_pc < 0170000) && (data >= 010000) && (data <= 074000) &&
-        !kci_vec_real) {
-        kci_vec_real = 1;
-        sim_debug (DBG_MEMTRC, &pio_dev,
-            "A407v2: vec-134 plant witness pa=%o = %o at pc=%o\n",
-            pa, data, (uint16) inst_pc);
-        }
     }
 /* A436: THE PLANT-WINDOW LENS (gen-362x, dig J's falsifiables #1/#2/#3).
    Dig J settled C1: the film's pcs = BYTE addresses, PA = (VA & 017777) +
@@ -660,7 +555,6 @@ static uint16 hsc_cch_ctl[HSC_CCH_N];                   /* <15> valid, <8:0> lab
 int32 hsc_chmr = 0;                                     /* the Hit/Miss register (masked &077 at the cpumod read) */
 extern int32 CCR;                                       /* pdp11_cpumod.c */
 
-int32 hsc_cch_byp_cam = -1;                            /* A333b: the latch camera shadow (-1 = unseen) */
 int32 hsc_cch_byp = 0;                                  /* 3.3.5.2: the PDR<15> of the page behind the
                                                             current reference, latched by relocR/relocW
                                                             (pdp11_cpu.c) - the chip's own bypass latch */

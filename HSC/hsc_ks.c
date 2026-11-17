@@ -724,25 +724,6 @@ if (act == K_RUN) {
         sim_debug (DBG_TRC, &ks_dev,
             "K.sdi %d startup: no KG (%06o) - port stays DEAD (A295) at %o\n",
             req, kg_new, (uint16) inst_pc);
-    /* A414 (gen-359) RETIRED (gen-360): the KI registry presentation -
-       NEVER FIRED, and its guard was RIGHT TO REFUSE FOREVER: the KI land
-       (CM bytes 4-14) is LIVE FW WORKING CELLS (the gen-359 film: CIMGR's
-       heartbeat token entry {KIA=2, CHK=1, the consume negation}, the
-       staging TAS at byte 8), AND the entry it wanted to plant ALREADY
-       EXISTS - INIPIO plants the ritual entry's C1/C2 at bytes 4/6 (era
-       13.59M) and SUBLBI posts the real KIA/CHK at bytes 8/10 every
-       ritual.  THE FAULT-02 WALL WAS NEVER A MISSING REGISTRY: the
-       gen-359 film sealed it - the A344/A361 presentation layer has been
-       EATING the FW's real K-Init packets since gens 267/291 (the
-       negate BEFORE the module's own scan -> "no KG" -> SUBLBI's poll
-       reads our negate -> the FW believes the module ran -> the Disk
-       Server reads a never-delivered version cell -> fault 02).  The
-       un-poisoning = the A415 gates (hsc70_pio.c: A344 gated on walk-
-       entry liveness, A361 gated on assignment verifiability) + the
-       kg_init enable boundary (hsc_kg.c) + the corrected KH$VRS
-       (hsc_kh.c).  The old era's proof this scan once ran honestly:
-       gens 157/158/185 filmed "KH = 155040" + the 001452 delivery
-       reaching HSC> SHOW SYS. */
     if (!run)
         return SCPE_OK;
     if (kg_new < 0100000)                              /* A295: no home -> do not arm */
@@ -1215,25 +1196,12 @@ for (int j = 0; j < 20; j++) {
         break;
 
     dc = kg_receive (ksa + KSA_DHD);                    /* dequeue from drive state area */
-    /* A249 RETIRED (the A250 era): the per-lane gate = dead code -
-       gen 116's zero-fire boot proved the enabled port never races
-       the staging.  The A249d choke-point gate in kg_receive (the
-       segfault fence) stays as the honest insurance. */
     if (dc == 0)
         break;
 
     kg_print_struct (NULL, uptr, dc, dc_stc);
 
     rsp = GETP (dc + DC_RSB);                           /* get response buffer */
-    /* A281 RETIRED (gen-367, with the ask lane's restoration): the DU$
-       rsp-route was born of the anchor-eat era - when kg_receive
-       misconsumed the fork blocks, the DCBs it "answered" carried small
-       RSBs that GETP<<2 sprayed over the FW's low-CM pointer table.  The
-       root-dig's era decode: the REAL DCBs (staged by the MSCP at the
-       DHD/DTL anchors) carry genuine PUTP-encoded RSBs - the era's plain
-       form (era hsc_ks.c:1060, rsp = GETP(dc+DC_RSB), no route) is the
-       contract.  The misroute is dead code while the lane sleeps; with
-       the lane awake it would be a lie. */
     opc = GETW (dc + DC_STA);
     rsz = 0;
     switch (opc & 0177400) {
@@ -1521,8 +1489,6 @@ trk = GETW (frb + F_TRK);                               /* track */
 scnt = GETB (frb + F_SCNT);                             /* sector count */
 rte = GETP (frb + F_RTE);                               /* get route */
 opc = GETB (rte + V_OPCD);                              /* get opcode from route */
-/* A249b RETIRED (the A250 era): dead code, same verdict as the lanes -
-   the enabled port never reads mid-staging routes. */
 kg_print_struct (NULL, uptr, frb, frb_stc);
 sim_debug_unit (DBG_FRB, uptr, "%07o, %s: %d, CYL: %d, TRK: %d, SCT: %d, SCNT: %d, OPC: %o\n", frb, ot_names[ot], lbn, cyl, trk, sct, scnt, opc);
 if (opc == V_DR) {                                     /* disk read */
@@ -1673,87 +1639,18 @@ HDIB *dib = (HDIB *) dptr->ctxt;
 uint32 ks = dib->cma;                                   /* K.sdi control area */
 uint32 ksa, cq, dc;
 
-/* A446 v6: RETIRED - THE SECOND POST (gen-397, the ordering-audit
-   dig's verdict, cross-checked on raw lines in the main lane).  THE
-   CASE: the dig's first-inversion diff (era cmemwr_eb6d.log vs
-   ReproKH_396) found the era's 037764 FILM-SILENT from its registering
-   consume (era 4466930) to its boundary park (era 4467124 - the
-   boundary check at 4467120 read 000000 EMPTY with all four +300
-   answers still in flight: THE ERA HOLDS IN-FLIGHT ANSWERS UNTIL THE
-   ASKER PARKS), while OUR film holds TWO posts onto 037764 before any
-   check could run: the MEAL (DBG 15595351, kg_send q=037764 itm=054754
-   via ks_notify's own chain-forward - the A453-FWD receipt 'FWD
-   q=054760 -> sq=037764' names the former mystery sender; the era's
-   invisible equivalent) and THIS BLOCK's SECOND POST at DBG 22262833
-   (its gates went green only AFTER the FW's registering consume #1
-   emptied the queue at 22262142 and the A455 chain completed) - AN
-   EVENT CLASS WITH NO ERA COUNTERPART (the era's queue: zero posts,
-   194 lines of silence).  The second post re-staged the consumed item,
-   so answer 1's chain-forward (kg_send q=037764 itm=053740
-   pre-head=013173, same count) took the NON-EMPTY branch = THE
-   LINK-APPEND (KGWW 054754 <- 012770) - the one event class the era's
-   boundary round cannot produce; the consume at 11400 (MOV @(SP)+,@R1,
-   exec_full.lst:1733) then planted 012770 as the head (the poison
-   re-formed via a NEW author), the follow-consume advanced the round
-   mid-load, the user-road dispatch fired 0o600 bytes short of the jump
-   cell, TRAP_ILOP at DBG 22264064.  THE SCAFFOLD LAW: A446 was born
-   (gen-373) as THE poster when nothing else posted; A455 (gen-395)
-   restored the real builder (ks_notify, era hsc_ks.c:711-734, the core
-   :726-731, the FLGS_SVC once-per-arming grammar re-armed only by the
-   FW's own retire/ritual pass - era 4466932-39/4467281-88); the v5
-   gates then made A446 a DUPLICATE poster.  v6 = the retirement: NO
-   post, ever - the notify chain owns the disk list.  The old gates
-   stay as a one-shot would-have-fired receipt (the A409-RETIRED
-   idiom); the A451 pre-head cameras catch any residual poster on
-   q=037764 - if the boundary check still reads non-empty, the culprit
-   lane names itself.  THE FALSIFIABLE, pre-declared both ways: (A) THE
-   PARK BRANCH - check #2 reads 0037764 = 000000 at 11352, the FW parks
-   (wr 0037764 = 000001 at 7604, our first ever on 037764), the
-   chain-forward meets pre-head=000001 (head-REPLACE, no link), the
-   wake family fires (10222/10252/10320/10370/10420), the post-boundary
-   dispatch lands at pc 51532 (kernel road) AFTER the last DARK1 write,
-   no trapnum=6; (B) THE POLL BRANCH - check #2 still finds an item
-   (the residual poster = answer 1's chain-forward plain-appending onto
-   empty-unparked 037764 at ~DBG 22262833, ~1180 counts before the
-   check): the consume is CLEAN (053740's word0 tithed 000000 -> the
-   head returns to 0, no 012770 poison), the round advances via the
-   poll branch, and the next gate is named: the poll-vs-park divergence
-   (the era's check ran ~150 counts after anchor 1, INSIDE the +300
-   window; ours ~1480 - stretched by the load writes interleaving the
-   ask burst) + the road fork (why the user road at all - the era
-   stayed kernel at 51532). */
+/* A446 v6 RETIRED (gen-397; the obvious-garbage Muntz pass): the notify
+   chain owns the disk list - no second post, ever.  History: the gen-397
+   commit message. */
 {
-static int a446_done = 0;
 static uint32 a447_breaths = 0;
-uint32 rec, sq;
 a447_breaths++;                                        /* A447: THE BREATH WITNESS - the
-                                                          service-alive receipt (the 377/378
-                                                          films' lesson: a silent service is
-                                                          indistinguishable from a dead one;
-                                                          one line per breath, the guard world
-                                                          rides along) */
+                                                          service-alive receipt (a silent service
+                                                          is indistinguishable from a dead one) */
 if (!(a447_breaths & 0xFF))                            /* every 256th breath - the volume valve */
     sim_debug (DBG_SDI, dptr,
-        "A447: breath %u unit %d: ks=%06o q37764=%06o rec=%06o done=%d\n",
-        a447_breaths, (int) port, ks, GETW (037764), GETW (ks + 040), a446_done);
-if (!a446_done && ks && (GETW (037764) == 0) &&        /* the retired v5 gates, evaluated */
-    (GETW (054762) == ((ks + 0220) >> 2))) {           /* for the receipt only - no post */
-    rec = GETW (ks + 040);
-    if ((rec != 0) && (rec != 0146314) && (rec != 0031463)) {
-        sq = GETP (054754);                            /* word0 still the tithed 000000 - the
-                                                           meal's chain already took the
-                                                           descriptor out (DBG 15595351) */
-        if (sq == 037764) {
-            a446_done = 1;
-            sim_debug (DBG_SDI, dptr,                  /* A446 RETIRED: the refusal receipt -
-                                                           fires exactly once, in the same world
-                                                           the second post used to (the A409
-                                                           idiom: the retirement names itself) */
-                "A446 RETIRED: second post refused - the notify chain owns the disk list (q=%06o tail=%06o; era: one post per arming)\n",
-                GETW (037764), GETW (054762));
-            }
-        }
-    }
+        "A447: breath %u unit %d: ks=%06o q37764=%06o rec=%06o\n",
+        a447_breaths, (int) port, ks, GETW (037764), GETW (ks + 040));
 }
 
 ksa = ks + KS_S0 + (port * 16);                         /* drive state area */

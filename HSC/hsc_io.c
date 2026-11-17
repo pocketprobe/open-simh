@@ -164,7 +164,6 @@ t_bool all_int = (UNIBUS || (nipl < IPL_HMIN));
 extern int32 PCSR;                                      /* A243: the PIO's control/status
                                                            (hsc70_pio.c) - the FW's interrupt
                                                            gate lives here */
-extern int32 kci_vec_real;                              /* A407v2: the vec-134 plant witness (hsc_mem.c) */
 extern int32 hsc_preinit;                               /* A384: the phase flag (hsc70_pio.c) - 1 until
                                                            the A415 enable */
 #define PCSR_CIE 0000002                                /* A243: control mem interrupt enable
@@ -173,37 +172,14 @@ extern int32 hsc_preinit;                               /* A384: the phase flag 
 
 for (i = IPL_HLVL - 1; i > nipl; i--) {
     t = all_int? int_req[i]: (int_req[i] & int_internal[i]);
-    /* A243 RETIRED (gen-362q, dig #13); THE ENABLE GATE = gen-362r (Dana's
-       call from the gen-362q film).  The CIE gate misread the TM's
-       initiator arm as a receive gate (TM 9.15.4 = the P.ioj's own
-       self-interrupt cycle; Table 7-22 = the port initiates as bus
-       master; Table 7-5 = the K.pli rings pri-7 UNPROMPTED) - the film:
-       19 honest A254 raises, 2692 A256 holds, ZERO dialog deliveries.
-       THE 362q FILM'S LESSON: the bell's FIRST delivery must wait for
-       the K.ci to EXIST - the A407v2 witness (see hsc_mem.c) false-fired
-       on the LOADER's vec-120-class install (pa=120 = 15634 at pc=6246,
-       DBG 2518362!), opened the gate at 2.5M, and the KINIT's run-
-       completion bell (A369 at pc=43622, the A370 chain at ipl=0) took
-       vec-134 MID-MODULE-INIT = the blink loop, no banner.  THE HONEST
-       MODEL: the K.ci's attention is the K.ci's VOICE - before the
-       enable (the A415 boundary) the port has no voice; the completions
-       of the pre-enable eras latch and wait, and the FW's poll loops see
-       the queues anyway (the A243-era behavior, now justified by
-       existence not by a register misread).  The A407v2 witness stays as
-       the diagnostic (its grammar fixed to the K-int's own cells 0134-
-       0136 - see hsc_mem.c): the film names the plant's truth.
-       SCOPE (the canary law): INT_KCI = the port's bell ONLY; the CB
-       family (the FW's own PIOCSR bells, the designed quartet vec
-       134/130/124/120) = untouched - the gen-362q K-INIT-era take at
-       DBG 11421466 was a benign-context survival, but the run-completion
-       class (A369) is the killer the enable gate now holds. */
+    /* THE ENABLE GATE (gen-362r): the K.ci's attention is the K.ci's VOICE -
+       before the enable (the A415 boundary) the port has no voice; the
+       completions of the pre-enable eras latch and wait, and the FW's poll
+       loops see the queues anyway.  SCOPE (the canary law): INT_KCI = the
+       port's bell ONLY; the CB family (the FW's own PIOCSR bells, vec
+       134/130/124/120) = untouched. */
     if ((t & INT_KCI) && hsc_preinit)
-        t &= ~INT_KCI;                                  /* no K.ci yet - the enable gate (A432
-                                                           retired gen-362t: the hold = the 362s
-                                                           experiment's diagnostic; the honest
-                                                           hygiene = the A433 stale-latch clear at
-                                                           the boundary + the A369 fire's phase
-                                                           gate, pdp11_cpu.c) */
+        t &= ~INT_KCI;                                  /* no K.ci yet - the enable gate */
     if (t)
         return (trq | TRAP_INT);
     }
@@ -218,7 +194,6 @@ int32 i, j, t, vec;
 t_bool all_int = (UNIBUS || (nipl < IPL_HMIN));
 extern DEVICE kh_dev;                                   /* A256: the kh's device for the trace */
 extern int32 PCSR;
-extern int32 kci_vec_real;                              /* A407v2: the vec-134 plant witness (hsc_mem.c) */
 extern int32 hsc_preinit;                               /* A384: the phase flag (hsc70_pio.c) - the
                                                            gen-362r enable gate */
 #define PCSR_CIE 0000002                                /* A243/A256: control mem interrupt enable */
@@ -227,23 +202,9 @@ for (i = IPL_HLVL - 1; i > nipl; i--) {                 /* loop thru lvls */
     t = all_int? int_req[i]: (int_req[i] & int_internal[i]);
     for (j = 0; t && (j < 32); j++) {                   /* srch level */
         if ((t >> j) & 1) {                           /* irq found? */
-            /* A256 RETIRED (gen-362q); THE ENABLE GATE = gen-362r (see
-               calc_ints' comment).  The bell delivers only post-enable -
-               the K.ci's voice exists only after the A415 boundary.  The
-               A407v2 witness = the diagnostic (the plant's truth = the
-               film's); the gen-122 theft class = held by the enable gate
-               (no pre-enable deliveries at all). */
             if ((i == 7) && (j == INT_V_KCI) && hsc_preinit)
-                continue;                               /* no K.ci yet - the enable gate (A432
-                                                           retired gen-362t, see calc_ints) */
+                continue;                               /* no K.ci yet - the enable gate */
             int_req[i] = int_req[i] & ~(1u << j);       /* clr irq */
-            if ((i == 7) && (j == INT_V_KCI)) {
-                /* A243 RETIRED (gen-362q): the CIE self-clear = the sim
-                   clearing the FW's own initiator arm - the A287v2
-                   FW-owned-register interference class.  CIE = the P.ioj's
-                   self-interrupt-cycle bit (TM 9.15.4); the port never
-                   touches it.  The A208b take census below stays. */
-                }
 #ifdef HSC                                              /* A208b (v2, the LIVE copy -
                                                            the hsc70 links THIS
                                                            get_vector, not

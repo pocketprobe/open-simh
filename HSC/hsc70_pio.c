@@ -29,13 +29,6 @@
 #include "hsc_hsc70_bin.h"
 #include "hsc_kg.h"
 
-/* A182 RETIRED (the A254 sweep): the WADR7 0165000 request-bell latch
-   once lived here (the FW's "posted AND slept" heuristic that armed
-   the A237 one-per-wait bell gate).  The A254 bell follows the
-   response queue state (the RSPQ cells at CM 015000/015004, raised
-   in hsc_kh.c kh_process_queue, dropped by the A160c KSTR service
-   below) - the 165xxx window write is just a window write again.
-   Full history: the ledger (session 19 cont33 + close). */
 
 /* switch/display register */
 
@@ -679,25 +672,6 @@ switch (rg) {                                           /* decode pa<2:1> */
                 *data = *data | (parity (*data, 1) << 7);   /* odd parity bit */
                 }
             }
-#ifdef HSC
-/* A160c RETIRED (the jettison lesson, gen-362f): the service-breath drop
-   murdered every bell raised in the dialog era - the gen-362b/d films:
-   vec-134 taken ONCE (the boot era) while the bells rang through the
-   whole dialog, and a 25k-tick service breath between any raise and any
-   delivery window = the murder.  The gen-60/62-era crime it guarded
-   against (the stale-bell re-dispatch inside the L7 handler's EMT 66 ->
-   the 25734 power-fail) belonged to the pre-A233 PS-tracking era; the
-   CIE history settles the rest - 134,000+ CSR reads in the gen-362e
-   film and the FW NEVER sets PCSR_CIE (the KMTIE interrupt-enable):
-   the KCI interrupt is not the dialog's wake path by the FW's own
-   design.  The wake = the FW's own fork/queue machinery (the dig-6
-   choreography: the fork processor, the lane publications, the consumer
-   at pcs 14512-14600 - all filmed working).  The A254 raise-gate (the
-   bell arms only while a real entry sits on the response queue) remains
-   the bell's honesty: it follows the RSPQ state, never leads it (CI
-   Port Architecture 8.2.2, PSR <0> RQA).  Census class: the
-   presentation layer preempting the hardware. */
-#endif
         sim_debug (DBG_REG, &pio_dev, "K status rd\n", *data);
         return SCPE_OK;
 
@@ -766,14 +740,6 @@ switch (rg) {                                           /* decode pa<2:1> */
             sim_debug (DBG_CWIN, &pio_dev,
                 "WADR%d wr (set %o): %o\n", rg, WINDR, data);
         WADR[WINDR][rg] = data;
-        /* A182 RETIRED (the A254 sweep): the 0165000 WADR7 request-bell
-           latch (the wait flag + the instant kh wake) stood here - the
-           EMT-40/EMT-14 "posted AND slept" heuristic that armed the
-           A237 one-per-wait bell gate.  The A254 bell follows the
-           RSPQ state instead (raised in hsc_kh.c kh_process_queue,
-           dropped by the A160c KSTR service); the 165xxx write is
-           just a window write.  History: the ledger (session 19
-           cont33 + close). */
         return SCPE_OK;
 
     case 010:                                           /* WINDR */
@@ -1021,12 +987,6 @@ switch (rg) {                                           /* decode pa<2:1> */
                             int32 neg = ((~tok) + 1) & 0177777;
                             cwin_wr (neg, 0020010, 0);
                             ksel_lastneg = neg;
-                            /* (A384 RETIRED from here, gen-360: the enable
-                               boundary moved to kg_init's honest run-slot
-                               consume - see the A415 gate note above.  The
-                               fallback's bare-token negate never cleared
-                               pre-init legitimately: the walk's token era
-                               IS pre-init.) */
                             sim_debug (DBG_REG, &pio_dev,
                                 "A361: KSEL token consume slot %o tok=%o -> %o\n",
                                 slot, tok, neg);
@@ -1178,54 +1138,6 @@ if (PCSR & PCSR_LCK) {
         sim_debug (DBG_CWIN, &pio_dev,
             "A291: walker pc=%o pa=%o val=%o R4=%o R1=%o R3=%o\n",
             (unsigned) pc16, pa, *data, (unsigned) R[4], (unsigned) R[1], (unsigned) R[3]);
-        }
-    }
-{                                                       /* A160f: DROP THE BELL ON THE HANDLER'S
-                                                           FIRST REACH INTO OUR CONTROL AREA.
-                                                           Gen 64's A208d trace: our completion
-                                                           bell (rung at t=15079740) stayed
-                                                           PENDING through the FW's whole
-                                                           port-event handler (running at
-                                                           ipl 7, masked) and fired INTO the
-                                                           handler's own EMT 66 (which lowers
-                                                           priority to 6) - the re-entrant
-                                                           crash chain to 25734.  Real K-chip
-                                                           hardware: the Control-Bus attention
-                                                           line is LEVEL-triggered and drops
-                                                           when the host TAKES the event - the
-                                                           handler's first action is reading
-                                                           the port's queue/gate cells (our
-                                                           control area, e.g. the gate read at
-                                                           01444400), and by then the line is
-                                                           already low.  Ours died at the take
-                                                           (get_vector auto-clear) and got
-                                                           RE-ARMED by our next service breath
-                                                           mid-handler - the stale bell.  Drop
-                                                           our line on any window READ into the
-                                                           K.ci control area (the kh DIB's
-                                                           0o2000-byte region): the handler's
-                                                           own reach consumes the event.  The
-                                                           A160c KSTR drop stays as the explicit
-                                                           service handshake. */
-    extern int32 int_req[];
-    extern HDIB kh_dib;
-    if ((pa >= CMEMBASE + kh_dib.cma) &&
-        (pa < CMEMBASE + kh_dib.cma + 01777)) {
-        /* A160f RETIRED (the interrupt-wedge fix, gen-362d).  The drop's
-           premise ("the handler's first action is reading the port's
-           queue/gate cells, and by then the line is already low") is
-           wrong for the dialog era: the window reads are THE POLLER'S
-           POLLS, not the handler's take - every poll murdered the
-           pending INT_KCI before simh's vector machinery could deliver
-           it.  The gen-362b receipt: vec-134 taken ONCE in the whole
-           film (count 11419744, the boot era, ipl=0) and never again,
-           while the bells rang through the whole dialog.  The real
-           K-chip's attention line is LEVEL-TRIGGERED and held until the
-           CPU's interrupt controller TAKES THE VECTOR - which is simh's
-           native get_vector auto-clear.  The line now lives until the
-           take, like the real chip's.  Dana's "interrupt wedging" call,
-           vindicated: this wedge = why no disk completions either (the
-           same drop class, the same murder). */
         }
     }
 sim_debug (DBG_CWIN, &pio_dev, "CWIN rd va=%o pa=%o = %o (set=%o wadr=%o)\n",
@@ -1642,37 +1554,15 @@ switch (rg) {                                           /* decode pa<2:1> */
                     }
                 else if ((fl_unit[unitno].flags & UNIT_ATT) == 0)
                     fl_csr = fl_csr | FLSTS_NRDY;       /* no diskette installed (TM Table 11-10) */
-                /* A400 (gen-342): THE BARE FORCE-INT GOES SILENT - the A392
-                   load-pulse RETIRED, honorably.  The A392 story (kept for
-                   the record): the gen-333 ROM-loader wait needed a vec-230
-                   after the CSR write 0o11320, and the handoff's trace
-                   ("vec-230 firing IMMEDIATELY after the bare force-int",
-                   HANDOFF.stalecognitohazerd.md:783) was read as the WD's
-                   INTRQ pulsing on the command LOAD itself - this line.  But
-                   TWO manuals say the opposite - the TM 11.7.4.4: "If 10-13
-                   are all set to zero, NO INTERRUPT OCCURS but the command
-                   presently being executed will be terminated immediately",
-                   and the WD2797 datasheet's own force-int words agree - and
-                   the gen-340/341 films caught the pulse's real price: every
-                   bare force-int (the FW's terminator JSR 42714 issues them,
-                   0o21320 at 041236/042724) delivers a SPURIOUS vec-230 into
-                   whatever context is live - the take at pc_was=042730 ran
-                   the FW's ISR (`CLR 22(R5)` at 014444) against the WRONG
-                   TCB, 8 counts before the FDC-ownership semaphore's double-
-                   park (cell 020516 -> 2 -> abort 1513).  The trace's
-                   adjacency was most plausibly the PREVIOUS command's
-                   completion (the loader's read loop ran IE-ON, 0o23216).
-                   THE FALSIFIABLE: (a) the ROM loader survives without the
-                   pulse = the adjacency was misattributed and the semaphore
-                   protocol uncorrupts - the good future; (b) the 333-class
-                   loader wait returns = the pulse is real silicon (a
-                   force-int-termination nuance the paraphrases miss) - then
-                   the WD datasheet (Dana's standing offer to source it) is
-                   the arbiter; (c) the same wall = the poison lives in the
-                   audit's remaining ranks.  The S7 stand-in above stays
-                   (the ROM's status check needs it).  The ARMED forms below
-                   (I0/I1/I2 timer, I3 immediate) keep their interrupt
-                   semantics - the TM's words, and A399 v2's edge model. */
+                /* A400 (gen-342): the bare force-int goes SILENT - the TM
+                   11.7.4.4 and the WD2797 datasheet agree: force-int with
+                   10-13 all zero terminates the command and raises NO
+                   interrupt.  The A392 load-pulse retired honorably (the
+                   gen-340/341 films: every bare force-int delivered a
+                   SPURIOUS vec-230).  The S7 stand-in above stays; the
+                   armed forms below (I0/I1/I2 timer, I3 immediate) keep
+                   their interrupt semantics - the TM's words, and A399 v2's
+                   edge model. */
                 if (cmd & 07) {                         /* I0/I1/I2 conditions armed */
                     fl_unit[unitno].CMD = cmd;          /* the armed condition - TM 11.7.4.4: the interrupt comes
                                                            "when the condition for interrupt is met"; our timer

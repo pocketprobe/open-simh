@@ -139,7 +139,6 @@ extern int32 hsc_chmr;
 extern int32 hsc_cch_fetch;     /* the I-stream consume RING TAG (pdp11_cpu.c's fetch sites) */
 extern int32 hsc_cch_probe;     /* the phantom/instrument pass-through (console, probes) */
 extern int32 hsc_cch_byp;       /* 3.3.5.2: the PDR<15> latch, set by relocR/relocW */
-extern int32 hsc_cch_byp_cam;  /* A333b: the latch camera's shadow (the last seen value) */
 extern int32 hsc_cch_pend;      /* A321b: the mode-27 immediate one-shot (Getea case-2 reg 7
                                    arms it; the next wrapper call consumes it; the IR site
                                    clears it per instruction) - the 5.4 pipe runs at word

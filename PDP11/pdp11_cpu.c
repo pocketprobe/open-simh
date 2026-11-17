@@ -4572,23 +4572,6 @@ if (MMR0 & MMR0_MME)
     hsc_cch_byp = (APRFILE[(va >> VA_V_APF) & 077] & 0100000) != 0;
 else
     hsc_cch_byp = 0;
-#ifdef HSC
-    {   extern int32 hsc_cch_byp_cam;                    /* A333b: the latch camera - every
-                                                            transition names its setter (the film
-                                                            showed the verify-era fetches running
-                                                            BYPASSED with every PDR hand-read clear;
-                                                            the setter is somewhere unlooked) */
-        if (hsc_cch_byp != hsc_cch_byp_cam) {
-            hsc_cch_byp_cam = hsc_cch_byp;
-            if (sim_log)
-                sim_debug (DBG_RELTRC, &cpu_dev, "A333b: byp<-%d va=%o pdr=%06o pc=%o\n",
-                    hsc_cch_byp, va,
-                    (MMR0 & MMR0_MME)?
-                        (APRFILE[(va >> VA_V_APF) & 077] & 0177777): 0,
-                    (uint16) inst_pc);
-            }
-        }
-#endif
     }
 #endif
 #ifdef HSC
@@ -4802,23 +4785,6 @@ if (MMR0 & MMR0_MME)
     hsc_cch_byp = (APRFILE[(va >> VA_V_APF) & 077] & 0100000) != 0;
 else
     hsc_cch_byp = 0;
-#ifdef HSC
-    {   extern int32 hsc_cch_byp_cam;                    /* A333b: the latch camera - every
-                                                            transition names its setter (the film
-                                                            showed the verify-era fetches running
-                                                            BYPASSED with every PDR hand-read clear;
-                                                            the setter is somewhere unlooked) */
-        if (hsc_cch_byp != hsc_cch_byp_cam) {
-            hsc_cch_byp_cam = hsc_cch_byp;
-            if (sim_log)
-                sim_debug (DBG_RELTRC, &cpu_dev, "A333b: byp<-%d va=%o pdr=%06o pc=%o\n",
-                    hsc_cch_byp, va,
-                    (MMR0 & MMR0_MME)?
-                        (APRFILE[(va >> VA_V_APF) & 077] & 0177777): 0,
-                    (uint16) inst_pc);
-            }
-        }
-#endif
     }
 #endif
 #ifdef HSC

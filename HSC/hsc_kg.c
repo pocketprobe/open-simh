@@ -153,12 +153,6 @@ if ((off == 0144404) || (off == 0015004) || (off == 0106000))
  * has been read.
  */
 
-/* A432 RETIRED (gen-362t, dig #15): the one-breath hold was the gen-362s
-   experiment's diagnostic, not a mechanism - the film proved the take was
-   structurally guaranteed (the exec-era A369 re-raise landed 526 counts
-   after the release; the fatal = the A340 pc=35566 ipl=6).  The honest
-   replacement = the A433 stale-latch clear at the boundary (below) + the
-   A369 fire's phase gate (pdp11_cpu.c). */
 
 uint32 kg_init (t_bool *run)
 {
@@ -641,69 +635,16 @@ if (qh == 1) {                                          /* software process wait
             qf |= FLGS_SVC;
             PUTB (q - Q_FLGS, qf);                      /* now on service queue */
             kg_send (sq, tq);                           /* send transmission queue to service queue */
-            /* A453: RETIRED (gen-391, the completion-semantics decode).  The
-               gen-380 premise - "the era's port-initiated CB deliveries (vec
-               134, recurring) drove the FW's engine round after round" - DIED
-               in the dig's era census: the era build carries the SAME
-               unsearched-line gap (eb6b4c6e hsc_io.c:55 - the A452 comment's
-               own concession), so NO CB RING IN EITHER WORLD'S HISTORY WAS
-               EVER DELIVERED until ours.  The era's recurring posts/dances
-               (log lines 4312113/4467122/4467127) = the FW's OWN task-level
-               post primitive (pcs 7570-7604) + the consumer's polls (pcs
-               10506-10524), no vector involved.  THE RING'S TARGET: PM
-               0124134 = 025526/000347 = THE EXEC'S CRASH REPORTER LADDER
-               (exec_full.lst:3880: MOV #100,@#CRASHCODE -> the 25704 dump
-               tail = the pane's crash rows; the 390 "grand tour" + KINIT
-               walk + the fulfillment 36146-36240 = its body), so the A452
-               take at IPL 7 ran the whole crash cascade: the dump, the port
-               re-init, the SHOW-CI-metrics EMT 66 (013400 = HM_LOF), the
-               scheduler surgery (A160f's 7->6), the walker resumed into the
-               wreckage ("(134) Kint", Pc 5226).  The 390 film's receipts:
-               the era-verbatim mask path above DECLINED to ring (A451
-               flags=040, not IQ), so the only bell = this block's
-               SET_INT(CB7).  THE CURE = the era's de facto grammar: NO
-               raise; the FW's polls + posts find the forwarded item (the
-               forwarding at :643 above = the era's verbatim recursion,
-               untouched).  Era corpse (session-27 examines): the queue's
-               own armed grammar (waiter parked at 037764 head=1, mask
-               003201 = CB4) NEVER delivered either - the consumer found
-               work by polling.  The 580-block's IQ-mask ring stays
-               (era-verbatim, models TM Table 7-22's queue-mask mechanism;
-               it cannot fire without an IQ-flagged queue). */
-            sim_debug (KG_DBG_TRC, &pio_dev,            /* A453 RETIRED: the
-                                                           forwarding witness */
-                "A453 RETIRED: FWD q=%06o -> sq=%06o (tq=%06o) - no raise (era: polls, no bells)\n",
-                q, sq, tq);
+            /* A453 (gen-391): no raise - the FW's own polls + posts find the
+               forwarded item (the era's de facto grammar). */
             }
         }
     }
 if (qh == 0) {                                          /* queue empty */
     PUTP (q + Q_HEAD, itm);                             /* set head */
     PUTP (q + Q_TAIL, itm);                             /* set tail */
-    /* A259 RETIRED (gen-370, the session-25 root decode): the WTHD
-       write was born of gen-124's EMT-14 watchdog era on the theory
-       "the insert IS the wake for a polled waiter" - the WTHD
-       (015004) taken as the parked waiter's answer cell.  THE
-       FILMED TRUTH (the eb6d era's complete dialog vs our hung
-       world, session 25): 015004 = THE FW'S PRIVATE BELL-STATE CELL
-       - armed 000001, consumed 000000, cycled by the FW's OWN
-       consumer (pcs 10252/10320, three clean boot cycles in the
-       era), rung via the manager's CIE-armed post (pc 12130 ->
-       SET_INT(CB4)).  The era's port NEVER touches the cell (its
-       whole 12-write biography = FW pcs).  Our A259 wrote record-
-       pointer forms (0206xx/0214xx, 21 writes in the 372 film,
-       the KGWW ledger) into the bell cell; the FW's disk-world
-       manager then read the pollution at its protocol's key branch
-       (the LCK read of 015004 at pc 11770: era read 000001, ours
-       read 021424) and DIVERTED - no CIE ring, no CB4, no consumer,
-       the drive-detect chain stillborn (queue 37764 unfed, no
-       drives-known install at 155200, no MSCP bring-up, no KSA
-       anchors, the dialog dead).  The insert-is-the-wake theory =
-       an unread contract (the wake = the FW's own interrupt); the
-       era it served (the EMT-14 watchdog / A258 lane) = long
-       retired - the A438 era-grammar completions are the wake now.
-       Dana's CI-unjam precedent, the same disease class: our
-       writes into the FW's protocol cells starve its world. */
+    /* A259 (gen-370): the wake = the FW's own polls + interrupt machinery -
+       never write the FW's bell cells (the insert-is-the-wake lesson). */
     kg_poll (q + Q_HEAD, 0);                            /* poll devices */
     }
 else {                                                  /* queue is not empty */

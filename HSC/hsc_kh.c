@@ -3108,15 +3108,9 @@ return SCPE_OK;
 
 t_stat kh_reset (DEVICE *dptr)
 {
-extern int32 kci_vec_real;                            /* A407v2: the vec-134 plant witness (hsc_mem.c) */
 int_vec[7][INT_V_KCI] = 0000134;                      /* A160b: the port's voice = level 7 bit 12 (INT_KCI), vector 134.
                                                            The FW rings us via EMT 60; we ring it back
                                                            here when CI work arrives */
-kci_vec_real = 0;                                     /* A407v2: the plant witness resets - the reboot
-                                                           class re-zeroes the vector cells (boot 2's
-                                                           ROM mem-test refills PM 0100-0150) and a
-                                                           stale witness would deliver into the fresh
-                                                           zeros (dig #13's canary item b) */
 kh_rstnode = 0;
 for (int i = 0; i < CI_MAX_NODES; i++) {
     kh_req[i] = 0;
