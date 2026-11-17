@@ -331,6 +331,40 @@ if ((((uint32) (pa & ~1)) >= 0124110) && (((uint32) (pa & ~1)) <= 0124137)) {
         sim_debug (DBG_MEMTRC, &pio_dev, "PMEM %s (PLANT3): %07o = %0*o at %o\n",
             iswr ? "wr" : "rd", pa, w, data, (uint16)inst_pc);
     }
+/* A456: THE DARK-BAND WRITE WINDOWS (gen-396, the abort dig's instrument).
+   THE 395 KILL (the dig's verdict, every receipt raw-cited): after the
+   FIRST COMPLETE BRING-UP (the fork chain, the registering consume, the
+   four-port ladder, 4 asks, zero walk - gen-395's crown), at DBG 23173561
+   - BETWEEN asks #3 (23173233) and #4 (23173685) - TRAP_ILOP (vec 10,
+   pc_was=25254, film line 12062034): the post-bring-up KI-registry scan
+   ran as a USER TASK (the era read the SAME module-table pointer CM
+   0010016 = 152104 but IN KERNEL LAND at pc 51532, era-line 4467302 -
+   a pc our run NEVER executed, 0 hits), dispatched at VA 41216 via
+   `MOVB 52(R2),R4 / ASH R0,R4 / JMP @2006(R4)` with R4=177660: the jump
+   target came from user VA 01666 -> PM 0665666 = 025252 - A CELL NO
+   FILMED HAND EVER WROTE (the whole band = the fill pattern) - and the
+   landing word PM 05252 = an illegal opcode.  BOTH CONSUMED CELLS ARE
+   DARK: PM 0664000-0666000 (the user task's page-0 image) and PM
+   04000-10000 (its page-1/PM-LOW land) have ZERO filmed writers in the
+   whole run - the A436 windows miss both bands.  THE FALSIFIABLE (the
+   dig's, pre-declared both ways): a writer appears on these windows
+   before t=23173550 (C-side = our bug, named; FW DMA/loader = its own
+   image build) - or the cells stay VIRGIN, sealing 'the user task
+   dispatched before its image/jump-table was resident' as the FW-side
+   sequencing bug, with the era's road (the kernel scan at 51532) as
+   the cure's address.  WR ONLY: the bands are polled hot in the idle
+   land (a rd window = millions of lines); the write volume = at most
+   one image build.  Observation only - no behavior. */
+if (iswr && (((uint32) (pa & ~1)) >= 0664000) && (((uint32) (pa & ~1)) <= 0666000)) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM wr (DARK1): %07o = %0*o at %o\n",
+            pa, w, data, (uint16)inst_pc);
+    }
+if (iswr && (((uint32) (pa & ~1)) >= 004000) && (((uint32) (pa & ~1)) <= 010000)) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM wr (DARK2): %07o = %0*o at %o\n",
+            pa, w, data, (uint16)inst_pc);
+    }
 /* A439: THE WAITER'S WINDOWS (gen-365, the SHOW DISK hang). The era decode:
    SETSHO's item-wait loop (live from the eb6b4c6 corpse, VA 111442+) polls
    the SUBL world-counter @#142026 (the D6 window, KDPAR6=UDPAR6=0240 ->
@@ -1885,7 +1919,20 @@ if ((pa == 0144516) || (pa == 0144517) ||                /* A450 (gen-378 RE-KEY
     (pa == 0144532) || (pa == 0144533) ||
     (pa == 0664010) || (pa == 0664011) ||
     (pa == 0664022) || (pa == 0664023) ||
-    (pa == 0144630) || (pa == 0144631))
+    (pa == 0144630) || (pa == 0144631) ||
+    (pa == 0124156) || (pa == 0124157))                 /* A454 (gen-381): THE CRASHCODE
+                                                           CELL (VA 014156, PM 0124156
+                                                           under the crash-era KD map
+                                                           KDPAR0=0o1240): the 388 dump's
+                                                           "caused by (134) Kint" = the
+                                                           classifier CMP @#CRASHCODE,#134
+                                                           (exec 36416/36622) reading a code
+                                                           written during the million-count
+                                                           engine era - the writers census
+                                                           (MOV #N00 at pcs 25516-25676, ADD
+                                                           R0 at 26144) films here with
+                                                           every pc - WHO WROTE 134 names
+                                                           the fault's author.  Word+byte. */
     sim_debug (DBG_MEMTRC, &pio_dev,
         "A450: seq wr pa=%o = %o pc=%o PCSR=%o\n",
         pa, data & 0177777, (uint16) inst_pc, PCSR);
@@ -2102,7 +2149,20 @@ if ((pa == 0144516) || (pa == 0144517) ||                /* A450 (gen-378 RE-KEY
     (pa == 0144532) || (pa == 0144533) ||
     (pa == 0664010) || (pa == 0664011) ||
     (pa == 0664022) || (pa == 0664023) ||
-    (pa == 0144630) || (pa == 0144631))
+    (pa == 0144630) || (pa == 0144631) ||
+    (pa == 0124156) || (pa == 0124157))                 /* A454 (gen-381): THE CRASHCODE
+                                                           CELL (VA 014156, PM 0124156
+                                                           under the crash-era KD map
+                                                           KDPAR0=0o1240): the 388 dump's
+                                                           "caused by (134) Kint" = the
+                                                           classifier CMP @#CRASHCODE,#134
+                                                           (exec 36416/36622) reading a code
+                                                           written during the million-count
+                                                           engine era - the writers census
+                                                           (MOV #N00 at pcs 25516-25676, ADD
+                                                           R0 at 26144) films here with
+                                                           every pc - WHO WROTE 134 names
+                                                           the fault's author.  Word+byte. */
     sim_debug (DBG_MEMTRC, &pio_dev,
         "A450: seq wr(b) pa=%o = %o pc=%o PCSR=%o\n",
         pa, data & 0377, (uint16) inst_pc, PCSR);

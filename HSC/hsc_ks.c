@@ -741,7 +741,7 @@ return SCPE_OK;
 t_stat ks_poll (DEVICE *dptr, uint32 addr, int32 interval)
 {
 HDIB *dibp = (HDIB *)dptr->ctxt;
-uint32 ksh, dt, i;                                      /* A306: ksa gone with the trigger */
+uint32 ksh, ksa, dt, i;
 
 for (i = 0; i < dptr->numunits; i++) {
     ksh = dibp->cma + KS_0HD + (i * 4);
@@ -754,11 +754,40 @@ for (i = 0; i < dptr->numunits; i++) {
         sim_activate_abs (&dptr->units[i], interval);   /* yes, activate unit */
         break;
         }
-    /* A306: the KSA write trigger is GONE.  KG+0140+ = the FW's fork
-       blocks (see ks_svc); the FW's own staging writes there must not
-       arm the unit - the arming was the first half of the anchor-eat
-       (stage -> poll fires -> kg_receive dequeues the anchor).  The
-       KS wakes on DRAT traffic only. */
+    /* A306 v2 (gen-394): THE KSA WRITE TRIGGER RESTORED, era-verbatim
+       (eb6b4c6e hsc_ks.c:696-701).  The A306 retirement (gen-184)
+       removed this block as "the first half of the anchor-eat" - but
+       the anchor-eat's ROOT was kg_receive misconsuming the fork
+       blocks as drive-state DCBs, cured generations ago (the A306
+       fork-block law itself + the A303 dequeue law + the A443 ask
+       lane: the 393 film's service processes the anchor queue
+       LEGALLY - A305 RCV/DEQ q=155204 itm=045620, the ks_cmd answer,
+       the completion onto the DCB's own 0CQ).  What the retirement
+       left behind: THE ANSWER LATENCY.  THE ERA'S ROUND CADENCE (the
+       394 decode, both films): the task stages its ask (the anchor
+       write at pc 53012 completes the DHD cell = cma+KS_S0+KSA_DHD
+       = THIS trigger) -> hsc_mem's write-side notify (A208i v3,
+       kg_poll(pa,300), the era's own hsc_mem.c:98 grammar) -> THIS
+       block activates the unit at interval 300 -> the answer lands
+       ~300 counts later, INSIDE the round breath (era film: park at
+       7604 -> wake at 10222 THREE LINES later, 8 rounds at 300-500
+       lines each; the era's port ladder 155036->155032->155026->
+       155022 advances every pass).  Ours answered on the A447 timer
+       (25,000 counts = 80x the era's latency): the task staged,
+       found no answer at its 11352 check, fell into the walk
+       (server.lst's unit-wait handler at 5216) and the world froze
+       - the round grammar needs the answer within the breath.  The
+       A447 absolute timer STAYS as the service's life (the
+       dead-service law); this trigger is the era's event-driven
+       front door, restored.  Falsifiable: the ks_cmd receipt's DBG
+       within ~300 counts of the anchors; the 11352 check runs
+       post-staging; the parks recur (era: 10); the port ladder
+       reaches 155022; the command ladder passes opc 207. */
+    ksa = dibp->cma + KS_S0 + KSA_DHD + (i * 16);       /* drive state area */
+    if (addr == ksa) {
+        sim_activate_abs (&dptr->units[i], interval);   /* yes, activate unit */
+        break;
+        }
     }
 return SCPE_OK;
 }
@@ -1604,37 +1633,62 @@ HDIB *dib = (HDIB *) dptr->ctxt;
 uint32 ks = dib->cma;                                   /* K.sdi control area */
 uint32 ksa, cq, dc;
 
-/* A446 v2: THE DISK-LIST POST (gen-373, Dana's "we as the adapter are
-   supposed to post the disk list" - the adapter's completion in the
-   era's grammar).  THE DEMAND (the FW's own code, era-sealed): the
-   registering pass polls the staging queue 037764 with a LOCKED window
-   read at pc 11352 (era cmemwr_eb6d.log:4466928: it reads 013173 and
-   chains to the drive scan -> the drives-known install -> the MSCP
-   bring-up -> the KSA anchors -> the units known; ours reads 000000
-   and legally no-ops - "No Disk units found").  THE ARITHMETIC SEAL:
-   013173 = 054754>>2 - the era's cell value IS a completion-item
-   form; the deposit = kg_send(037764, 054754), the queue whose window
-   descriptor is 7775 (7775<<2 = 037764).  The companion scan cell:
-   054760 <- (cma+060)>>2 (the era's 033240 - the drive record the FW
-   itself stages via windowed writes at cma+060, film: CMEM wr 0155100
-   = 031110; computed, not hardcoded).  THE ELIMINATION (the 375/376
-   films): the FW's CPU never posts it (no window loads in the era
-   gap, no STD writes, the A445 cache arm changed nothing); our C-side
-   never wrote it (KGWW = 0); the era's port = the only writer class
-   left - its ks was EVENT-DRIVEN (stage -> wake -> service ->
-   complete).  THE v1 RACE (the 376 film's receipt): the record staged
-   @17.006644M, the resurrection set cma @17.006699M - FIFTY-FIVE
-   COUNTS LATER: a write-moment wake in ks_poll loses by design (cma
-   = 0 at the write, the band matches nothing, and the record band is
-   never written again).  v2 = the BREATH check: race-free - whenever
-   the world is ready (the home set, the record's head staged non-
-   poison, the queue empty), post ONCE.  THE A306 LAW HOLDS: consumes
-   nothing, touches no fork block - a pure completion (the A438
-   grammar's class, the A303 no-duplicate guard). */
+/* A446 v3: THE DISK-LIST POST ON THE PARKED WAITER (gen-392, THE
+   POISONED ANCHOR's cure - Dana: "let us jettison the poisoned
+   anchor").  THE v2 VERDICT (the round-recurrence dig, 2026-11-16,
+   every link sealed on raw lines): the voluntary post onto an EMPTY
+   queue (head==0) landed at DBG 17306442 with pre-head=000000 - the
+   FW had NEVER parked on 037764 (0 parks vs the era's 10; the park
+   belongs to the FW's own ask ceremony) - and the item sat
+   unconsumed 17.3M->23.97M until the FW's checker (pc 11352) LCK-read
+   the head = 013173 = OUR OWN TOKEN, followed the stale link
+   (054754's word 0 = 007775), and PLANTED 007775 INTO ITS OWN QUEUE
+   HEAD (the era's identical instruction read 0 and wrote 0,
+   cmemwr_eb6d.log:4466929-30 vs our DBG 23974240).  THE SEALED HEAD
+   (007775, neither empty 0 nor waiter 1) permanently blocked the park
+   gate -> no waiter ever parked -> every later answer plain-appended
+   -> no token, no wake (0 executions at pcs 10222/10252/10320/10370
+   across all 259M counts), no round 2, 235M counts of silence - the
+   bell ARMED (15004=1) and read 2533 times, always 1, by the
+   watchdog at a door nobody knocks on.  THE ERA'S GRAMMAR (the
+   recurrence dig's 8 rounds): ask staged -> THE PARK (037764 head<-1
+   at pc 7604) -> the KS answers -> the delivery lands ON THE PARKED
+   WAITER -> the kg_send waiter-block (hsc_kg.c:599+, era-verbatim)
+   forwards + rings per its own mask + writes the token (15004 <-
+   007774) -> the wake (10222) consumes -> re-arms -> re-parks ->
+   next round.  v3 = THE GUARD: deliver only when the waiter is
+   parked (GETW(037764) == 1) - the FW's own ask ceremony gates the
+   delivery; same item, same scan cell, same once-only flag.  THE
+   FALSIFIABLE: the post's receipt prints with a parked head; the
+	   waiter-block receipt fires (A451 RING / A453 RETIRED FWD); the
+	   checker's epilogue writes 037764 <- 000000 (the empty form); the
+	   park appears (wr 0037764 = 000001 at 7604); and THE FIRST WAKE OF
+	   ROUND 2: 'CMEM rd (LCK): 0015004 = 007774 at 10222'.
+	   THE v4 TITHE (gen-393, the 392 film's verdict): the wake FIRED
+	   and the full ritual ran - but the waiter-block's dequeue (pc 10420:
+	   head <- item word0) read 054754 = 007775 and planted THE DESCRIPTOR
+	   into the head again (the poison re-formed, rung 3 failed: no
+	   epilogue ever cleans it, 109M counts at 007775).  The descriptor
+	   = the FW's OWN arm (pc 11446, DBG 17195361; the era arms the whole
+	   service-item band the same way, era 2249861-2258161).  THE ERA'S
+	   CONSUME READ 000000 (cmemwr_eb6d.log:4466929) - because the era's
+	   poster TAKES the descriptor OUT of the item before posting it:
+	   ks_notify's grammar (eb6b4c6e hsc_ks.c:726-731: sq = GETP(ksa);
+	   PUTW(ksa, 0); kg_send(sq, ksa)) - the invisible C-side clear the
+	   era's films can't see (no KGWW lane there).  Our v3 hardcoded the
+	   queue and skipped the clear.  v4 = the era's grammar verbatim:
+	   read word0 (the item declares its own service queue), CLEAR it,
+	   post.  THE FALSIFIABLE: the KGWW films '054754 = 000000' before
+	   the send; the dequeue at 10420 reads 000000 and writes
+	   0037764 <- 000000 (THE CLEAN FORM - the park gate reopens); round
+	   2's completion cascade (392: died at hop 2, 053744 -> 037764
+	   plain-append, no bell) completes through the bell queue; the
+	   rounds recur. */
 {
 static int a446_done = 0;
+static int a446_declined = 0;
 static uint32 a447_breaths = 0;
-uint32 rec;
+uint32 rec, sq;
 a447_breaths++;                                        /* A447: THE BREATH WITNESS - the
                                                           service-alive receipt (the 377/378
                                                           films' lesson: a silent service is
@@ -1645,16 +1699,53 @@ if (!(a447_breaths & 0xFF))                            /* every 256th breath - t
     sim_debug (DBG_SDI, dptr,
         "A447: breath %u unit %d: ks=%06o q37764=%06o rec=%06o done=%d\n",
         a447_breaths, (int) port, ks, GETW (037764), GETW (ks + 040), a446_done);
-if (!a446_done && ks && (GETW (037764) == 0)) {
+if (!a446_done && ks && (GETW (037764) == 0) &&
+    (GETW (054762) == ((ks + 0220) >> 2))) {            /* v5: THE PLAIN APPEND onto the EMPTY
+                                                           queue + THE CHAIN-COMPLETE GATE (the
+                                                           tail = fork3, (ks+0o220)>>2 = 033254).
+                                                           The 394 verdict: the v4 waiter-delivery
+                                                           (the ring path) BYPASSED the registering
+                                                           pass - the era's first item SITS in
+                                                           plain form until the task's own 11352
+                                                           check consumes it (era 4466928: head
+                                                           = 013173 sitting, bell ARMED un-rung,
+                                                           first park AFTER the consume).  The
+                                                           fork chain (A455) must be complete
+                                                           first or the pump exits early at
+                                                           fork0's cleared link; the tail gate
+                                                           waits for all four posts. */
     rec = GETW (ks + 040);                              /* the drive record's staged head (0o40: 0o155040+0o40 = 0o155100 - the morning's 0o60 = an octal slip, the era's 033240 = (cma+0o40)>>2 the cross-check that catches it) */
-    if ((rec != 0) && (rec != 0146314) && (rec != 0031463)) {
-        kg_send (037764, 054754);                       /* the era's completion: the cell
-                                                           receives 054754>>2 = 013173 */
-        PUTW (054760, (ks + 0140) >> 2);                 /* the scan pointer = the era's 033240: (ks+0o140)>>2 - S0, the first DRIVE STATE AREA - the disk list = the four S-areas (the era's walk 033241-033245 = S0-S3, the four drives) */
-        a446_done = 1;
-        sim_debug (DBG_SDI, dptr,
-            "A446: DISK-LIST POST - record staged at %06o (head %06o): queue 037764 <- %06o (era 013173), scan 054760 <- %06o (era 033240)\n",
-            ks + 040, rec, GETW (037764), GETW (054760));
+	if ((rec != 0) && (rec != 0146314) && (rec != 0031463)) {
+        sq = GETP (054754);                              /* v4: the item's own word0 = the FW-planted
+                                                           service-queue descriptor (007775 = 7775<<2
+                                                           = 037764) - the era's sq = GETP(ksa) idiom */
+        PUTW (054754, 0);                                /* v4: THE ERA'S CLEAR (eb6b4c6e hsc_ks.c:727,
+                                                           PUTW(ksa,0)): the poster takes the descriptor
+                                                           out before posting - the consumer's dequeue
+                                                           (head <- item word0) then reads 000000 and
+                                                           writes the EMPTY form; the 392 poison (head
+                                                           <- 007775) never forms.  KGWW films this. */
+        if (sq == 037764) {                              /* the honest guard: the item declares its
+                                                           own queue - no hardcoded target left */
+            kg_send (sq, 054754);                        /* the era's completion: the cell
+                                                           receives 054754>>2 = 013173, PLAIN
+                                                           (no ring - the empty path); the scan
+                                                           head 054760 is the A455 appends' cell
+                                                           now (the manual write RETIRED - the
+                                                           chain builds it: head <- 033240 via
+                                                           the first fork append, era-exact) */
+            a446_done = 1;
+            sim_debug (DBG_SDI, dptr,
+                "A446: DISK-LIST POST (v5 plain) - record staged at %06o (head %06o): sq=%06o tithe taken, queue <- %06o (era 013173), chain tail 054762=%06o\n",
+                ks + 040, rec, sq, GETW (037764), GETW (054762));
+            }
+        else if (!a446_declined) {                       /* the near-miss witness (the no-silent-guard
+                                                           law): an unexpected descriptor = a wrong-
+                                                           world receipt, not silence */
+            a446_declined = 1;
+            sim_debug (DBG_SDI, dptr,
+                "A446: v5 DECLINED - word0 descriptor %06o != 037764 (no post)\n", sq);
+            }
         }
     }
 }
@@ -1710,6 +1801,49 @@ else {
        MSCP server parks in its EMT-60 watch (pc 11466 x7278, 19.01M to
        the film's end) - the asks never come because nothing answers the
        boot round.  This lane is the boot round's answerer. */
+    /* A455: THE DISK-LIST FORK POST - ks_notify RESTORED (gen-395, the
+       registering-pass dig's verdict, 2026-11-17).  THE DECODE (both
+       films, machine-verified): the era's disk list = a FOUR-FORK CHAIN
+       (the KSAs at ks+0140/0160/0200/0220 = CM 0155200/220/240/260)
+       linked by their word-0s: fork0 <- 033244 (= 0155220>>2 = fork1),
+       fork1 <- 033250 (fork2), fork2 <- 033254 (fork3), fork3 <- 0 =
+       THE TERMINATOR - and the pump (server.lst 304-312: R0 = record's
+       link; BEQ SRV$ENTRY) exits the chain at fork3's null link, never
+       via the 5216 walk (the era's walk census: ZERO executions of
+       5136/5160/5216 in 8.95M lines; our walk = the malformed-record
+       pathology).  THE BUILDER = ks_notify ITSELF, era-verbatim and
+       UNCALLED in our tree since A306: each call reads the fork's own
+       word0 (013174 = 054760>>2 = the SCAN CELL - the disk list's
+       service-queue head, item1+4; NOT "the exec's internal queue" as
+       the A306 framing had it), CLEARS it (the tithe - the last fork's
+       cleared word0 BECOMES the terminator), and kg_send APPENDS the
+       fork - and the appends write the chain: each append links the
+       previous tail's word0 to the new fork and moves the tail cell
+       (054762) - fork0(head/tail) then +fork1 then +fork2 then +fork3:
+       054760 <- 033240, links 033244/033250/033254, tail <- 033254,
+       exactly the era's invisible install (era 4466938-4467080).  The
+       A306 crimes were the misconsume downstream (kg_receive eating
+       the MSCP anchor - long cured by the fork-block law + A303 + the
+       A443 lane), not these posts; the A443 note's "ks_notify reading
+       the fork LINK (+0) as a pointer - STAYS DEAD" = the misread this
+       generation corrects (+0 = the DECLARED QUEUE, the era's own
+       grammar, era hsc_ks.c:711-734 + the call site :1449-1451).
+       Placement + gates = era-verbatim: the else-branch, gated by the
+       IND lock and the FLGS_SVC latch (self-limiting: one post per
+       fork; the FW's own pc-1770 retire pass re-arms the flags for
+       later cycles).  THE FALSIFIABLE (the dig's R3/R4/R6): four
+       'A451: kg_send q=054760' appends with the pre-head progression
+       0 -> 033240; the four-port ladder (4x 100000 at 41460; 4x ks_cmd
+       opc=207; the anchor families 011344/011400/011424/011450); the
+       274 chain reads (0155220=033250 ... 0155260=000000); and ZERO
+       walk entries (no 5136/5160/5216, no A450 polls) ever again. */
+    if (!Q_LOCKED (ksa + KSA_IND) &&
+        ((GETB (ksa + KSA_STA) & FLGS_SVC) == 0)) {
+        ks_notify (uptr, ks, port);                     /* the disk-list fork post */
+        sim_debug (DBG_SDI, dptr,                       /* the receipt (4/run - the build reporter) */
+            "A455: FORK POST - port %d ksa %06o: q054760=%06o tail054762=%06o\n",
+            (int) port, ksa, GETW (054760), GETW (054762));
+        }
     if ((GETW (ksa + KSA_DHD) != 0) && !Q_LOCKED (ksa + KSA_IND))
         ks_process_dcb (uptr, ks, port);                /* the era's ask lane */
     ks_process_drat (uptr, ks, port);                   /* process DRAT queue */

@@ -431,6 +431,24 @@ switch (rg) {                                           /* decode pa<2:1> */
 
     case 012:                                           /* low error */
         *data = EADR & 0177777;
+        /* A454 REVERTED (gen-382, the 389 film's verdict - the
+           half-register off-by-one, Dana's "fidelity or an off-by-one"
+           steer called it before the film did).  THE REGISTER'S
+           CONTRACT, SEALED BY THE 388 FILM'S OWN PROBE: the FW reads
+           the HALVES SEPARATELY (low @DBG 2563983 = 177774, then high
+           @2563989 = 77 - the NXM's full 22-bit pa 0o17777774) and
+           RE-READS BOTH 4213 COUNTS LATER GETTING THE SAME VALUES
+           (2568190/91) - EADR IS STICKY ACROSS READS, NOT
+           READ-TO-CLEAR.  The gen-381 clear-on-low wiped the high half
+           before its read: the 389 probe's high verify read 0 where
+           the FW required 0o77 -> the boot test failed -> the
+           cache-failure blink (SDR 2010 = code 8) at DBG 2576536, 17
+           counts later.  THE GHOST-EADR QUESTION RETURNS TO THE DECODE
+           LANE: the stale 0o4000000 latch (the mirror test's edge
+           probe) = REAL register behavior - its real-world cure is NOT
+           a read (the KINIT select-clear class and the
+           diagnostic-NXM-non-latching hypothesis = the candidates,
+           the TM's KINIT section = the next citation hunt). */
         sim_debug (DBG_REG, &pio_dev, "low error rd: %o\n", *data);
         return SCPE_OK;
 

@@ -641,6 +641,39 @@ if (qh == 1) {                                          /* software process wait
             qf |= FLGS_SVC;
             PUTB (q - Q_FLGS, qf);                      /* now on service queue */
             kg_send (sq, tq);                           /* send transmission queue to service queue */
+            /* A453: RETIRED (gen-391, the completion-semantics decode).  The
+               gen-380 premise - "the era's port-initiated CB deliveries (vec
+               134, recurring) drove the FW's engine round after round" - DIED
+               in the dig's era census: the era build carries the SAME
+               unsearched-line gap (eb6b4c6e hsc_io.c:55 - the A452 comment's
+               own concession), so NO CB RING IN EITHER WORLD'S HISTORY WAS
+               EVER DELIVERED until ours.  The era's recurring posts/dances
+               (log lines 4312113/4467122/4467127) = the FW's OWN task-level
+               post primitive (pcs 7570-7604) + the consumer's polls (pcs
+               10506-10524), no vector involved.  THE RING'S TARGET: PM
+               0124134 = 025526/000347 = THE EXEC'S CRASH REPORTER LADDER
+               (exec_full.lst:3880: MOV #100,@#CRASHCODE -> the 25704 dump
+               tail = the pane's crash rows; the 390 "grand tour" + KINIT
+               walk + the fulfillment 36146-36240 = its body), so the A452
+               take at IPL 7 ran the whole crash cascade: the dump, the port
+               re-init, the SHOW-CI-metrics EMT 66 (013400 = HM_LOF), the
+               scheduler surgery (A160f's 7->6), the walker resumed into the
+               wreckage ("(134) Kint", Pc 5226).  The 390 film's receipts:
+               the era-verbatim mask path above DECLINED to ring (A451
+               flags=040, not IQ), so the only bell = this block's
+               SET_INT(CB7).  THE CURE = the era's de facto grammar: NO
+               raise; the FW's polls + posts find the forwarded item (the
+               forwarding at :643 above = the era's verbatim recursion,
+               untouched).  Era corpse (session-27 examines): the queue's
+               own armed grammar (waiter parked at 037764 head=1, mask
+               003201 = CB4) NEVER delivered either - the consumer found
+               work by polling.  The 580-block's IQ-mask ring stays
+               (era-verbatim, models TM Table 7-22's queue-mask mechanism;
+               it cannot fire without an IQ-flagged queue). */
+            sim_debug (KG_DBG_TRC, &pio_dev,            /* A453 RETIRED: the
+                                                           forwarding witness */
+                "A453 RETIRED: FWD q=%06o -> sq=%06o (tq=%06o) - no raise (era: polls, no bells)\n",
+                q, sq, tq);
             }
         }
     }
