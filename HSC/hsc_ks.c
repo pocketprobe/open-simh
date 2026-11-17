@@ -666,6 +666,46 @@ t_stat ks_init (uint16 req, uint16 act)
 t_bool run;
 if (act == K_RUN) {
     uint32 kg_new = kg_init (&run);
+    /* A458 (gen-399, the INIT DIT dig's verdict, /tmp/dig-dit/report.md):
+       THE DIT RESULT WRITE - the module's own type code, HOME-INDEPENDENT.
+       THE CONTRACT (V6.5 INIPIO's DIT walk decoded instruction-level, PM
+       0o34230-0o34622, /tmp/dig-dit/ipio65.lst): on the K_RUN BIS (pc
+       34440) the walk has already staged the K-Init template through the
+       window (C1 125252 -> CM word 0, C2 052525 -> word 2, KIA/CHK ->
+       words 4/6, config -> word 0o74, pc 34406) and CLEARED THE RESULT
+       CELL (CLR 74(R3) -> CM 0o104, pc 34414); a real module then runs
+       its internal diagnostics and writes its TYPE CODE into 0o104 - no
+       home, no K-Init assignment needed (TM 4.4/8.3.4 + App D: 001 =
+       healthy K.ci, 002 = healthy K.sdi).  The walk polls TST 74(R3) (pc
+       34464) 19 times ~12,740 counts apart, then CMP #1 / CMP #2 (pcs
+       34506/34516); zero after 19 polls = the verdict MOV #375,R1 (pc
+       34500 - the console line's literal 'status = 375') -> slot halt
+       (34576) -> CERF 0o42 'Requestor 2 failed INIT DIT'.  THE FILM
+       (ReproKH_fwold.txt, V6.50 'System MAX'): 19 reads of
+       'CMEM rd (STD): 0000104 = 000000 at 34464' DBG 11764780-11994085,
+       all zero - our A295 silence (no home -> write nothing) failed a
+       PRE-HOME demand; V8.3 never polls 0o104 as a result cell (its only
+       touches = IPVFY's poison-scan of CM 0/2), so the SAME write is
+       invisible to the V8.3 boot - Dana's scope receipt: 'this machine
+       is one to run arbitrary versions like a vax would', and the WCS
+       microcode is byte-identical V6.5/V8.3 - the module always did
+       this; only the firmware's dependence changed.  THE IDIOM: the A345
+       foreign-write law - the FW reads the cell through the cached
+       window path, so hsc_WrMemW + hsc_cch_inval (never a bare PUTW).
+       FALSIFIABLE (the dig's, pre-declared): the FIRST poll reads
+       000002 (total polls < 19), no 375/halt/CERF, the walk reaches the
+       KSTR read (34534), the SUBLBI slot-2 posting + a 'K.sdi startup:
+       KH =' line, then the full grammar (forks, asks opc 207, SHOW DISK)
+       on V6.5; THE REVERSE-CONTROL: the V8.3 boot indistinguishable
+       from the 398 baseline (the write fires there too - same template,
+       same run - but nothing reads it). */
+    if ((GETW (0000000) == 0125252) && (GETW (0000002) == 0052525)) {
+        hsc_WrMemW (CMEMBASE + 0000104, 2);            /* the K.sdi's type code (002 = healthy) */
+        hsc_cch_inval (CMEMBASE + 0000104);
+        sim_debug (DBG_TRC, &ks_dev,
+            "A458: DIT result write - template armed, CM 0104 <- 2 (the K.sdi type code) at %o\n",
+            (uint16) inst_pc);
+        }
     /* A295: ONLY HOME/ARM ON A VALID KG.  A K_RUN that finds no consumable
        KI (kg_init < 0o100000) must leave the port DEAD - the same rule as
        the K.ci side (hsc_kh.c kh_init).  Before this, ks_dib.cma = 0 on a
