@@ -583,7 +583,43 @@ switch (rg) {                                           /* decode pa<2:1> */
                case: the port-side window service (A207's note). */
             if (kstr_ack[KINI & 017] > 0) {
                 kstr_ack[KINI & 017]--;
-                *data = hsc_ki_answer;                 /* A380 (gen-317): THE DANCE - the
+                /* A459 (gen-400, the identification dig's verdict,
+                   /tmp/dig-dit/report2.md): THE ARMED READ IS
+                   MODULE-FAITHFUL.  V6.5's DIT walk samples the module
+                   TYPE on exactly this read (INIPIO PM 0o34534
+                   'MOV @#170046,R1' -> BIC #177400 -> the classifier's
+                   CMPB #2 at 0o32334 = THE DISK MATCH; the map: 1=K.ci,
+                   2=K.sdi, 3=K.sti, 4=K.si-no-microcode, 377=absent),
+                   and the 399 film caught this arm serving EVERY slot
+                   the K.ci loopback canon (hsc_ki_answer = 1 - the
+                   A380 dance, slot-blind): slot 2's sample read 1 ->
+                   the panel '2/A Enabled K.ci MC-40 S-2 Pila-0
+                   K.pli-0' -> 'Disk server not loaded' (Dana's era
+                   note: V6.5 loads no disk server with no valid disk
+                   adapter).  The ks DIB's type was ALWAYS right
+                   (hsc_ks.c:580 sts = K_SDI = 0o002 - and the
+                   hsc_kg.h constants ARE the parity-correct bus
+                   canon, Burke's lineage encoding the manual's display
+                   codes) - the one-read fuse ate it.  THE FIX: the
+                   K.ci keeps its canon (the CMPB #1 ceremony binds the
+                   K.ci's own reads; V8.3's waiter exits on ANY value
+                   != 013, film-verified on the green 399v83 control);
+                   every other module serves its OWN type.  Dana's
+                   framing: proper-operation machinery, not V6.5
+                   compat.  FALSIFIABLE (forward): the armed read = 2
+                   (the value in the A343 print below), the
+                   classifier's disk match without the 37664/37617
+                   mismatch counters, the panel 'K.sdi' + 'Disk server
+                   loaded', the FIRST V6.5 SUBLBI slot-2 posting +
+                   'K.sdi startup: KH =' + the disk grammar alive
+                   (V6.5's ask opcodes RECORDED, not assumed); (reverse,
+                   the 399v83 re-run): the rungs unmoved - A455=4,
+                   asks=3, parks=2, KH=155040, with 2 now served where
+                   1 was (if any V8.3 site compared slot-2's armed
+                   read against 1, the control catches it -
+                   pre-declared). */
+                *data = (dibp->sts == K_CI) ? hsc_ki_answer : dibp->sts;
+                                                        /* A380 (gen-317): THE DANCE - the
                                                            presentation follows the loopback
                                                            answer variable (0111 until the
                                                            ceremony's second KSEL, then 1;
@@ -608,7 +644,8 @@ switch (rg) {                                           /* decode pa<2:1> */
                                                            -> 036620 ON FILM (the payoff
                                                            land, never entered). */
                 sim_debug (DBG_REG, &pio_dev,
-                    "A343: run-ack KSTR<-0111 slot %o (A376)\n", KINI & 017);
+                    "A343: run-ack KSTR<-%o slot %o (A376; value per A459)\n",
+                    *data, KINI & 017);
                 /* A369 (gen-301): ARM THE RUN COMPLETION.  The gen-300
                    film named the doorbell: the EMT-74's positive form =
                    POST-AND-WAIT for the K-module's run completion, and
