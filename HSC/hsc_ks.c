@@ -1803,7 +1803,32 @@ else {
        opc=207; the anchor families 011344/011400/011424/011450); the
        274 chain reads (0155220=033250 ... 0155260=000000); and ZERO
        walk entries (no 5136/5160/5216, no A450 polls) ever again. */
-    if (!Q_LOCKED (ksa + KSA_IND) &&
+    /* A457 (gen-398, Dana's chaos pass): THE PRESENCE GATE - ks_notify's
+       own contract, era-verbatim in the reference build's own comment at
+       the call site (eb6b4c6e hsc_ks.c:1451, whose own in-code comment
+       there reads: notify drive present) - is PRESENCE NOTIFICATION: on real
+       hardware an SDI port with no drive on the wire has nothing to
+       notify.  The A455 restoration posted every port's fork
+       unconditionally, so a disabled/unattached unit (Dana's chaos kit:
+       ks3 disabled, no type, no attach) notified a drive PRESENT that
+       wasn't - and the FW honestly listed its default-dtype descriptor
+       (every unit defaults RA80_DTYPE, the MC-10 class; the pane's
+       phantom: 'Unit 3 / Port 3 / RA80 / MC-10' beside ks2's real RA80)
+       - the adapter-honesty law's newest member: the machine listed
+       what we told it, and we told it a lie.  THE SHORTER CHAIN IS
+       ALREADY WELL-FORMED BY THE PUMP'S OWN GRAMMAR: the last posted
+       fork's tithe-cleared word0 (000000) IS the terminator
+       (server.lst 304-312, the gen-395 dig: 'the last cleared word0
+       BECOMES the terminator') - three drives post forks 0-2, fork2's
+       cleared link ends the walk, fork3's armed-but-unvisited area is
+       never reached, and the FW's ask lane never stages a DCB for a
+       port it was never told about.  FALSIFIABLE: 3 A455 posts (tail
+       054762 = 033250, fork2.word0 = 000000 the terminator on KGWW);
+       3 asks (opc 207 x3, no 011450 family); SHOW DISK = THREE units
+       (RA82/RA81/RA80, ports 0-2, no Unit 3); zero walk, zero traps,
+       the machine idling. */
+    if ((uptr->flags & UNIT_ATT) && !(uptr->flags & UNIT_DIS) &&
+        !Q_LOCKED (ksa + KSA_IND) &&
         ((GETB (ksa + KSA_STA) & FLGS_SVC) == 0)) {
         ks_notify (uptr, ks, port);                     /* the disk-list fork post */
         sim_debug (DBG_SDI, dptr,                       /* the receipt (4/run - the build reporter) */
