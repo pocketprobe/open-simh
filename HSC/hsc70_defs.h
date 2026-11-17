@@ -54,9 +54,6 @@
    behavior change - prints only; the laws live in the A-numbered
    comments regardless. */
 #define DBG_MEMTRC      0x0010                          /* A342: PM/DM/CM word+byte traffic */
-/* the cpu-side cameras (A316/A325/A327PQR/A328b/A329) live under
-   DBG_RELTRC, defined in pdp11_cpu.c - every one of their print sites
-   is in that file */
 
 /* Other memory spaces */
 

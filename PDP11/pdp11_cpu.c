@@ -288,7 +288,6 @@ int32 PSW = 0;                                          /* PSW */
 #ifdef HSC
 uint16 hsc_emt_hpc = 0;         /* A366: the live EMT handler pc (armed at the trap site) */
 int32 a367_tail = 0;            /* A367: the EMT-74 tail-camera countdown */
-int32 a370_chain = 0;            /* A370: the take-chain witness sampler */
 #endif
   int32 cm = 0;                                         /*   current mode */
   int32 pm = 0;                                         /*   previous mode */
@@ -733,17 +732,9 @@ BRKTYPTAB cpu_breakpoints [] = {
    to the debug sink (the console debug file) under its own switch -
    "set cpu debug=DISPATCH" - and silences it on the console. */
 #define DBG_DISPATCH    0x0001                          /* trap/vector dispatch */
-#define DBG_RELTRC      0x0002                          /* A342 (the film diet): the MMU/
-                                                           relocation cameras (A316/A325/
-                                                           A327PQR/A328b/A329) that used to
-                                                           fprintf the sim_log unconditionally
-                                                           (A333b alone was 7.5M lines of the
-                                                           gen-264b film) - forensic, off by
-                                                           default; see hsc70_defs.h */
 
 static DEBTAB cpu_debug[] = {
     { "DISPATCH", DBG_DISPATCH, "trap/vector dispatch trace" },
-    { "RELTRC", DBG_RELTRC, "A342: MMU/relocation cameras - forensic; off by default" },
     { NULL }
     };
 
@@ -857,21 +848,6 @@ if (abortval == ABRT_BKPT) {
     }
 else {
     if (abortval != 0) {
-#ifdef HSC
-        /* A261b: THE ABORT-SITE WITNESS.  The per-function hsc_nxm_note
-           calls (ReadE/ReadW/P*) missed the SDI crash (vec=4 pc_was=412
-           printed NO witness across gens 135-137), which means the
-           ABORT(TRAP_NXM) came from a module those calls don't cover.
-           This fires for EVERY abort, no matter who longjmp'd: name the
-           trap class + the PC/inst_pc at the abort.  If abortval has the
-           NXM bit, we finally see WHICH abort raised it. */
-        if (abortval & TRAP_NXM) {
-            extern DEVICE pio_dev;
-            sim_debug (0x0002, &pio_dev,
-                "A261b: ABORT-NXM pc=%o inst_pc=%o abortval=%o trapea=%o\n",
-                PC, (unsigned) inst_pc, abortval, trapea);
-            }
-#endif
         trap_req = trap_req | abortval;                 /* or in trap flag */
         if ((trapea > 0) && stop_vecabort)
             reason = STOP_VECABORT;
@@ -936,64 +912,7 @@ while (reason == 0)  {
         continue;
         }                                               /* end if sim_interval */
 
-#ifdef HSC
-    /* A288: THE PARK-TIME FAULT DUMP (Dana's OCP-fault-code reframe,
-       svc.txt 8.3.1).  The service manual's code-31 drilldown says the
-       REASON for a control-program init crash lives in UPAR7 (17777656)
-       bits 8-11, with UPAR1/UPAR2 holding an NXM failing address - and
-       the kernel PAR set at 17777640 is APRFILE[0..15] (PAR in the high
-       half; APR_rd uses idx&017, PAR = >>16).  So UPARn = (APRFILE[n]
-       >> 16) & 07777.  TRIGGER: the manual's own condition - whenever
-       UPAR7 bits 8-11 are non-zero (a fault reason has been recorded).
-       Dump the whole row once per distinct reason value, so a reboot
-       that records a new reason reports again.  This fires wherever the
-       FW parks (ROM ERRDISP or an exec-side blink loop); it does NOT
-       depend on the park PC, which is invisible when the loop is pure
-       I/O polling (no trap dispatch, no memory access). */
-    {
-        int32 u7 = (APRFILE[7] >> 16) & 07777;
-        int32 reason31 = (u7 >> 8) & 017;               /* bits 8-11 */
-        static int32 hsc_last_reason = -1;
-        if (reason31 != 0 && reason31 != hsc_last_reason) {
-            extern DEVICE pio_dev;
-            int32 u1 = (APRFILE[1] >> 16) & 07777;
-            int32 u2 = (APRFILE[2] >> 16) & 07777;
-            static const char *r31[] = {
-                "ok/none", "NXM", "illegal-inst", "parity-trap",
-                "level-7-int", "MMU-trap", "software-crash", "K.ci-host-reset" };
-            const char *rtxt = (reason31 < 8) ? r31[reason31] : "user-reboot?";
-            hsc_last_reason = reason31;
-            sim_debug (0x0002, &pio_dev,
-                "A288: FAULT REASON at pc=%o  UPAR7=%o (bits8-11=%o=%s)\n",
-                (unsigned) PC, u7, reason31, rtxt);
-            sim_debug (0x0002, &pio_dev,
-                "A288: UPAR row = %o %o %o %o %o %o %o %o\n",
-                (APRFILE[0]>>16)&07777, (APRFILE[1]>>16)&07777,
-                (APRFILE[2]>>16)&07777, (APRFILE[3]>>16)&07777,
-                (APRFILE[4]>>16)&07777, (APRFILE[5]>>16)&07777,
-                (APRFILE[6]>>16)&07777, u7);
-            if (reason31 == 1) {                        /* NXM: full address */
-                sim_debug (0x0002, &pio_dev,
-                    "A288: NXM failing address = %o (high 6 bits %o, low 16 %o)\n",
-                    ((u2 & 0377) << 16) | u1, u2 & 0377, u1);
-                }
-            }
-        }
-#endif
 
-    /* A370 (gen-303 DIAGNOSTIC): THE TAKE-CHAIN WITNESS.  The gen-302
-       film: the bell raised at ipl 0 (PSW 140001 filmed in the wait),
-       calc_ints called at the fire, the loop head checks trap_req
-       EVERY iteration - and STILL zero dispatches.  Film the chain
-       itself: while the KCI bit pends, print the loop-head state
-       (ipl, the bit, trap_req) every 64th pass - the exact link that
-       breaks gets named (the bit cleared by something between? the
-       flag never set? the check never reached?). */
-    if ((int_req[7] & (1u << 12)) && sim_log && ((a370_chain & 077) == 0))
-        fprintf (sim_log, "A370: chain ipl=%d KCIbit=1 trap_req=%o pc=%o\n",
-            ipl, trap_req, (uint16) PC);
-    if (int_req[7] & (1u << 12))
-        a370_chain++;
     if (trap_req) {                                     /* check traps, ints */
         trapea = 0;                                     /* assume srch fails */
         if ((t = trap_req & TRAP_ALL)) {                /* if a trap */
@@ -1188,175 +1107,6 @@ while (reason == 0)  {
 
     reg_mods = 0;
     inst_pc = PC;
-#ifdef HSC
-    /* A290: THE CMSPLIT WITNESS (sublbi_loader 0144404-0144462).  The FW's
-       control-memory block builder/clearer: RM1 = block size (halved via
-       ASR), R2 = block start (WADR), then it clears the upper half 2 words
-       per iteration while R1 >= 0 (BPL at 0144462).  The crash walk reads CM
-       155774 = free-fill because CMSPLIT's clear stopped at ~155752, short of
-       the structure's true end.  Log the ENTRY (R1 size, R2 start) and the
-       LOOP EXIT (final R1/R2/R3) so we see whether the size we hand it is
-       short (Dana's build/size hypothesis) or R2 (the window retarget) is
-       off.  One line each per invocation - gate on the exact pcs. */
-    if ((uint16) inst_pc == 0144404 || (uint16) inst_pc == 0144442) {
-        extern DEVICE pio_dev;
-        sim_debug (0x0002, &pio_dev,
-            "A290: CMSPLIT entry pc=%o R1(size)=%o R2(start)=%o R3=%o\n",
-            (unsigned)(uint16) inst_pc, R[1], R[2], R[3]);
-        }
-    else if ((uint16) inst_pc == 0144462) {
-        extern DEVICE pio_dev;
-        sim_debug (0x0002, &pio_dev,
-            "A290: CMSPLIT loop R1(counter)=%o R2(wadr)=%o R3(winVA)=%o\n",
-            R[1], R[2], R[3]);
-        }
-    else if ((uint16) inst_pc == 0144464) {
-        extern DEVICE pio_dev;                          /* A301: the CMSPLIT epilogue
-                                                           (ADD #TSKPRO2,SP) - executed
-                                                           ONCE after the clear loop; R3
-                                                           still holds the last-cleared
-                                                           window VA.  Zero the rest of
-                                                           that window page so the EVTGO
-                                                           wake-walk finds no boot
-                                                           residue (EXPERIMENT, see
-                                                           hsc70_pio.c). */
-        extern void a301_flush_clear_tail (void);
-        sim_debug (0x0002, &pio_dev,
-            "A290: CMSPLIT exit R3(winVA)=%o R2(wadr)=%o\n", R[3], R[2]);
-        a301_flush_clear_tail ();
-        }
-    else if ((uint16) inst_pc == 0144452) {
-        extern DEVICE pio_dev;                          /* A293: the CLEAR loop head -
-                                                           log R3 (first cell) once per
-                                                           invocation so the cleared SPAN
-                                                           (R3 start + R1 iters) is visible
-                                                           even when entered at 144442. */
-        sim_debug (0x0002, &pio_dev,
-            "A293: clearR3 start R1=%o R3=%o R2(wadr)=%o\n",
-            R[1], R[3], R[2]);
-        }
-    /* A298: THE FULL CRASH-PASS TRACE.  A297's dedup hid R3 changes and
-       invariant (R1,R4) pcs - gen173 showed the crash pass loses R3
-       (11450 -> 43066) and reappears at pc=0376 (the EMT-46 carry path)
-       with R4=161034/R1=160200 via dedup-invisible frames.  Arm a 512-line
-       RAW pass trace at each SRV$EVTSCAN entry (0352): every pc in the
-       0340-0502 window is logged with R1/R3/R4/R5/PSW/SP until the budget
-       ends; plus gates on 0430/0440 forever, and a global EMT 4/46/60
-       opcode gate (any pc, 256 lines total) so the handler-set system-wide
-       is visible. */
-    {
-        static int a298_armed = 0;
-        extern DEVICE pio_dev;
-        extern int32 relocC (int32 va, int32 sw);
-        if ((uint16) inst_pc == 0352 && a298_armed == 0) {
-            a298_armed = 512;
-            sim_debug (0x0002, &pio_dev, "A298: PASS-TRACE ARMED\n");
-            }
-        /* A320: the A298 phantom-IR probe (a ReadE of the not-yet-fetched
-           opcode EVERY instruction, cache-masked but a real PM-bus work +
-           MIR-trace echo) and its EMT gate are RETIRED with the EVTSCAN
-           crash hunt.  The pass-trace and flow gates below remain. */
-        if (a298_armed > 0 && (uint16) inst_pc >= 0340 &&
-            (uint16) inst_pc <= 0502) {
-            if (--a298_armed == 0)
-                sim_debug (0x0002, &pio_dev, "A298: PASS-TRACE BUDGET SPENT\n");
-            sim_debug (0x0002, &pio_dev,
-                "A298: pc=%o R1=%o R3=%o R4=%o R5=%o SP=%o PSW=%o\n",
-                (unsigned)(uint16) inst_pc, R[1], R[3], R[4], R[5], SP, PSW);
-            }
-        else if ((uint16) inst_pc == 0430 || (uint16) inst_pc == 0440)
-            sim_debug (0x0002, &pio_dev,
-                "A298: flow pc=%o R1=%o R3=%o R4=%o PSW=%o SP=%o\n",
-                (unsigned)(uint16) inst_pc, R[1], R[3], R[4], PSW, SP);
-        }
-    /* A304: THE DISPATCH-PAIR CENSUS.  The interlock protocol (cimgr
-       27342 decode: BIS #1/NEG/BVS spin) requires R1 at the EMT dispatch
-       to be an even CM-bound cell pointer; every crash flavor violates
-       it.  Log EVERY SRV$EVTSCAN/EVTGO dispatch (forward EMT 46 @ 0370,
-       backward EMT 60 @ 0420/0422) with R1/R3/R4 and the TWO CELLS of
-       the pair just matched ((R4-4)/name, (R4-2)/mask via the task's
-       UD map), uncapped.  READ: are healthy dispatches always even-name
-       (metal semantics) and does only the doomed one break?  Budget:
-       uncapped but intrinsically bounded (a dispatch per event). */
-    if ((uint16) inst_pc == 00370 || (uint16) inst_pc == 00420 ||
-        (uint16) inst_pc == 00422) {
-        extern DEVICE pio_dev;
-        extern int32 relocC (int32 va, int32 sw);
-        int32 pa4 = relocC ((R[4] - 4) & 077777, SWMASK ('U') | SWMASK ('T'));
-        int32 name = -1, mask = -1;
-        if (pa4 < 017777777) {
-            name = RdxMemW (M, (pa4) & 017777777);
-            mask = RdxMemW (M, (pa4 + 2) & 017777777);
-            }
-        sim_debug (0x0002, &pio_dev,
-            "A304: dispatch pc=%o R1=%o R3=%o R4=%o pair=[%o,%o] R5=%o SP=%o PSW=%o\n",
-            (unsigned)(uint16) inst_pc, R[1], R[3], R[4], name, mask, R[5],
-            SP, PSW);
-        }
-    /* A300: GATED BREAK AT THE ABUSE POINT.  Halt the emulator to the
-       simh console the instant the exec helper at 011770 is about to
-       dereference the poisoned event name R1=031463 (with the doomed
-       frame's R3=043066) - i.e. one instruction ahead of the odd abort.
-       The console lands BEFORE the warp, so the 'set cpu history=512'
-       ring, registers, stacks and the saved-context trail are all live
-       for interactive digging ('show cpu history', 'examine ...').
-       The exact signature stops only the real abuse; other tasks that
-       happen to run code at VA 11770 with a sane R1 sail on. */
-    if ((uint16) inst_pc == 011770 && R[1] == 031463 && R[3] == 043066)
-        ABORT (ABRT_BKPT);
-    /* A297: THE EVTSCAN TRAJECTORY.  SRV$EVTSCAN (SERVER task, pcs
-       0352-0470): forward scan reads (name,mask) pairs at R4 from
-       EX$P7174 until name==0 (BEQ $426), EMT 46 per BIT match; a
-       carry-set EMT-46 return falls into the backward EMT-60 pass
-       (0400-0416) which walks R4 back down to 7174.  Gen172: the crash
-       backward pass entered with R4=161xxx (the CM window aperture), yet
-       A296 shows the task's UD mapping of 07174 -> PA 673174 holding a
-       POPULATED table with a 0 terminator at pair 4.  A forward scan in
-       a stable map cannot pass that terminator - so the map or the cells
-       changed between the passes.  Log each EVTSCAN pc with R1/R3/R4/R5,
-       PSW, MMR3 and the UD translation of the current R4, deduped on
-       (R4|R1 change) and rate-limited at 128 lines per pc to cap spam;
-       a suppressed-count line fires at the limit. */
-    {
-        static const int16 a297_pc[] = {
-            0352, 0354, 0360, 0362, 0364, 0366, 0370, 0372, 0374, 0376,
-            0400, 0402, 0406, 0420, 0422, 0426, 0432, 0436, 0442, 0470 };
-        #define A297_N    20
-        #define A297_MAX 128
-        static int32 a297_lastr4[A297_N];
-        static int32 a297_lastr1[A297_N];
-        static int32 a297_count[A297_N];
-        int k;
-        for (k = 0; k < A297_N; k++) {
-            if ((uint16) inst_pc != (uint16) a297_pc[k])
-                continue;
-            {
-                extern DEVICE pio_dev;
-                extern int32 relocC (int32 va, int32 sw);
-                extern int32 MMR3;
-                int32 r4pa = relocC (R[4] & 077777, SWMASK ('U') | SWMASK ('T'));
-                if (R[4] == a297_lastr4[k] && R[1] == a297_lastr1[k])
-                    break;
-                a297_lastr4[k] = R[4];
-                a297_lastr1[k] = R[1];
-                if (a297_count[k] == A297_MAX) {
-                    sim_debug (0x0002, &pio_dev,
-                        "A297: pc=%o RATE-LIMITED (lastlog R4=%o)\n",
-                        (unsigned)(uint16) inst_pc, R[4]);
-                    a297_count[k]++;
-                    break;
-                    }
-                if (++a297_count[k] > A297_MAX)
-                    break;
-                sim_debug (0x0002, &pio_dev,
-                    "A297: pc=%o R1=%o R3=%o R4=%o R4UDpa=%o PSW=%o MMR3=%o SP=%o\n",
-                    (unsigned)(uint16) inst_pc, R[1], R[3], R[4], r4pa,
-                    PSW, MMR3, SP);
-                }
-            break;
-            }
-        }
-#endif
 
     /* Save PSW also because condition codes need to be preserved.  We
        just save the whole PSW because that is sufficient.  If
@@ -2133,52 +1883,6 @@ while (reason == 0)  {
                 SP = STACKFILE[cm];
                 isenable = calc_is (cm);
                 dsenable = calc_ds (cm);
-#ifdef HSC
-                /* A271+A277: THE USER-RTI LEDGER + THE CONTINUATION
-                   CELLS.  Every kernel->user RTI is logged: the FW's
-                   dispatch AND every NXM-resume land here with the exact
-                   registers and PC the task inherits (the R4=2 gift
-                   question).  The dispatch enters task code that pops
-                   its real context off the user stack (the 5322
-                   epilogue: MOV (SP)+,R1 / MOV (SP)+,R2 / RTS PC) - the
-                   words at the new SP ARE the task's real R1/R2/
-                   return-PC, and they get consumed before any crash
-                   dump can print them.  Show the first four so the
-                   poison question (a fill-pattern return PC vs a sane
-                   continuation) is answered at the RTI itself.  Runs
-                   AFTER the recalc so the reads use the entering task's
-                   D-map and SP.  oldrs = the LEAVING mode's register set
-                   (= the old cm); src2<15:14> = the new PSW's cm. */
-                if (oldrs == MD_KER && ((src2 >> 14) & 3) == MD_USR) {
-                    extern DEVICE pio_dev;
-                    /* A277 v2: 16 words - the dispatch's pop chain runs
-                       15 deep (5322: R1,R2,PC; 142630: R0, 5 WADRs,
-                       R5,R4,R3,R2,R1,PC) - the R4 restore at +0o34 (the
-                       walk's base!) and the next PC at +0o44 land in the
-                       window before any dump can print them. */
-                    int32 kk[16], ki;
-                    for (ki = 0; ki < 16; ki++)
-                        kk[ki] = ReadW (((SP + 2*ki) & 0177777) | dsenable);
-                    /* A285: THE LIVE USER PAR ROW.  The crash-era task
-                       reads VA 043000 (page 2) whose UPAR2 (the dump's
-                       SAVED row = 005760) would map it to PMEM 601000 =
-                       the kernel's high-code region - NOT the CM DU$ our
-                       ks filled.  The dump's PAR rows are the FW's saved
-                       copies (the A278 lesson); these are the MMU's LIVE
-                       cells at the moment the task enters.  The row =
-                       APRFILE[24+N] (mode 3 = user, pages 0-7). */
-                    sim_debug (0x0002, &pio_dev,
-                        "A285: live-UPAR=%o,%o,%o,%o,%o,%o,%o,%o\n",
-                        APRFILE[24], APRFILE[25], APRFILE[26], APRFILE[27],
-                        APRFILE[28], APRFILE[29], APRFILE[30], APRFILE[31]);
-                    sim_debug (0x0002, &pio_dev,
-                        "A271: USER-RTI at=%o pc=%o psw=%o sp=%o r0=%o r1=%o r2=%o r3=%o r4=%o r5=%o stk=%o,%o,%o,%o,%o,%o,%o,%o,%o,%o,%o,%o,%o,%o,%o\n",
-                        (unsigned) inst_pc, src, src2, SP,
-                        R[0], R[1], R[2], R[3], R[4], R[5],
-                        kk[0], kk[1], kk[2], kk[3], kk[4], kk[5], kk[6], kk[7],
-                        kk[8], kk[9], kk[10], kk[11], kk[12], kk[13], kk[14], kk[15]);
-                    }
-#endif
                 trap_req = calc_ints (ipl, trap_req);
                 JMP_PC (src);
                 if (CPUT (HAS_RTT) && tbit &&           /* RTT impl? */
@@ -4574,97 +4278,6 @@ else
     hsc_cch_byp = 0;
     }
 #endif
-#ifdef HSC
-/* A264 PROBE: every access to VA offset 177774 (= the boot test's
-   deliberate @#177774, and the SDI task's R4 walk target).  Logs the
-   FULL translation state so ONE run settles whether this address is
-   MMU-gated (Kyle's hunch): the boot test runs MMU-off, the SDI task
-   runs MMU-on in some mode - if the PA differs, they are NOT the same
-   physical cell and there is no contradiction. */
-if ((va & 0177777) == 0177774) {
-    extern DEVICE pio_dev;
-    sim_debug (0x0002, &pio_dev,
-        "A264 RPROBE: va=%o mode=%d MME=%d M22E=%d apridx=%o apr=%o -> pa=%o\n",
-        va, (va >> 16) & 7, (MMR0 & MMR0_MME) ? 1 : 0,
-        (MMR3 & MMR3_M22E) ? 1 : 0, (va >> VA_V_APF) & 077,
-        APRFILE[(va >> VA_V_APF) & 077], pa);
-    }
-#endif
-#ifdef HSC
-/* A325: THE IOPAGE-CLASS TRANSLATION WITNESS.  The gen-237 film has the
-   CCR/CHMR reads at the test era printing MIRROR pa (0o177777xx) with
-   MMU on + PAR7 = 0, while the va 0o170000 WADR0 write vanished without
-   a pio print or a ring record.  This reloc's MMU-on path as read can
-   produce NEITHER the mirror for 1777xx NOR a silent sink for 170000 -
-   so a path I cannot see from the listing is real.  Name every 16xxxx/
-   17xxxx-class translation as it happens: the va, the mode, the APR it
-   consulted, and the pa it produced.  One run settles it. */
-if ((va & 0170000) == 0160000) {
-    if (sim_log)
-        sim_debug (DBG_RELTRC, &cpu_dev, "A325: relocR va=%o mme=%d m22e=%d apridx=%o apr=%06o -> pa=%o at pc=%o\n",
-            va, (MMR0 & MMR0_MME) ? 1 : 0, (MMR3 & MMR3_M22E) ? 1 : 0,
-            (va >> VA_V_APF) & 077, APRFILE[(va >> VA_V_APF) & 077],
-            pa, (uint16) inst_pc);
-    }
-#endif
-#ifdef HSC
-/* A316b: THE MMU-MODE WATCH.  Every MME / MMR3<22E> transition, with the
-   triggering va + pc.  relocR's 18-bit wrap hangs on M22E; the cell-map
-   question needs the mode timeline, not the write sites. */
-{ static int32 a316_last = -1;
-  int32 a316_now = ((MMR0 & MMR0_MME)? 1: 0) | ((MMR3 & MMR3_M22E)? 2: 0);
-  if (a316_now != a316_last) {
-      a316_last = a316_now;
-      if (sim_log)
-          sim_debug (DBG_RELTRC, &cpu_dev, "A316: MMU mode %s%s at va=%o pc=%o\n",
-              (a316_now & 1)? "ON": "off", (a316_now & 2)? " 22bit": " 18bit",
-              va, (uint16) inst_pc);
-      }
-  }
-#endif
-#ifdef HSC
-/* A327Q: THE USER-MODE READ TRANSLATION WITNESS.  gen-241 filmed cm=3
-   (the PSW_wr done line) yet every pass-2 fetch still landed on the
-   KERNEL image's pa - and the A313/A325 watches are idx/VA-filtered
-   blind to the user image (my own gates).  This prints EVERY
-   user-mode read translation: the va (with its space bits), the
-   APR file index consulted, the APR contents, and the resulting pa.
-   One run settles the whole question. */
-if ((cm == MD_USR) && sim_log)
-    sim_debug (DBG_RELTRC, &cpu_dev, "A327Q: relocR va=%o mme=%d apridx=%o apr=%o -> pa=%o pc=%o\n",
-        va, (MMR0 & MMR0_MME) ? 1 : 0, (va >> VA_V_APF) & 077,
-        APRFILE[(va >> VA_V_APF) & 077], pa, (uint16) inst_pc);
-#endif
-#ifdef HSC
-/* A327R: THE MACHINE'S OWN ARITHMETIC.  The gen-242 film framed the
-   crime: the ROM's last pre-test U-I PAR2 write = 000001 (at 10220,
-   after the walking-1s sweep), yet the pass-2 fetches consulted a
-   slot whose field produced +4000-class pa (the kernel image's map).
-   Our slot does not match what our own ROM wrote into it - OR my
-   hand-decode of the interleaved slot is wrong (three public octal
-   failures this session; I don't get to guess).  Print the
-   relocR's OWN computed pieces: the offset (va & VA_DF) and the
-   PAR field ((apr >> 10) & 017777700) - straight from the code, no
-   bit-math by hand. */
-if ((cm == MD_USR) && sim_log)
-    sim_debug (DBG_RELTRC, &cpu_dev, "A327R: relocR va=%o off=%o parfld=%o mme=%d at pc=%o\n",
-        va, va & VA_DF,
-        (APRFILE[(va >> VA_V_APF) & 077] >> 10) & 017777700,
-        (MMR0 & MMR0_MME) ? 1 : 0, (uint16) inst_pc);
-#endif
-#ifdef HSC
-/* A328b: THE PA-CLASS VERDICT, machine-computed.  gen-244's snapshots
-   settled store+decode (the array matches the write log; APR[62]
-   PAR=000440 = the map family's own table write, per its listing).
-   The remaining question is pure arithmetic: with U-I PAR2 PAF=0o440
-   (the film's parfld=44000), does user va 40xxx land on a DIFFERENT
-   line-set than kernel-D's +4000 image?  Print the whole computed pa
-   and its word-idx at each user fetch: the cache can only confuse
-   the two passes if the indexes collide, and the column decides. */
-if ((cm == MD_USR) && sim_log)
-    sim_debug (DBG_RELTRC, &cpu_dev, "A328b: relocR va=%o -> pa=%o (idx %o) pc=%o\n",
-        va, pa, (pa >> 1) & 07777, (uint16) inst_pc);
-#endif
 return pa;
 }
 
@@ -4785,33 +4398,6 @@ if (MMR0 & MMR0_MME)
     hsc_cch_byp = (APRFILE[(va >> VA_V_APF) & 077] & 0100000) != 0;
 else
     hsc_cch_byp = 0;
-    }
-#endif
-#ifdef HSC
-/* A264 PROBE (write side): see relocR. */
-if ((va & 0177777) == 0177774) {
-    extern DEVICE pio_dev;
-    sim_debug (0x0002, &pio_dev,
-        "A264 WPROBE: va=%o mode=%d MME=%d M22E=%d apridx=%o apr=%o -> pa=%o\n",
-        va, (va >> 16) & 7, (MMR0 & MMR0_MME) ? 1 : 0,
-        (MMR3 & MMR3_M22E) ? 1 : 0, (va >> VA_V_APF) & 077,
-        APRFILE[(va >> VA_V_APF) & 077], pa);
-    }
-#endif
-#ifdef HSC
-/* A325W: THE WRITE-SIDE TRANSLATION WITNESS.  relocR's A325 twin - the
-   missing half.  The DMEVFLAG PS writes (BIS/BIC #0o140000,@#0o177776 at
-   the test super-loop's pass boundary) translate HERE, and the gen-240
-   film showed the mode never flipping despite the psw_dib's PSW_wr
-   being the live handler all along.  This names the va, mode, APR and
-   RESULTING pa of every 16xxxx/17xxxx-class write translation: pa 0o17777776
-   (the mirror) or something else entirely settles where the write lands. */
-if ((va & 0160000) == 0160000) {
-    if (sim_log)
-        sim_debug (DBG_RELTRC, &cpu_dev, "A325W: relocW va=%o mme=%d m22e=%d apridx=%o apr=%06o -> pa=%o at pc=%o\n",
-            va, (MMR0 & MMR0_MME) ? 1 : 0, (MMR3 & MMR3_M22E) ? 1 : 0,
-            (va >> VA_V_APF) & 077, APRFILE[(va >> VA_V_APF) & 077],
-            pa, (uint16) inst_pc);
     }
 #endif
 return pa;
@@ -4965,9 +4551,6 @@ switch ((pa >> 1) & 3) {                                /* decode pa<2:1> */
     {
     extern void hsc_cch_pipe_kill (void);
     hsc_cch_pipe_kill ();                               /* the 5.4 PB fault, every MMR0 write */
-    if (sim_log)
-        sim_debug (DBG_RELTRC, &cpu_dev, "A329: MMR0 wr kill data=%o at pc=%o\n",
-            data & 0177777, (uint16) inst_pc);
     }
 #endif
     if (access == WRITEB)
@@ -4994,9 +4577,6 @@ t_stat MMR3_wr (int32 data, int32 pa, int32 access)     /* MMR3 */
 {
 extern void hsc_cch_pipe_kill (void);
 hsc_cch_pipe_kill ();                                   /* the 5.4 PB fault, every MMR3 write */
-if (sim_log)
-    sim_debug (DBG_RELTRC, &cpu_dev, "A329: MMR3 wr kill data=%o at pc=%o\n",
-        data & 0177777, (uint16) inst_pc);
 }
 #endif
 if (pa & 1)
@@ -5054,9 +4634,6 @@ int32 left, idx, curr;
 {
 extern void hsc_cch_pipe_kill (void);
 hsc_cch_pipe_kill ();                                   /* the 5.4 PB fault, every PAR/PDR write */
-if (sim_log)
-    sim_debug (DBG_RELTRC, &cpu_dev, "A329: PAR/PDR wr kill pa=%o at pc=%o\n",
-        pa & 017777777, (uint16) inst_pc);
 }
 #endif
 idx = (pa >> 1) & 017;                                  /* dspace'page */
@@ -5070,19 +4647,6 @@ if (left)
 else curr = APRFILE[idx] & cpu_tab[cpu_model].pdr;
 if (access == WRITEB)
     data = (pa & 1)? (curr & 0377) | (data << 8): (curr & ~0377) | data;
-#ifdef HSC
-/* A316a: THE PAR/PDR FILE DIALOGUE.  Every PAR (page base) or PDR
-   (length) write: the decoded APR index (low 4 = page, 020 = super,
-   040 = user), old -> new, at the writer's pc.  The sub-suite's alias
-   geometry (pa 64000/44000/4000 colliding at idx 4000) is PAR-
-   engineered by the FW on purpose; the cross-gen va-100000 ->
-   pa-100-vs-44000 divergence = the KIPAR4 story this films. */
-if (sim_log)
-    sim_debug (DBG_RELTRC, &cpu_dev, "A316: %s wr pa=%06o idx=%02o: %06o -> %06o at %o\n",
-        left ? "PAR" : "PDR", pa, idx, curr,
-        left ? (data & cpu_tab[cpu_model].par)
-             : (data & cpu_tab[cpu_model].pdr), (uint16) inst_pc);
-#endif
 if (left)
     APRFILE[idx] = ((APRFILE[idx] & 0177777) |
         (((uint32) (data & cpu_tab[cpu_model].par)) << 16)) & ~(PDR_A|PDR_W);
@@ -5098,14 +4662,6 @@ t_stat PSW_rd (int32 *data, int32 pa, int32 access)
 if (access == READC)
     *data = PSW;
 else *data = get_PSW ();
-#ifdef HSC
-/* A327P: THE PSW-PATH WITNESS (read side).  The FW's BIC RMW pairs read
-   here before their write-backs; the value returned determines whether
-   the BIC computes a sane new mode. */
-if (sim_log)
-    sim_debug (DBG_RELTRC, &cpu_dev, "A327P: PSW_rd -> %o (cm=%o mme=%d) at pc=%o\n",
-        *data, cm, (MMR0 & MMR0_MME) ? 1 : 0, (uint16) inst_pc);
-#endif
 return SCPE_OK;
 }
 
@@ -5126,17 +4682,6 @@ t_stat PSW_wr (int32 data, int32 pa, int32 access)
 {
 int32 i, curr, oldrs;
 
-#ifdef HSC
-/* A327P: THE PSW-PATH WITNESS (write side).  The psw_dib owns pa
-   0o17777776 for every PSW_J model (the HSC70 included - the sanity
-   conflict proved it), so the FW's DMEVFLAG writes land HERE on real
-   silicon and in this sim.  The gen-239/240 films show the pass-2
-   mode never flipping; this names what PSW_wr received and did. */
-if (sim_log)
-    sim_debug (DBG_RELTRC, &cpu_dev, "A327P: PSW_wr data=%o access=%d cm=%o->%o mme=%d at pc=%o\n",
-        data, access, cm, (data >> PSW_V_CM) & 03,
-        (MMR0 & MMR0_MME) ? 1 : 0, (uint16) inst_pc);
-#endif
 if (access == WRITEC) {                                 /* console access? */
     PSW = data & cpu_tab[cpu_model].psw;
     return SCPE_OK;
@@ -5151,9 +4696,6 @@ if (access == WRITEC) {                                 /* console access? */
 {
 extern void hsc_cch_pipe_kill (void);
 hsc_cch_pipe_kill ();                                   /* the 5.4 PB fault, every PS write */
-if (sim_log)
-    sim_debug (DBG_RELTRC, &cpu_dev, "A329: PS wr kill (PSW_wr) data=%o at pc=%o\n",
-        data & 0177777, (uint16) inst_pc);
 }
 #endif
 curr = get_PSW ();                                      /* get current */
@@ -5173,11 +4715,6 @@ if (rs != oldrs) {                                      /* switch reg set */
 SP = STACKFILE[cm];                                     /* switch SP */
 isenable = calc_is (cm);
 dsenable = calc_ds (cm);
-#ifdef HSC
-if (sim_log)
-    sim_debug (DBG_RELTRC, &cpu_dev, "A327P: PSW_wr done cm=%o ipl=%o sp=%o\n",
-        cm, ipl, SP);
-#endif
 return SCPE_OK;
 }
 

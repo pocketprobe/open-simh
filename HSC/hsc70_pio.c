@@ -1143,64 +1143,6 @@ sim_debug (DBG_CWIN, &pio_dev, "CWIN rd va=%o pa=%o = %o (set=%o wadr=%o)\n",
 return SCPE_OK;
 }
 
-/* A301 v2 (EXPERIMENT - THEORY VALIDATION, NOT THE FIX): gen 175's
-   history ring + the FW crash dump proved the exec dispatcher resumes
-   SRV$EVTGO by design at pc 0376 with R4 = the window-segment top,
-   R3 = 043066, R1 = 160200 (a deliberately cooked frame from the VA
-   142630 context restorer) - the backward walk is MEANT to descend the
-   whole CM window page skipping zero/non-matching (name,mask) pairs
-   down to the 7174 sentinel.  But CMSPLIT clears only its allocated
-   block (~182 words of the 512-word page), leaving boot mem-test
-   residue 031463 at the page tail (155774/155776): the walk reads it,
-   its BIT vs R3 matches, the pass dispatches EMT 60 on a garbage name,
-   and the window-interlock read protocol (BIS #1,@#170040 then
-   MOV @R1,R5 at 11770) wraps.  If this theory is right, a tail that is
-   zero on healthy hardware lets the boot sail past the vec-4.
-   v1 lesson (gen 177): at CALL EXIT the window registers hold count
-   garbage, so translating R3 there is useless - capture the page DURING
-   the clear.  This tracker rides CMSPLIT's own CLR (R3)+ (pcs
-   0144452/0144454) in cwin_wr: the zero-word write pa IS the true CM
-   cell; on every write we remember (page base, next free offset), on a
-   page CROSSING we zero the previous page's remainder, and at the call
-   epilogue (a301_flush_clear_tail, called from pc 0144464 in
-   pdp11_cpu.c) we flush the final page.  SCAFFOLDING ONLY - the real
-   fix is block-size / KG-pool related; this experiment exists to close
-   the causal chain, and ships off. */
-static int32 a301_base = -1;                            /* tracked CM page base */
-static int32 a301_nextw = 0;                            /* next free word offset */
-static void a301_flush_page (int32 base, int32 nextw)
-{
-int32 w;
-if (base < 0) return;
-/* GEN178 lesson: NOT every CMSPLIT clear wants a full-page zero.  The
-   very first call cleared a block at CM page 0, and the flush zeroed
-   0144..01776 - right over the exec's low-CM KG/KSA builder table (and
-   the boot fell into the OCP maintenance loop: KINI reset + SDR spin
-   forever).  The window-walk wake segments live in the pool ARENA at
-   CM >= 0100000 (the 155000 family) - flush only those pages. */
-if (base < 0100000) {
-    sim_debug (DBG_CWIN, &pio_dev,
-        "A301: page %o below pool arena - tail left alone\n", base);
-    return;
-    }
-/* WITNESS ONLY (gen 179 verdict): the blanket fill keeps stomping live
-   structures the FW deliberately left in place (page 0 KG table in gen
-   178 -> maintenance loop; page 100000 KSA neighbourhood in gen 179 ->
-   maintenance loop again).  CMSPLIT's clear boundary IS deliberate:
-   the FW clears exactly the block it owns and the residue beyond was
-   never its business.  The wake-walk hitting residue is therefore NOT
-   a missing-tail problem; the size/shape mismatch is upstream (what
-   the walk expects of the segment vs what CMSPLIT was asked to build).
-   Log what we WOULD zero, change nothing. */
-sim_debug (DBG_CWIN, &pio_dev,
-    "A301: (witness) would zero page %o CM %o..%o\n", base, nextw, base + 01776);
-}
-void a301_flush_clear_tail (void)
-{
-a301_flush_page (a301_base, a301_nextw);
-a301_base = -1;
-a301_nextw = 0;
-}
 
 t_stat cwin_wr (int32 data, int32 va, int32 access)
 {
@@ -1247,25 +1189,6 @@ if (ADDR_IS_CMEM (pa)) {                                /* memory address? */
         KINI = data & 0177777;
         sim_debug (DBG_CWIN, &pio_dev, "A238: KINI mirror (window wr 142000 <- %o)\n", KINI);
         }
-    /* A302: WHO GAVE THE SWEEP A CM WINDOW?  Hypothesis: the boot mem-
-       test sweep (VA 034140-034276) destructively fills all it can map -
-       on real hardware its scratch window NXMs (or maps nowhere useful),
-       so CM pool pages stay power-on zero, which is WHY CMSPLIT can get
-       away with clearing only its own block and nobody cares about the
-       tail.  On our sim the sweep writes CM (the 'CMEM wr = 146314/
-       031463 at 34270' stream) THROUGH a WADR binding - trace exactly
-       which binding it uses, once per binding change, so we can compare
-       against what the ROMs/INIPIO would have set. */
-    if ((uint16) inst_pc >= 034140 && (uint16) inst_pc <= 034276) {
-        static int32 a302_last = -1;
-        int32 key = (WINDR << 20) | (rg << 17) | WADR[WINDR][rg];
-        if (key != a302_last) {
-            a302_last = key;
-            sim_debug (DBG_CWIN, &pio_dev,
-                "A302: sweep CM map: win=%o rg=%o WADR=%o -> pa=%o at pc=%o\n",
-                WINDR, rg, WADR[WINDR][rg], pa, (unsigned)(uint16) inst_pc);
-            }
-        }
     if (access == WRITEB)
         hsc_WrMemB (pa, data);
     else
@@ -1306,24 +1229,6 @@ if (ADDR_IS_CMEM (pa)) {                                /* memory address? */
                                                            pattern = hsc_ks.c:722. */
         extern void kh_region_wake (uint32 off);
         kh_region_wake (pa - CMEMBASE);
-        }
-    /* A301 v2: ride CMSPLIT's own CLR (R3)+ (pcs 0144452/0144454): the
-       write's pa IS the true CM cell - no register guessing.  Track
-       (page base, next free offset); page-crossing flushes the previous
-       page's remainder; the call epilogue (a301_flush_clear_tail at pc
-       0144464) flushes the final page.  See the A301 v2 block below. */
-    if (data == 0 && (((uint16) inst_pc == 0144452) ||
-                      ((uint16) inst_pc == 0144454))) {
-        int32 off = pa - CMEMBASE;                      /* CM array offset (pa is global) */
-        int32 base = off & ~01777;
-        int32 nextw = (off - base) + ((access == WRITEB) ? 1 : 2);
-        if (a301_base >= 0 && base != a301_base) {
-            a301_flush_page (a301_base, a301_nextw);
-            sim_debug (DBG_CWIN, &pio_dev,
-                "A301: page cross %o -> %o\n", a301_base, base);
-            }
-        a301_base = base;
-        a301_nextw = nextw;
         }
     }
 else {
