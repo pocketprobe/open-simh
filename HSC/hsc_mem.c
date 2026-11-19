@@ -1189,6 +1189,27 @@ if (ADDR_IS_CMEM (pa)) {
     CADR = (pa >> 1);                                   /* save address */
     if (PCSR & PCSR_CBK)                                /* bank swap? */
         pa = pa + (CMEMSIZE >> 1);                      /* select upper half of memory */
+    if (pa >= 0144434 && pa <= 0144446)                 /* A476: THE DRR BLOCK WATCH (gen-418,
+                                                           dig-scs addendum-11): every access to
+                                                           the DRR queue+waiter block films with its
+                                                           pc - the dequeue's first breath names its
+                                                           own (unknown) pc; the evaluator's
+                                                           predicate reads fire here too.  Always-on
+                                                           (no flag dependence), the A385 shape. */
+        sim_debug (KG_DBG_TRC, &kh_dev,
+            "A476: DRR block rd pa=%o pc=%o\n", pa, (uint16) inst_pc);
+    if (pa >= 015004 && pa <= 015050)                   /* A480: THE TRIPLE-ROLE CELL WATCH (gen-422,
+                                                           dig-scs addendum-15): 015034 = the consume's
+                                                           test cell + the walk-claim's target + THE
+                                                           KMON'S RESOURCE CHECK ("Insufficient
+                                                           resources"); 015006/7 = the WTTL/status
+                                                           pair.  The KMON's tested cell = named by
+                                                           the SHOW ALL's read receipt; the walk-
+                                                           claim's re-scrub pcs = named by the write
+                                                           receipts; the pool's healthy value = the
+                                                           lane's.  Always-on, the A476 shape. */
+        sim_debug (KG_DBG_TRC, &kh_dev,
+            "A480: triple-role cell rd pa=%o pc=%o\n", pa, (uint16) inst_pc);
     if (PCSR & PCSR_NMA) {                              /* non-memory access cycle */
         CCYCLE = 07;
         data = CDATA;
@@ -1619,6 +1640,15 @@ if (ADDR_IS_CMEM (pa)) {
     CDATA = data;                                       /* data history */
     if (PCSR & PCSR_CBK)                                /* bank swap? */
         pa = pa + (CMEMSIZE >> 1);                      /* select upper half of memory */
+    if (pa >= 0144434 && pa <= 0144446)                 /* A476: THE DRR BLOCK WATCH (wr arm)
+                                                           - the dequeue's first breath films here */
+        sim_debug (KG_DBG_TRC, &kh_dev,
+            "A476: DRR block wr pa=%o pc=%o data=%o\n", pa, (uint16) inst_pc, data);
+    if (pa >= 015004 && pa <= 015050)                   /* A480: THE TRIPLE-ROLE CELL WATCH (wr arm)
+                                                           - the KMON's allocator + the walk-claim's
+                                                           re-scrub pcs film here */
+        sim_debug (KG_DBG_TRC, &kh_dev,
+            "A480: triple-role cell wr pa=%o pc=%o data=%o\n", pa, (uint16) inst_pc, data);
     if (PCSR & PCSR_NMA)                                /* non-memory access cycle */
         CCYCLE = 07;
     else if (PCSR & PCSR_CIE) {                         /* interrupt cycle */
@@ -1809,6 +1839,15 @@ if (ADDR_IS_CMEM (pa)) {
     CDATA = data;                                       /* data history */
     if (PCSR & PCSR_CBK)                                /* bank swap? */
         pa = pa + (CMEMSIZE >> 1);                      /* select upper half of memory */
+    if (pa >= 0144434 && pa <= 0144446)                 /* A476: THE DRR BLOCK WATCH (wr arm)
+                                                           - the dequeue's first breath films here */
+        sim_debug (KG_DBG_TRC, &kh_dev,
+            "A476: DRR block wr pa=%o pc=%o data=%o\n", pa, (uint16) inst_pc, data);
+    if (pa >= 015004 && pa <= 015050)                   /* A480: THE TRIPLE-ROLE CELL WATCH (wr arm)
+                                                           - the KMON's allocator + the walk-claim's
+                                                           re-scrub pcs film here */
+        sim_debug (KG_DBG_TRC, &kh_dev,
+            "A480: triple-role cell wr pa=%o pc=%o data=%o\n", pa, (uint16) inst_pc, data);
     if (PCSR & PCSR_NMA)                                /* non-memory access cycle */
         CCYCLE = 07;
     else if (PCSR & PCSR_CIE) {                         /* interrupt cycle */

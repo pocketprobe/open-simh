@@ -569,6 +569,67 @@ DEVICE kh_dev = {
 
 
 
+/* A460 (gen-402): THE PORT ANNOUNCER - the identify cycle's other half.
+   GEN-401's lockstep film sealed the demand: VMS answered-swept us (we
+   answered 12/12 heard IDREQs - kh_request_id is green), it received
+   every ID - and still could not open a VC ("VC attempts with node 2:
+   0"), because on this transport a node's TCP endpoint is learned ONLY
+   from RECEIVING that node's own IDREQs (dec_ci.c:578 - ci_poll_mc
+   stores the sender's port tail into nodes[src].host; ci_open_vc
+   refuses "No remote address" without it).  We never send IDREQs - so
+   VMS knows WHO we are but never WHERE.  The one-wall hypothesis: the
+   FW's own SCS silence (12 STARTs delivered + belled + staged, zero
+   STACKs) may share the root - on real CI the port runs its own
+   identify cycle, and ours never has, so the FW's peer table may be as
+   empty as VMS's was (the "message from unknown node" complaint, both
+   directions).
+   THE REFERENCE (the badge HSC - "a good unit, and it being 'weird' is
+   how we got to fixing the real hsc sim"): dec_hsc.c hsc_svc ->
+   ppd_timer every 10s (sim_activate_after 10000000us): alternate poll
+   path A/B, then one IDREQ to EVERY node address (dec_ppd.c:503-516) -
+   the announcement that fills every peer's node table.  THE ENGINE
+   DOES THE REST: ci_send_packet appends our TCP port to every IDREQ
+   (dec_ci.c:743) and the send self-reports on the CONF lane
+   (==> IDREQ, dst: N).  ADAPTER-HONEST SHAPE: identification is
+   PORT-level on real HW (the K.ci's own microcode; the J-11 FW never
+   sees ID traffic) - C-side port behavior, armed with rx on the K_RUN
+   run path, stopped at halt/reset (A208e: K_HLT stops the PORT).
+   Cadence KH_ANN_TICK = 3.5M counts ~ 10s at the honest 350k throttle
+   (the ppd_timer reference's period); sim-time based so the rig's
+   cadence holds under throttle without unit surgery on the
+   single-unit kh. */
+
+#define KH_ANN_TICK 3500000                            /* ~10s at throttle 350k (ppd_timer's period) */
+
+static t_bool kh_ann_path_b = 0;                       /* alternate A/B per tick */
+static t_bool kh_ann_on = 0;                           /* armed with rx (kh_init's run path) */
+static uint32 kh_ann_next = 0;                         /* next tick, sim_gtime */
+
+void kh_announce_tick (void)
+{
+CI_PKT pkt;
+uint32 i;
+kh_ann_path_b = !kh_ann_path_b;                        /* alternate paths per tick (the ppd_timer shape) */
+memset (&pkt, 0, sizeof (pkt));
+pkt.path = kh_ann_path_b ? CI_PATH_B : CI_PATH_A;
+sim_debug (DBG_TRC, &kh_dev, "A460: announce tick path=%c\n", kh_ann_path_b ? 'B' : 'A');
+for (i = 0; i < CI_MAX_NODES; i++) {                   /* every node address, self included - the reference sweeps all */
+    pkt.node = i;
+    pkt.length = LEN_IDREQ;
+    pkt.data[CI_OPC] = OPC_IDREQ;
+    pkt.data[CI_FLAGS] = 0;
+    ci_send (&kh_unit, &pkt);                          /* ci_send builds the header; the engine stamps our TCP port (dec_ci.c:743) */
+    }
+}
+
+void kh_announce_check (void)
+{
+if (kh_ann_on && ((uint32)sim_gtime() >= kh_ann_next)) {
+    kh_announce_tick ();
+    kh_ann_next = (uint32)sim_gtime() + KH_ANN_TICK;
+    }
+}
+
 /* The version must be at least DS = 2, MC = 44 */
 
 t_stat kh_init (uint16 req, uint16 act)
@@ -627,10 +688,14 @@ if (act == K_RUN) {
     if (!run)
         return SCPE_OK;
     ci_rx_enable (&kh_unit, (CI_PATH_A | CI_PATH_B));   /* rx on (the run path) */
+    kh_ann_on = 1;                                      /* A460: the announcer arms with rx */
+    kh_ann_next = (uint32)sim_gtime() + KH_ANN_TICK;      /* first tick after one full interval */
+    sim_debug (DBG_TRC, &kh_dev, "A460: announcer armed, cadence %d counts\n", KH_ANN_TICK);
     }
 else {
     sim_debug (DBG_TRC, &kh_dev, "K.ci halt at %o\n", (uint16)inst_pc);
     ci_rx_enable (&kh_unit, 0);
+    kh_ann_on = 0;                                      /* A460: the port stops announcing with rx (A208e) */
     /* A208e: K_HLT stops the PORT (rx) but not the module: keep cma
        and the heartbeat - the next K_RUN re-enables.  History: the
        ledger. */
@@ -1139,6 +1204,418 @@ if ((kh_req[node]) && (dg_type == PPD_SCSMSG) && (scs_type & 0x1)) {  /* pending
         }
     }
 
+/* A461 (gen-403): THE DRR STATUS CLEAR - the stale error stamp.  The
+   dig-scs decode (/tmp/dig-scs/report.md): the DRR's +6 status word
+   (CM 0144442) was zeroed by FW init (pc 144454, DBG 14719031), then
+   STAMPED 000401 = HME$FP|HME$BM ("reception buffer parity error /
+   insufficient BMBs") by CIMGR's report path (pcs 36220/36226/37062,
+   DBG 14719252 - 200 counts BEFORE the port armed) and never rewritten
+   again.  The kernel's ONLY DRR consume attempt (pc 115406, DBG
+   43094923) found our A188 mark SATISFIED - then read the stale stamp
+   via the six-pc chain (116632-116762) and BAILED: all 13 delivered
+   STARTs sat unconsumed in the DRR (corpse: head 007274, tail 007250),
+   CIMSTARTCB never ran, zero STACKs.  New healthy work arriving = the
+   old error no longer describes the queue: clear the stamp when we
+   mark the records ready.  THE A345 FOREIGN-WRITE LAW APPLIES (a raw
+   PUTW would be cache-invisible to the six-pc chain's windowed reads):
+   hsc_WrMemW + hsc_cch_inval.  FALSIFIABLE (both ways): the kernel's
+   next 115306-115406 pass consumes the DRR -> the DQE BMB buffers read
+   -> CIMSTARTCB fires -> the first STACK CIHDR-TX -> "Opening VC with
+   node 2" on the VAX film; failure = the dig's candidate #2 (the DRR
+   waiter needs a park/ring).  The honesty follow-up stays queued: WHY
+   CIMGR stamped at init (the BMB-band check class?) - if our init-time
+   state caused an honest complaint, the deep fix is upstream. */
+if (GETW (0144442) != 0) {
+    sim_debug (DBG_TRC, &kh_dev, "A461: DRR status clear - 0144442 = %06o (stale HME error)\n",
+        GETW (0144442));
+    hsc_WrMemW (CMEMBASE + 0144442, 0);
+    hsc_cch_inval (CMEMBASE + 0144442);
+    }
+
+
+/* A462 (gen-404): THE MASK-NAMED WAITER RING.  Dig-scs report2's Q-B:
+   the FW is a waiter/interrupt design - a waiter has been parked on the
+   response lane's queue at CM 015004 since boot (head <- 1, the mark,
+   by pc 3356 at DBG 13636874; the mask cell at q-Q_SRVC = 015000 <-
+   000001 = CB4 at 13636876; the watchdog family polls the mark, 231
+   reads), and the legal per-delivery wake is kg_send's qh==1 ceremony
+   (hsc_kg.c:593-619) - which our port has never once fired, because no
+   delivery ever went to the lane where the waiter parks.  The result:
+   the ask-cycle maintenance pass ran ONCE per run (its 115406 farm
+   check found our A188 mark satisfied, then read the DRR's waiter word
+   0144440 = 0 and serviced only its own bookkeeping), 13 STARTs sat
+   unconsumed in the DRR, CIMSTARTCB (0026636) never entered, zero
+   STACKs.
+   SHAPE (deliberately the ring ONLY - no item link): kg_send's full
+   call would link an item onto the parked queue (head/tail <- itm) and
+   the woken task's dequeue grammar for that lane is not yet decoded
+   (the dig's precision pass is in flight) - a wrong-shaped item is the
+   A201 sacred-fields class.  The ring alone tests the wake
+   architecture end-to-end with ZERO FW-cell writes (SET_INT touches
+   only the sim's int_req - the A433 precedent): read the waiter's OWN
+   mask and ring exactly the lines it named at boot (001=CB4 vec 120,
+   002=CB5, 004=CB6, 010=CB7 vec 134 - the KINIT-armed family), gated on
+   the mark actually being parked (a ring at an unparked line = the
+   A243 spurious-bell class).  FALSIFIABLE (both ways): per START, the
+   A462 receipt fires (mark=1, mask=1 -> CB4); the bell consumer family
+   (10222/10252) runs per delivery (0 hits in 403); the ask-cycle pass
+   runs per delivery; its 116604 read finds the DRR waiter word
+   non-zero OR the woken task finds the mark-still-set and re-services
+   - the film names which grammar the waiter expects, and the item
+   question (if any) gets its answer from the wake's own behavior.
+   FAILURE MODE (pre-named by the dig): the ring fires, nobody runs ->
+   the CB4 line choice or the FLGS_SVC bookkeeping is the missing half
+   (the next probe = the full kg_send call with the item the precision
+   pass names). */
+{
+extern int32 trap_req;                                 /* the per-function extern law (hsc_kg.c:82/86/89's idiom) */
+extern int32 ipl;
+extern int32 calc_ints (int32 nipl, int32 trq);
+uint32 waitq = 015004;                                 /* the response lane's parked-waiter queue (head = the mark) */
+uint32 wmask;
+if (GETW (waitq) == 1) {                               /* the waiter is home (the boot park) */
+    wmask = GETW (waitq - Q_SRVC) & 017;               /* its OWN line choice (film: 015000 = 000001 = CB4) */
+    if (wmask) {
+        if (wmask & 001)
+            SET_INT (CB4);
+        if (wmask & 002)
+            SET_INT (CB5);
+        if (wmask & 004)
+            SET_INT (CB6);
+        if (wmask & 010)
+            SET_INT (CB7);
+        trap_req = calc_ints (ipl, trap_req);
+        sim_debug (DBG_TRC, &kh_dev, "A462: waiter ring - mark at %06o, mask %06o -> CB lines\n",
+            waitq, GETW (waitq - Q_SRVC));
+        }
+    /* A463 (gen-405): THE WAITER'S TICKET.  Dig-scs report2 addendum-2
+       decoded the consumed exemplar end-to-end: the FW's own enqueue
+       (402, DBG 36134671-36134797) wrote the ticket TAIL-FIRST - pc
+       12044: WTTL (0015006) <- 007774, then pc 12050: WTHD (0015004) <-
+       007774 - and the consumer ran 30 counts later inline (10222 read
+       -> 10320 cleared + read the fixed chain cells 037760/037764 ->
+       10420 read the sibling queue head -> 10252 re-parked <-1).  THE
+       TICKET IS A TICKET, NOT A FOLLOWED POINTER: item 007774 = >>2 of
+       CM 037710, a pc-25400-zeroed EMPTY pool record whose only film
+       traffic is scrub/walk/zero - nobody ever dereferenced it.  So the
+       honest value = the just-delivered DQE itself, hm>>2 (a real
+       FW-prepared record holding the datagram, fields untouched).  The
+       pickup = the watchdog pollers (pcs 142540/550/560/570, 231 reads
+       in 403 - the only steady-state readers of 0015004; vec-64 is NOT
+       the pickup: 208 takes in 403 woke nothing).  THE A345 LAW APPLIES
+       (the dig's PUTW is the FW's own bus-write idiom; our C-side
+       writes come from outside the cache - hsc_WrMemW + hsc_cch_inval
+       or the watchdog reads the stale mark forever).  FALSIFIABLE (the
+       dig's predicted ladder): per START, the two token writes ->
+       within one watchdog burst the family's first "0015004 = 0065xx"
+       read -> the FULL consumer cycle (10222/10320/10370/10420/10252)
+       per delivery -> the ask-cycle with the DRR head (0144434)
+       advancing -> the first-ever 266xx (CIMSTARTCB) -> a fresh Host
+       message HMB -> CIHDR-TX PPD type 1 (STACK-class) -> "Opening VC
+       with node 2" on the VAX film.  FAILURE MODES (pre-declared):
+       the poller is =1-blind -> the direct CB-line SET_INT becomes
+       justified anew (A462's ring, already proven to wake the family);
+       token cleared without chain work -> variant-C (the chain build);
+       the consumer chokes on the DQE class -> the raw wake value
+       000002 (the family's own second park-state, head<-2). */
+    /* A464 (gen-406): THE BLANK TICKET - A463's correction, taught by the
+       405 crash.  The first ticketed delivery in the machine's history
+       ran the consumer FURTHER than ever: the ring's vec-120 take fired
+       the same count as the ticket (A462's ring composed), pc 10222
+       read WTHD = 006500 (the first non-1 read ever), 10310 mapped the
+       ticket's record (WADR0 <- 6500 = the DQE), 10320 cleared the
+       ticket, 10370 read the record's +4 (the CQ) and 10410 followed it
+       (WADR1 <- 31107, the DRR) - then pc 10430 used the record's LOF
+       word (R5 = 060077) as a window offset: ODD address, ODD-ABORT,
+       vec 4, the NXM crashdump.  THE GRAMMAR: the consumer FOLLOWS the
+       ticket record's fields - the 402 exemplar's ticket (007774 = >>2
+       of CM 037710) was a pc-25400-zeroed EMPTY pool record (zero
+       content ever, both films) - every field 0 = every follow safe
+       (WADR1 <- 0, offset 0, even).  Our full DQE put real fields in
+       walk slots that want blanks.  THE FIX: the exemplar's own form -
+       the ticket points at the verified-blank pool record 037710,
+       runtime-checked zero before every use (if the FW ever tenates
+       it, the ring alone fires - the 404-proven safe behavior - and
+       the receipt says so).  FALSIFIABLE: the A464 receipt + the
+       consumer's full cycle (10222/10320/10370/10420/10252) on a blank
+       record - all follows land at 0, no abort - then the FW's own
+       discovery: does the woken machinery check the DRR and consume
+       the 13 STARTs (the ask-cycle per delivery, 266xx CIMSTARTCB,
+       first STACK)?  If the blank cycle completes as a no-op and the
+       DRR still never advances, the wake must ALSO reach the DRR's own
+       waiter entry (0144440) - the descriptor table's untaken park -
+       and THAT becomes the next (likely final) cut. */
+    if ((GETW (037710) == 0) && (GETW (037712) == 0)) {
+        hsc_WrMemW (CMEMBASE + waitq + 2, 007774);      /* WTTL first - pc 12044's idiom */
+        hsc_cch_inval (CMEMBASE + waitq + 2);
+        hsc_WrMemW (CMEMBASE + waitq, 007774);          /* then WTHD - the exemplar's own value (037710>>2) */
+        hsc_cch_inval (CMEMBASE + waitq);
+        /* A465 (gen-407): THE SECONDARY PREFILL.  Dig-scs addendum-3
+           decoded the walk's rounds: each round LCK-reads a SECONDARY
+           cell (round 1: the envelope terminal 037764; rounds 2+: the
+           queue-family waiter cell 015010) - secondary == 0: pc 10402
+           parks the mark 1 (the no-waiter branch); secondary != 0:
+           10410/10420 FOLLOW it (aim value<<2, read the pointed word,
+           store it back - the extraction idiom).  Round 1 followed its
+           1 to CM 4 (the KI signature 125252) and SURVIVED; the kill
+           was round 3 following the FW's own round-2 park (10402:
+           015010 <- 1) - the KI signature became a ticket, the tail
+           wrote 177774 into the second queue's head, 10434
+           dereferenced it: NXM va 377774, vec 4, the CERF window
+           reporter, ROM.  THE CURE: pre-fill 015010 with the blank
+           record's own pointer (007774) - every round-2+ follow lands
+           on a verified zero and drains instead of reading the KI,
+           defusing rounds 2-N exactly the way round 1 survived its own
+           KI hop.  PRE-DECLARED RISK (the dig's): 10332's ticket
+           restoration may cycle park->drain (the walk's exit condition
+           is unfilmed) - if the loop shows, the next lever = zeroing
+           the stale terminal marker 037764 at post (NEVER 037760 =
+           the FW's live link; NEVER CM 4/6 = the KI).  FALSIFIABLE
+           (the prediction chain, receipts in order): the walk returns
+           cleanly, the WTHD settles, per-START rings continue, the
+           ask-cycle runs on its cadence with the clean status, the DRR
+           head advances, the first 266xx (CIMSTARTCB), the first
+           STACK, "Opening VC with node 2" on the VAX film. */
+        hsc_WrMemW (CMEMBASE + 0015010, 007774);        /* queue#1's waiter cell <- the blank's own pointer */
+        hsc_cch_inval (CMEMBASE + 0015010);
+        sim_debug (DBG_TRC, &kh_dev, "A464: blank ticket - WTHD/WTTL %06o/%06o <- 007774 (pool 037710)\n",
+            waitq, waitq + 2);
+        sim_debug (DBG_TRC, &kh_dev, "A465: secondary prefill - 0015010 <- 007774 (the defused follow)\n");
+        /* A466 (gen-408): THE STALE TERMINAL ZERO - the root poison named
+           by addendum-3 and confirmed by the 407 film: round 1's
+           secondary cell 037764 (the ELOG walk's envelope-completion
+           terminal marker, pc 7604) reads a 3.6M-count-stale 1; the
+           round FOLLOWS it to CM 4, reads the KI signature 125252, and
+           the extraction idiom STORES THE KI BACK into 037764 - later
+           rounds then walk into that 125252 (a ticket that maps
+           nowhere legal), the tail writes 177774 into the second
+           queue's head, 10434 dereferences it: the recurring vec-4
+           window-fault death at 10440.  Round 1 SURVIVES the stale-1
+           hop itself; the extracted KI is the poison.  THE CURE: zero
+           the stale terminal at ticket post (gated == 1, its marker
+           form - a fresh ELOG walk replants it after its own
+           completion, and the next ticket zeroes it again), so round 1
+           takes the no-waiter branch (10402 parks) and the KI is never
+           extracted.  NEVER 037760 (the FW's LIVE registration link -
+           the +0o50 next-hop the healthy walk drains); NEVER CM 4/6
+           (the KI itself).  With rounds 1-2 defused, the walk's
+           remaining path = the legal registration chain (item ->
+           registration service -> wake -> terminate, addendum-3's Q3)
+           - and beyond it, the DRR consume. */
+        if (GETW (037764) == 1) {
+            hsc_WrMemW (CMEMBASE + 037764, 0);
+            hsc_cch_inval (CMEMBASE + 037764);
+            sim_debug (DBG_TRC, &kh_dev, "A466: stale terminal zero - 037764 = 1 (ELOG marker, stale) -> 0\n");
+            }
+        /* A467 (gen-409): THE ENQUEUE'S OWN ZERO - the tail decoded (dig-scs
+           addendum-4: the handler is STATIC firmware, found at pcs
+           0010160-0010546 in the 402-era PM dump).  The fault chain,
+           listing-verified: round 2's ticket 3201 aims CM 015004 (3201<<2 -
+           the WTHD ITSELF, not a record), the walk's id cell [015014] = the
+           boot park's queue#1 head = 000002, treated as a PCB pointer;
+           10434: MOV R4,177772(R5) computes EA = R5-6 = 0177774 -> NXM va
+           377774 (the same va as the boot NXM #1!).  THE ROOT: the FW's own
+           enqueue primitive (pc 11760: CLR @R5) ZEROES the record's next-hop
+           (+0o50 = 037760) before posting the ticket, so its walk posts 0
+           into the WTHD and terminates after round 1 (10222 reads 0 -> 10244
+           parks -> 10252 WTHD<-1 -> RTI); our A464 skipped the CLR, leaving
+           the stale 3201 link in [037760] - 10320 self-posted it, and once
+           3201 is in the WTHD it CANNOT leave (10332: MOV @#142246,(R1)+
+           re-seeds it from the park descriptor [PM 142246] = 3201 forever -
+           406's rounds 2->3 were that loop).  THE CURE: complete the FW's own
+           idiom - zero [037760] at ticket post.  The registration link is NOT
+           destroyed: its persistent copy lives in the park descriptor [PM
+           142246], and the walk's restore grammar re-plants it (film-proven:
+           [037760] = 3201 in 408 AFTER walks had run).  Predicted gen-409:
+           round 1 posts 0 -> the walk parks and EXITS (no round 2, no 10434,
+           no NXM) -> the WTHD settles at the re-park 1 -> per-START rings
+           continue -> the ask-cycle on its cadence -> the DRR head (0144434)
+           advances -> the first 266xx (CIMSTARTCB) -> the first STACK ->
+           "Opening VC with node 2" on the VAX film. */
+        hsc_WrMemW (CMEMBASE + 037760, 0);
+        hsc_cch_inval (CMEMBASE + 037760);
+        sim_debug (DBG_TRC, &kh_dev, "A467: enqueue zero - 037760 (next-hop) -> 0 (the walk terminates after round 1)\n");
+        }
+    else
+        sim_debug (DBG_TRC, &kh_dev, "A464: pool 037710 not blank (word0=%06o) - ring only, no ticket\n",
+            GETW (037710));
+    }
+}
+
+/* A469 (gen-411): THE CHAIN-HEAD POST - A468's correction, taught by the
+   410 diverge.  Addendum-6 verified: A468's diverge FIRED (pc 116604 ran
+   0x in 409, 3x in 410, all non-zero) - but our post value was the chain
+   TAIL (hm>>2 = the just-delivered DQE), so the FW's walk (aim = value -
+   0o10, node = the 0o40-aligned block, status = base+0o42, next = +0o40)
+   verified ONE node clean and followed its +0 link to 0: one item per
+   pass, the backlog untouched.  ALSO OVERTURNED: my "FW participation"
+   read - ALL 51 waiter-word writes were OURS (the A468 print DBGs match
+   the CMEM-wr DBGs one-for-one; the varying pcs = the stale-pc artifact);
+   the DRR head "boot-zero" was a LANE artifact (the port's head/tail
+   writes ride KGWW, invisible to the CMEM grep - the A451 pre-heads
+   000000 -> 006500 -> 006524 prove the chain evolved).  MEANWHILE THE
+   REAL WORLD MOVED: VMS's SCS WENT LIVE in 410 (the VAX film: the CI
+   unit activating @137.6M, the loopback VC opened @140346359, STACK/ACK
+   @140346429/140347057, and START dst:2 continuing to the end - 35
+   received) - the SCS fabric is up and polling; our answer is the sole
+   remaining wall.  THE CURE: post the chain HEAD (the A451 pre-head =
+   GETW(0144434) = the oldest unconsumed DQE, the DRR's own stored form):
+   the FW's walk then follows +0 links across the ENTIRE backlog per pass
+   (every node's status clean, corpse-verified 0-terminated).  Receipts:
+   the constant post (the head moves only on consume), the MULTI-NODE
+   walk on film, the FW's first head write or 266xx (CIMSTARTCB), the
+   HSC's STACK, the VAX's <== STACK.  THE A345 IDIOM; witness line as
+   always. */
+sim_debug (DBG_TRC, &kh_dev, "A469: DRR chain-head post - 0144440: %06o -> %06o (the backlog's head)\n",
+    GETW (0144440), GETW (0144434));
+hsc_WrMemW (CMEMBASE + 0144440, GETW (0144434));
+hsc_cch_inval (CMEMBASE + 0144440);
+
+/* A470 (gen-412): THE ENQUEUE'S MISSING HALF - the queue#0 ticket.  Dig-scs
+   addendum-7 mapped the 411 chain traversal end to end: the walk drains the
+   DQE chain node by node (the port's +0 links, corpse-verified: 0033240 =
+   006674, 0033360 = 006720, 0033500 = 006744, 0033620 = 007000), follows
+   THE FW'S OWN TAIL-LINK (the FW itself chained the DQEs onto the queue#0
+   family between deliveries - the last DQE's +0 = 03201-class), reaches
+   the response-lane node (uniform chain law: cell 03201 -> aim 03171 ->
+   status = 0015006 the WTTL, next = 0015004 the WTHD) - and POLLS THE
+   TICKET CELL: 0015004 = 000001 read 1,253,910 times (the boot-park mark;
+   the hot phase and the watchdog's cold phase = one loop family; the
+   release = the clock tick preempting, not a completion).  THE DEADLOCK,
+   FULLY NAMED: the walk waits for the ticket (0015004 != 1); the ticket's
+   author (the ask-cycle's exit enqueue, pc 12044/12050) runs AFTER the
+   walk.  ONE JAM, TWO SYMPTOMS: the 30.5M poll + the SHOW CON hang (the
+   console task = the second victim - its output buffer "for node ...
+   DEACB ..." hangs mid-print in the corpse's parity-marked PA 0o353340,
+   its query waiting on the same SCS layer).  THE CURE: complete the FW's
+   own enqueue's missing half - post the SAME head value as the queue#0
+   TICKET (the pc 12044/12050 idiom: WTTL first, then WTHD).  The parked
+   SCS processor (waiting since boot, woken by our rings but finding only
+   the bare mark) finally gets a ticket WITH WORK: the DRR backlog's head.
+   Receipts: the A417 lane flips (off=15004 = 0065xx), the SCS processor
+   wakes (the 0015004 reads != 1, the walk released), the FIRST 266xx
+   CIMSTARTCB, the HSC's STACK, the VMS's <== STACK src: 2, and the SHOW
+   CON completing.  FAILURE MODES (pre-declared): the DQE-shape choke (the
+   consumer's walk on a DQE-shaped record = the 405 class) -> the
+   blank-record fallback; the value-blind poll; the walk-claim re-scrub
+   (the corpse's 015000-family = ALL 031463 - the diagnostic re-scrubbed
+   the family post-poll); the two-consumer race.  THE A345 IDIOM. */
+/* A473 (gen-415): THE TICKET'S SHAPE - the two channels, two grammars.
+   The 414 crash = the dig's pre-declared failure mode #1, exactly: the
+   ring order swap (A472) let the vec-120 take-path handler run for the
+   first time on an A470 head ticket - and the take-path FIELD-WALKS its
+   ticket's record (10222 take -> 10310 aim -> 10320 process the +0o50
+   next-hop -> 10370 secondary), so the DQE-shaped ticket walked its LOF
+   (060077) as a window offset: ODD-ABORT va=260077 pc=10430 r5=060077 -
+   THE 405 CLASS, precisely.  In 410/411 the failed ring gate meant the
+   take-path never ran on head tickets (the ask-cycle's safe status-read
+   path handled everything); the swap exposed it.  THE GRAMMAR: the two
+   channels have two grammars - the DRR waiter word (0144440, the A469
+   head post) feeds the ask-cycle's CHAIN-STATUS walk (safe on DQEs: the
+   411-proven node-by-node drain); the queue#0 ticket (0015004) feeds the
+   FIELD-WALKING take-path, whose tickets must be BLANK-SHAPED (the
+   402-exemplar form: the 007774 pool record, every walk-field zero).
+   THE FIX: the queue#0 ticket carries the BLANK (the A464 form), the
+   head stays on the DRR channel.  The SCS processor wakes to a
+   well-formed ticket, runs its exemplar cycle (read -> clear -> work ->
+   re-park), and the DRR backlog drains through the A469 channel it was
+   built for. */
+/* A474 (gen-416): THE WTTL IS THE WALK'S STATUS CELL - the 415 hang named.
+   The film's tail: pc 116652/116706/116716 (the ask-cycle's diverge family)
+   polling CM 0015007 = 007774 — OUR A470 WTTL WRITE — through window 03201:
+   the uniform chain law reads the response-lane node's STATUS at aim<<2+
+   0o42 = 0015006/7 (the WTTL), and our ticket sat in the status slot: the
+   walk saw "work pending at this node" and spun on a cell nothing clears
+   (the consume cycle clears the WTHD, never the WTTL; the WTTL was 000000
+   before our write — the 412 receipt's pre-values).  THE PC 12044/12050
+   IDIOM'S WTTL HALF = THE FW'S OWN APPEND TAIL-UPDATE (its enqueue adds to
+   queues with existing items) — our post is a SINGLE ticket; writing the
+   tail POLLUTED the status cell the walk reads.  THE FIX: post the WTHD
+   only (the A464 blank already covers the gated case; A470 keeps the
+   unconditional WTHD write for the non-blank-pool case), the WTTL stays
+   000000, the walk's status reads clean and proceeds. */
+sim_debug (DBG_TRC, &kh_dev, "A470: queue#0 ticket - 0015004: %06o -> 007774 (the blank - the take-path's shape; the WTTL stays the walk's status cell)\n",
+    GETW (015004));
+hsc_WrMemW (CMEMBASE + 015004, 007774);                 /* then WTHD - the SCS processor's trigger */
+hsc_cch_inval (CMEMBASE + 015004);
+
+/* A475 (gen-417): THE CONSUME-SIDE TAIL ASSIST - the kg_get grammar ported.
+   Dig-scs addendum-10 decoded the 416 loop cycle-exact (~24 counts): 116604
+   reads the WTHD = 1 (the consumer's re-park), the seven-pc status chain
+   reads the WTTL = 007774, the extraction copies the WTHD's value into the
+   status cell (the store-backs at 116640/116716 INTERLEAVED inside the
+   chain) and re-reads its own write-back.  THE EXIT = the status cell reads
+   0: when the next = 0 (the chain drained), the extraction stores 0 and the
+   walk proceeds.  Q2 SEALED THE DIVERGENCE: the FW's consume never touches
+   the tail (the 10222-family writes only the WTHD; no FW pc writes 0015006
+   except the walk's store-backs) — OUR kg_get ZEROES THE TAIL WHEN THE LAST
+   ITEM LEAVES, and the walk's loop exit requires exactly that zero.  THE
+   ASSIST: zero the WTTL at our post point (the tail-maintenance the FW's
+   consume omits).  THE PRE-DECLARED SHARPEST FAILURE: the store-back race —
+   the walk spins in its clock-ISR context re-planting per iteration; the
+   assist fires per delivery — if the film shows the WTTL re-planted before
+   the walk's next status read, the assist loses the race and the fallback =
+   the walk-terminating ticket shape (the dig's next probe).  THE A345
+   IDIOM; the witness line carries the pre-value. */
+sim_debug (DBG_TRC, &kh_dev, "A475: consume-side tail assist - 0015006: %06o -> 000000 (the kg_get tail-maintenance grammar)\n",
+    GETW (015006));
+hsc_WrMemW (CMEMBASE + 015006, 0);
+hsc_cch_inval (CMEMBASE + 015006);
+
+/* A477 (gen-419): THE STATUS BYTE - the walk's own request, answered.
+   Dig-scs addendum-12: the corpse's own disassembly IS the grammar - the
+   free-running walk polls `CMPB 43(R1),#3` (the sim's PC print at park:
+   "PC: 116706 (CMPB 43(R1),#3)") - waiting for EXACTLY 3 in EXACTLY the
+   byte lane at CM 0144443 (the DRR node's status byte = the WTTL's high
+   byte) - and that byte = 000000 since our A461 clear: THE WALK HAS BEEN
+   EVALUATING 0 != 3 SINCE GEN-411.  TWO wake machines exist: the walk
+   (the free-running poll, condition = 3) and the walker (the one-sweep,
+   condition = the +2 byte == 0 - whose wake path is planted elsewhere,
+   undecodable from the static).  Machine 1's condition is nameable, so
+   machine 1 is the one we answer: the byte = 3, written in the byte lane
+   the FW reads.  RECEIPTS: the A477 print -> the CMPB MATCHES -> the
+   walk's proceed (the corpse's BEQ path - the film names the shape: the
+   dequeue's breath, the fork's dispatch, or the exit path) -> the head
+   advance -> "About to send START" -> the first 266xx (CIMSTARTCB) ->
+   the STACK -> the VMS's <== STACK src: 2.  FAILURE MODES (pre-declared):
+   the byte's FW-semantics could be a different state than "condition met"
+   (THE PROCEED'S SHAPE ARBITRATES); the walk-claim re-scrub racing the
+   byte write; the stale register input; THE PER-NODE ITERATION (the
+   walk's proceed = the next node's poll = the next byte <- 3 - the
+   ladder's loop, the film's to close).  THE A345 IDIOM, BYTE LANE. */
+sim_debug (DBG_TRC, &kh_dev, "A477: status byte - 0144443: %03o -> 003 (the walk's own request, CMPB 43(R1),#3)\n",
+    hsc_RdMemB (CMEMBASE + 0144443) & 0377);
+hsc_WrMemB (CMEMBASE + 0144443, 3);
+hsc_cch_inval (CMEMBASE + 0144443);
+
+/* A478 (gen-420): THE CLAIMED TEST CELL RESTORED - the walk-claim re-scrub's
+   casualty.  Dig-scs addendum-13: the corpse parks at a FILE-SYNCED
+   instruction (exec_full.bin[11412] = 101407 = BLOS +7 -> 11432 exactly):
+   the consume's test = 11406: CMP @(R1),#1 (the WTHD via the LCK-read),
+   11412: BLOS 11432 = the LOCK PROTOCOL's retry (the LCK-clobber's 100000
+   = -32768 signed = the retry; the fall-through at 11414 = the consume's
+   proceed).  THE CORPSE'S CELLS: 015034 AND 015006 = BOTH 031463 — THE
+   WALK-CLAIM RE-SCRUB (the diagnostic's memory pattern) HAS CLAIMED THE
+   CONSUME'S OWN TEST CELLS: the consume spins on the claimed value (13043
+   signed >= 1 -> the fall-through looping on the CMP forever, reading
+   claimed garbage as a response).  THE CURE: restore the claimed cell to
+   its rest value (1 = the re-park mark — the state the consume's CMP
+   grammar tests for; the kg_get/rest grammar).  RECEIPTS: the A478 print
+   -> the consume's fall-through proceeds with a clean cell -> the
+   walk/consume pair unjams -> the SCS layer's proceed -> "About to send
+   START" -> the first 266xx (CIMSTARTCB) -> the STACK.  FAILURE MODES
+   (pre-declared): THE WALK-CLAIM RE-SCRUB RACING THE A478 WRITE (the
+   retry = the per-delivery cadence — if the scrub re-claims, the
+   claimed-cell WRITER gets its own decode: who scrubs, when, and why the
+   diagnostic's pattern re-fills live queue cells); the stale-response
+   processing (the queued DQEs = the 410-415-era STARTs — the VMS's PPD
+   lane arbitrates); the DEMON's possible second handshake (the PRKSTI
+   layer — the port dependency UNNAMED, the isolated-boot falsifiable
+   staged).  THE A345 IDIOM; the witness carries the pre-value. */
+sim_debug (DBG_TRC, &kh_dev, "A478: claimed test cell restored - 015034: %06o -> 000001 (the walk-claim re-scrub's casualty, the rest state)\n",
+    GETW (015034));
+hsc_WrMemW (CMEMBASE + 015034, 1);
+hsc_cch_inval (CMEMBASE + 015034);
 cq = GETP (hm + 004);                                   /* A201: return the DQE to the home
                                                            queue its own HM_CQ (+4) names -
                                                            the FW posted 031107 there, which
@@ -1608,6 +2085,34 @@ else if (opc == 4) {                                    /* just allocate buffers
         kg_route_frb (&kh_unit, kh, frb, TRUE);
         }
     }
+else if (opc == 015) {                                  /* A479: THE RESPONSE CLASS - the KMON's
+                                                           SHOW ALL query's response (gen-421, dig-scs
+                                                           addendum-14).  The A214 dump caught the
+                                                           FW's FIRST-EVER response to a console
+                                                           query: the frb = all zeros (no forward
+                                                           data), the rte = the FW's state tokens
+                                                           (rte+0 = 006577 a DQE descriptor, rte+2 =
+                                                           100000 the arm token, rte+4/6 = the
+                                                           self-test patterns, rte+10 = 144570 a DRR-
+                                                           family CM address, rte+12 = 033207 = THE
+                                                           COMPLETION DESCRIPTOR -> GETP = the fork-
+                                                           block region, rte+16 = 152104).  THE
+                                                           CLASS = LEGITIMATE FW MAIL (the query's
+                                                           response - the FW answered the KMON and
+                                                           our route table predates it).  THE HONEST
+                                                           FIRST CUT: set the completion queue (the
+                                                           rte's own descriptor) - the caller's
+                                                           completion machinery delivers; the display
+                                                           decode = the honest extension when the OMF
+                                                           grammar decodes (the A471 lesson: ring +
+                                                           delivery first, display later).  THE A214
+                                                           DUMP STAYS for the genuinely-unknown
+                                                           classes. */
+    *cq = GETP (rte + 012);                             /* the completion queue = the rte's descriptor */
+    sim_debug (DBG_TRC, &kh_dev,
+        "A479: response class 015 routed - frb=%06o rte=%06o *cq=%06o\n",
+        frb, rte, *cq);
+    }
 else {
     /* A214 RETIRED (sweep): the gen-80 anatomy dump - spent; the
        evidence lives in the ledger and the gen-80 log. */
@@ -1993,31 +2498,43 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
         }
 
     extern int32 hsc_preinit;                           /* hsc70_pio.c: 1 until the A415 enable */
-    if ((opc != 060000) && !((rsc >= 0103000) && (rsc < 0107777))) {
-        /* A438: THE COMMAND-CLASS BYPASS (gen-363, dig-12).  The FW's own
-           command asks (opc 060000, the maintenance/VC streams) stage their
-           HMs at 0321xx = OUTSIDE the staging band, and the address-only
-           form of this filter killed the modern idle film's sole ask (DBG
-           60694010: "A425: non-staging record 032140 dropped") - the missing
-           completion that starved the asker into the 8s 007005.  The command
-           class = the FW's direct mail (the opcode IS the grammar; the era
-           served 160/160 and idled healthy 647s; the modern served 0/1 and
-           died at 181s - dig-12's divergence table, edge 5). */
-        /* A425: THE DOOR FILTER (gen-362l).  The gen-362k film: the 2WK door's
-           queue carried a pointer-carrying record whose first word = 017720 =
-           the DW of CM byte 075100 = THE INIPIO INIT-TEST REGION (the fill and
-           complement pcs 34054-34272 walked it through INIPIO's own window).
-           The module's dequeue followed the pointer and published a test
-           region's DW as a window ID - the CIMGR's connection grammar rejected
-           it (bugcheck 7013, "inconsistent connection state").  THE HONEST
-           FILTER: the module processes STAGING-REGION records only (CM
-           0103000-0107777, the dig-6 grammar); anything else on the door
-           queues = logged and dropped - the adapter does not process furniture
-           from rooms the FW's init machinery owns. */
+    if ((opc != 060000) && ((GETW (rsc + 010) & 000017) != 0012)) {
+        /* A471: THE FILTER'S FINAL FORM - CLASS GRAMMAR; THE SCAFFOLD ENDS
+           (gen-413, dig-scs addendum-8).  THE THIRD STRIKE DECODED: the 412
+           hang = the FW's check (pc 11352, file-synced TAS-locked retry,
+           exec_full.bin[11352] = MOV (R1),R0) spinning 5,364,759x on the
+           armed cell 015034 = 100000 (pc 12060's lock-class token), waiting
+           for the processing of record 0112360 - WHICH THE BAND FILTER
+           DROPPED.  THE RECORD'S IDENTITY (the frozen corpse, both examine
+           forms): HM$LNK = 0 (the enqueue's zero, the pc 11760 idiom),
+           HM$CQ(+4) = 003207 = the response lane's descriptor, HM$LOF(+0o10)
+           = 034012 = SEND-DATAGRAM PATH A, LENGTH 10 - THE EXACT FIELD SET
+           OF THE FW'S OWN HM BUILDER (the 402-era ELOG walk's builder).  THE
+           FW WAS ASKING THE PORT TO SEND A DATAGRAM - the port's core mail,
+           eaten by an address-band filter.  THREE STRIKES: gen-362l's
+           075100 origin, dig-12's 0321xx asks, this.  THE FINAL FORM: the
+           pass test = the record's CLASS (HM$LOF & 074000 == 034000, the
+           send class) or the command class (opc 060000, dig-12) - the
+           staging-band clause RETIRED.  THE STRIKE-1 HAZARD (pointer-
+           following of unknown records -> the 075100 test-region DW
+           published as a window ID -> bugcheck 7013) STAYS DEAD without any
+           address clause: the else path = THE A208G DUMP-AND-CONTINUE -
+           print the full HMB, never follow, never drop into the void (a
+           dropped record's completion never comes; the asker spins - THE
+           412 LESSON).  Bonus find banked: the two examine forms' divergence
+           on 0112360 (E -p = 000000 the CPU/cache path; EX -P = 100000 raw
+           storage) = A LIVE LCK-CLASS CLOBBER - the hsc_mem.c:1221 invisible
+           write without cache invalidation, the exact hazard that comment
+           names - the pre-existing divergence, now witnessed on a corpse. */
+        int i;
         sim_debug (DBG_TRC, &kh_dev,
-            "A425: non-staging record %06o dropped (the door filter - not the module's mail)\n",
-            rsc);
-        continue;                                       /* the door's next record */
+            "A471: non-mail record %06o (LOF %06o, len %06o) - dump-and-continue:\n",
+            rsc, GETW (rsc + 010), GETW (rsc + 010) & 000017);
+        for (i = 0; i < 16; i += 4)
+            sim_debug (DBG_TRC, &kh_dev, "  %06o+%02o: %06o %06o %06o %06o\n", rsc, i,
+                GETW (rsc + i), GETW (rsc + i + 2),
+                GETW (rsc + i + 4), GETW (rsc + i + 6));
+        continue;                                       /* the door's next record - never follow, never void */
         }
     if (opc == 060000 && cq && !hsc_preinit) {
         /* A438: THE ERA'S COMPLETION for the command class (gen-363) - the
@@ -2360,6 +2877,8 @@ if (hsc_preinit && (kh_dib.cma != 0))
 else
     sim_activate_abs (uptr, KH_SVC_TICK);            /* the card-proper cadence */
 }
+
+kh_announce_check ();                                /* A460: the port's identify cycle - post re-arm, the always-run zone (the A384 lesson) */
 
 /* A389 (gen-331): THE PATH-STATUS MAIL DELIVERY - the window contract,
    written by the patient.  The gen-330 film + the CIMGR static (VA
@@ -2919,6 +3438,7 @@ int_vec[7][INT_V_KCI] = 0000134;                      /* A160b: the port's voice
                                                            The FW rings us via EMT 60; we ring it back
                                                            here when CI work arrives */
 kh_rstnode = 0;
+kh_ann_on = 0;                                        /* A460: reset stops the announcer */
 for (int i = 0; i < CI_MAX_NODES; i++) {
     kh_req[i] = 0;
     kh_vcf[i] = 0;
