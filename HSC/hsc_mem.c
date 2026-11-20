@@ -1240,6 +1240,20 @@ if (ADDR_IS_CMEM (pa)) {
         else if (PCSR & PCSR_LCK) {                     /* lock cycle */
             CCYCLE = 04;
             WrxMemW (CM, pa, 0100000);                  /* indicate locked */
+            hsc_cch_inval (pa);                         /* A385v2 (gen-434): THE A345 IDIOM COMPLETED
+               (the raw-write sweep's rank 1).  The lock write IS a bus
+               write - "ANY bus write kills the affected line" (the A441
+               law's own words) - and the FW-CPU's reads = CACHED, so the
+               transient 0100000 that hardware shows was invisible here;
+               this comment's own admission said it: "storage and the
+               FW's cached view could legally diverge between builds."
+               The 433 census: x4042 fires targeting the FW's OWN dequeue
+               machinery (CM 015034 x2759 = the SETSHO walk's cell,
+               015050 x911, 144410 x175 = the 2WK door, 015004 x40 = the
+               RSPQ waiter cell).  THE FALSIFIABLE: the dequeue orderings
+               move (the cached view now shows the transient hardware
+               shows) or the class = exonerated-for-these-cells (the 8KB
+               cache's eviction ate every window). */
             /* A385 (gen-325): THE INVISIBLE-WRITE LEDGER.  The lock
                clobber is the one CM write class with NO film line
                (direct WrxMemW: no CWIN, no KGWW note, no cache
@@ -1376,6 +1390,7 @@ if (ADDR_IS_CMEM (pa)) {
         else if (PCSR & PCSR_LCK) {                     /* lock cycle */
             CCYCLE = 04;
             WrxMemW (CM, pa, 0100000);                  /* indicate locked */
+            hsc_cch_inval (pa);                         /* A385v2 (gen-434): the A345 idiom (the sweep's rank 1, wr arm) */
             sim_debug (KG_DBG_TRC, &kh_dev,             /* A385: the invisible-
                                                            write ledger (wr) */
                 "A385: lock clobber (wr) pa=%o pc=%o\n",
@@ -1666,6 +1681,7 @@ if (ADDR_IS_CMEM (pa)) {
     else if (PCSR & PCSR_LCK) {                         /* lock cycle */
         CCYCLE = 04;
         WrxMemW (CM, pa, 0100000);                      /* indicate locked */
+        hsc_cch_inval (pa);                             /* A385v2 (gen-434): the A345 idiom (the sweep's rank 1, brd arm) */
         sim_debug (KG_DBG_TRC, &kh_dev,                 /* A385 (brd) */
             "A385: lock clobber (brd) pa=%o pc=%o\n",
             pa, (uint16) inst_pc);
@@ -1954,6 +1970,7 @@ if (ADDR_IS_CMEM (pa)) {
     else if (PCSR & PCSR_LCK) {                         /* lock cycle */
         CCYCLE = 04;
         WrxMemW (CM, pa, 0100000);                      /* indicate locked */
+        hsc_cch_inval (pa);                             /* A385v2 (gen-434): the A345 idiom (the sweep's rank 1, bwr arm) */
         sim_debug (KG_DBG_TRC, &kh_dev,                 /* A385 (bwr) */
             "A385: lock clobber (bwr) pa=%o pc=%o\n",
             pa, (uint16) inst_pc);

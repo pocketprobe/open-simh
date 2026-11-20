@@ -2200,19 +2200,70 @@ else if (opc == 015) {                                  /* A479: THE RESPONSE CL
                                                            block region, rte+16 = 152104).  THE
                                                            CLASS = LEGITIMATE FW MAIL (the query's
                                                            response - the FW answered the KMON and
-                                                           our route table predates it).  THE HONEST
-                                                           FIRST CUT: set the completion queue (the
-                                                           rte's own descriptor) - the caller's
-                                                           completion machinery delivers; the display
-                                                           decode = the honest extension when the OMF
-                                                           grammar decodes (the A471 lesson: ring +
-                                                           delivery first, display later).  THE A214
-                                                           DUMP STAYS for the genuinely-unknown
-                                                           classes. */
-    *cq = GETP (rte + 012);                             /* the completion queue = the rte's descriptor */
-    sim_debug (DBG_TRC, &kh_dev,
-        "A479: response class 015 routed - frb=%06o rte=%06o *cq=%06o\n",
-        frb, rte, *cq);
+                                                           our route table predates it).
+                                                           A479v2 (gen-433): THE DESCRIPTOR = NOT
+                                                           ALWAYS THERE.  The 432 film's sole class-015
+                                                           response carried rte = 000000, so
+                                                           GETP (rte + 012) read the CM 012 control-
+                                                           area cell and delivered to the 155034
+                                                           stub - a well nobody waits on.  THE CHAIN
+                                                           (count-exact, the 432 film + the corpse):
+                                                           the walk staged SRVC = 003207 into CM
+                                                           015000 (pc 13200, DBG 52321470 - the sole
+                                                           003207 staging; the SRVC = the pointer to
+                                                           QUEUE 1 = 015034 = the buffer family, the
+                                                           SETSHO data-collection CBs' own pool per
+                                                           the A181 queue-family decode), inserted the
+                                                           mark 034012, the vec-120 pump took it,
+                                                           read the request cell CM 160050 EMPTY
+                                                           (DBG 52321498, the cell's whole-film
+                                                           biography = 3 events), re-parked
+                                                           (15004 = 1), and the waiter slept forever:
+                                                           the corpse = 15000 = 003207 + 15004 =
+                                                           000001, every later SHOW ALL failed at the
+                                                           door, and SETSHO.UTL printed its own
+                                                           "Insufficient resources" (0xb7f8, not the
+                                                           exec's string) with zero sections.  THE
+                                                           FIX = the A181 contract, the code's OWN
+                                                           proven form (the wake-pair grammar =
+                                                           film-sealed; "the FW's parked task wakes",
+                                                           hsc_kh.c's A181/A208h receipt): the
+                                                           completion queue = 015000 = THE COMMAND/
+                                                           RESPONSE lane = the RSPQ the SERVER-module
+                                                           watchdog polls (head 015000 / wthd 015004,
+                                                           the attention line = the RSPQ-nonempty
+                                                           LEVEL per CI PA 8.2.2).  The descriptor
+                                                           class stays for a real rte (the A214-era
+                                                           form).  THE FALSIFIABLE (pre-declared both
+                                                           ways): POSITIVE = the walk wakes, the
+                                                           sections print, the second SHOW ALL stages
+                                                           again (a second 003207 write), ILMEMY
+                                                           either completes or shows test writes;
+                                                           NEGATIVE = the response lands in 015000
+                                                           but the walk never wakes = the waiter is
+                                                           NOT on queue 0 (the A181 mapping wrong for
+                                                           the KMON query - dig the fork-bell phase
+                                                           at KMON VA 013242); or the RSPQ insert
+                                                           crashes the pump (the mid-EMT class) = the
+                                                           insert rides the A255 deferred-breath
+                                                           idiom; or the sections print but a LATER
+                                                           section starves = the walk = multi-service
+                                                           (the SRVC chain 003206 -> 003207) = extend
+                                                           the A479 grammar per-route. */
+    if (rte != 0) {                                     /* the A214-era descriptor class: the FW's own
+                                                           completion descriptor (the gen-421 form, kept) */
+        *cq = GETP (rte + 012);                         /* the completion queue = the rte's descriptor */
+        sim_debug (DBG_TRC, &kh_dev,
+            "A479: response class 015 routed - frb=%06o rte=%06o *cq=%06o\n",
+            frb, rte, *cq);
+        }
+    else {                                              /* the descriptor = absent: the A181 response
+                                                           lane = the well the walk's waiter watches */
+        *cq = 015000;
+        sim_debug (DBG_TRC, &kh_dev,
+            "A479v2: response class 015 -> A181 response lane 015000 - frb=%06o rte=%06o\n",
+            frb, rte);
+        }
     }
 else {
     /* A214 RETIRED (sweep): the gen-80 anatomy dump - spent; the
@@ -3019,6 +3070,8 @@ if (!hsc_preinit && (kh_dib.cma != 0) && (hsc_ki_answer == 1)) {
     if (!(PCSR & (PCSR_LCK | PCSR_CIE | PCSR_NMA)) &&
         (hsc_rawwin_rd (mailpa) == 0177777)) {
         hsc_WrMemW (mailpa, hsc_ki_answer);          /* the bus-visible delivery */
+        hsc_cch_inval (mailpa);                      /* A385v2-sweep (gen-434): the A345 idiom completed
+                                                        (the sweep's rank 4 one-shot, dormant in 433) */
         sim_debug (DBG_TRC, &kh_dev,
             "A389: path-status mail delivered pa=%o = %o\n",
             mailpa, hsc_ki_answer);
@@ -3084,6 +3137,8 @@ if (!hsc_preinit && (kh_dib.cma != 0)) {
     if (!(PCSR & (PCSR_LCK | PCSR_CIE | PCSR_NMA)) &&
         ((cur == 0) || (cur == 031463) || (cur == 0146314))) {
         hsc_WrMemW (terpa, 074017);                  /* the checksum/identity/terminator */
+        hsc_cch_inval (terpa);                       /* A385v2-sweep (gen-434): the A345 idiom completed
+                                                        (the sweep's rank 2 one-shot, latent) */
         sim_debug (DBG_TRC, &kh_dev,
             "A410: terminator/identity presented pa=%o = 74017 (was %o)\n",
             terpa, cur);

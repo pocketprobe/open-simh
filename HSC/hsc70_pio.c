@@ -1244,6 +1244,9 @@ else {
 if ((pa == CMEMBASE + 036750) &&
     (hsc_RdMemW (pa) == 0)) {
     hsc_WrMemW (pa, 0100000);
+    hsc_cch_inval (pa);                             /* A385v2-sweep (gen-434): the A345 idiom completed
+                                                       (the sweep's rank 3 one-shot: the restore write
+                                                       rode in AFTER the A445 inval covered the first) */
     sim_debug (DBG_CWIN, &pio_dev,
         "A193b: report-cell idle restore (036750 <- 0100000)\n");
     }
