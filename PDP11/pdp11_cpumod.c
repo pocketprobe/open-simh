@@ -1421,6 +1421,27 @@ t_stat sys_reset (DEVICE *dptr)
 {
 int32 i;
 
+/* A483 (gen-428): THE CACHE'S RESET-BOUNDARY CLEAR - the manual's law
+   completed.  The manual's Table 9-1 (tm.txt ~26880): "This register [the
+   CCR] is cleared on power up or by a console start. IT IS NOT AFFECTED BY
+   A RESET INSTRUCTION." - the CCR survives the reset BY DESIGN (the CCR = 0
+   below = the register's clear, manual-faithful), BUT THE CACHE ARRAYS
+   (hsc_cch_ctl = static) DID NOT CLEAR - the 425 run's A482 write sat
+   cached, the 426 boot's read served the stale line ("the cache ghost" =
+   the examine-divergence class, dig-scs addendum-20), and addendum-21's
+   decode: the CCR<8> write handler (pdp11_cpumod.c:909) = hsc_cache_flush's
+   CALLER (the flush = the CCR<8>'s implementation) - the cache arrays'
+   clear at the sys_reset boundary = THE MANUAL'S LAW'S MISSING HALF (the
+   reset-state audit's newest citizens: the cache arrays - Dana's known
+   issue: "our enable latches have no disable during a reset/reboot" = THE
+   CLASS'S CACHE MEMBER).  The hsc_cache_flush = the whole-cache invalid
+   (the CCR<8> form, hsc_mem.c:418) - the reset-boundary's own instrument.
+   THE GUARD: pdp11_cpumod.c = the SHARED file (all the PDP11 sims build
+   it) - the hsc_cache_flush = the HSC-only symbol (hsc_mem.c, the -DHSC
+   builds only) - the call = guarded. */
+#if defined (HSC)
+    hsc_cache_flush ();                                 /* the cache arrays join the CCR at the reset boundary */
+#endif
 CCR = 0;
 HITMISS = 0;
 CPUERR = 0;

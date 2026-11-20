@@ -1616,6 +1616,85 @@ sim_debug (DBG_TRC, &kh_dev, "A478: claimed test cell restored - 015034: %06o ->
     GETW (015034));
 hsc_WrMemW (CMEMBASE + 015034, 1);
 hsc_cch_inval (CMEMBASE + 015034);
+
+/* A482v2 (gen-427): THE REGISTRATION'S THIRD STEP, COMPOSED - the cache
+   flush + the insertion + the sentinel.  Dig-scs addendum-20 python-settled
+   THREE things: (a) THE PM PA = THE BYTE FORM (the M[pa>>1] array; the
+   original A482's pa = 026312 = the scan table's NINETEENTH SLOT =
+   CORRECT ALL ALONG - the coordinator's word-form claims = the hand-octal
+   errors, owned); (b) THE CACHE GHOST = THE NAMED ROOT: hsc_cache_flush()
+   EXISTS at hsc_mem.c:418 (the whole-cache invalid, the CCR<8> form) AND
+   THE GREP FOR CALLERS = ZERO - the function defined, never called; the
+   cache arrays = static, never reset; THE 425 RUN'S A482 WRITE = the
+   cached line, the 426 BOOT'S READ = the stale line served (the gate read
+   "already registered" from a previous life) - THE RESET-STATE AUDIT'S
+   NEWEST CITIZENS = THE CACHE ARRAYS; (c) THE 425 CLOBBER = MOOT (the
+   boundary sentinel's replacement = the only 425 write's casualty).  THE
+   RECOVERY NOTE OWNED: the A482/A483 blocks were lost to a truncated
+   in-place rewrite (the python wb-open hazard - the file restored from
+   15db9f43, the composed form re-applied via the Edit tool).
+   THE COMPOSED FORM (all idempotent per delivery):
+   (1) hsc_cache_flush() - the cache's boot = the clean (the 425 stale
+   flushed; the FW's view = the storage's);
+   (2) hsc_WrMemW(026310, 031110) - THE INSERTION: the DRR's descriptor
+   = the scan table's LAST SLOT (inside the boundary - the addendum-19's
+   honest form);
+   (3) hsc_WrMemW(026312, 011771) - the boundary's sentinel RESTORED.
+   THE FULL PATH (hsc_WrMemW) = THE CACHE-PROOF FORM (the A441 law: the
+   bus write kills/merges the line - the FW's view updated through the
+   model).  RECEIPTS: the A482v2 print per delivery -> the idle's
+   fork-scan walks the DRR's block INSIDE the boundary (the scan's OWN
+   pcs named by the film - not the stale-pc forms) -> THE FORK'S
+   DISPATCH = THE SCAN'S VERDICT (the DRR waiter word != 0 = the
+   condition met since gen-411) -> the fork's service pcs fire (the
+   first execution) -> THE DEQUEUE'S BREATH (0144434 <- the next) -> the
+   BMB reads -> "About to send START" -> THE FIRST 266xx -> the STACK ->
+   the VMS's <== STACK src: 2.  FAILURE MODES (pre-declared): the cache
+   flush's TIMING (the per-delivery flush = the thrash question - the
+   film's); the scan's per-entry grammar (the 015xxx-class-only skip);
+   the queue#17's exchange (the last slot's prior entry); the insertion
+   racing the scan's cursor; the stale STARTs the dequeue processes. */
+/* A483 (gen-428): THE ITEM SLOT - the engine's dispatch token, placed.
+   Dig-scs addendum-21 (the FRESH dig's decode — the addendum-18 model
+   CORRECTED): the 111440-band = RUNTIME-PLANTED code = THE DEMON ITEM-WAIT
+   ENGINE (the predecessor's own gen-365/366 decode, the gen-424 pass
+   missed it) — NOT the fork-scan.  THE ENGINE'S PARTS (the corpse's live
+   EX -M -V sweep): the world-counter windows (the snapshot at 111440, the
+   delta vs PM 26026, CMP R1,#74 — THE 412 CORPSE'S TEST = the engine's
+   window check!), the wake cell (BITB #100,@#140015 -> PM 24015), THE
+   ITEM SLOT (PM 26274), the budget (PM 24014), the timeout report (the
+   111652 path = THE PRKSTI "COMPLETION OVERDUE" PRINTS = the engine's
+   timeout!).  THE DISPATCHER IS ALIVE: pc 12266 advances the service pc
+   122120->122444->122554 (THREE STAGE-ARMS!), the dispatcher cycling the
+   run-queue (PM 133742) ~1700x.  THE WALL NAMED: THE ITEM SLOT (PM 26274)
+   HOLDS THE BOOT'S STALE MICRODIAGNOSTIC ITEM (03242, posted DBG 2.5M!)
+   whose base cell CM 015210 reads 0 = the no-op -> the timeout -> THE
+   KMON'S "INSUFFICIENT RESOURCES" = THE ENGINE'S TIMEOUT VERDICT, NOT A
+   POOL ALLOCATION (the addendum-21's Q3 — the A481 restored the wrong
+   cell, the A480's band keying conflated them).  THE CURE = ONE WRITE:
+   PM 026274 <- 031110 (THE DRR'S OWN WAITER-CELL DESCRIPTOR) — whose
+   base = CM 0144440 = OUR A469 HEAD-POST != 0 = THE WORK TOKEN — THE
+   ENGINE'S NEXT DISPATCH BECOMES THE DRR FORK'S.  THE A482v2's writes =
+   RETIRED (the wrong model's cure — the scan table = the park table, not
+   the fork-scan's set); THE FLUSH = MOVED TO SYS_RESET (the boundary =
+   the honest — the A483's sys_reset form, pdp11_cpumod.c, the #if
+   defined(HSC) guard).  THE A478/A481's restores = KEPT (the consume's
+   test cells = the standing grammar).  RECEIPTS: the A483 print ->
+   THE ENGINE'S NEXT DISPATCH = THE DRR FORK'S (the film: the service
+   stage-arms' advance on the DRR's item) -> the dequeue's breath (0144434
+   <- the next) -> the BMB reads -> "About to send START" -> THE FIRST
+   266xx -> the STACK -> the VMS's <== STACK src: 2.  FAILURE MODES
+   (pre-declared): the handler's !=0 path = never filmed (the fallback
+   token = 000002, the addendum-21's); the stale STARTs the dequeue
+   processes (the VMS's PPD lane arbitrates); the DEMON's microdiagnostic
+   item = displaced (the boot's Test 01 = the warning's subject — the
+   DEMON's completion = the second handshake's question).  THE A345 IDIOM;
+   the witness carries the pre-value. */
+sim_debug (KG_DBG_TRC, &kh_dev,
+    "A483: the item slot - PM 026274: %06o -> 031110 (the DRR's waiter-cell descriptor, the work token)\n",
+    GETW (026274));
+hsc_WrMemW (026274, 031110);                            /* the item slot <- the DRR's descriptor */
+hsc_cch_inval (026274);
 cq = GETP (hm + 004);                                   /* A201: return the DQE to the home
                                                            queue its own HM_CQ (+4) names -
                                                            the FW posted 031107 there, which
