@@ -1677,6 +1677,95 @@ if (ADDR_IS_CMEM (pa)) {
     if (sim_log)
         sim_debug (DBG_MEMTRC, &pio_dev, "CMEM wr (%s): %07o = %06o at %o\n", cycles[CCYCLE >> 1], pa, data, (uint16)inst_pc);
     a305_note (pa, data, 1, cycles[CCYCLE >> 1], 2);
+    if (CCYCLE == 01 &&                                 /* A484 (gen-429): THE INSERT BELL - the real-store
+                                                           class only (the CIE class = the FW's own bell -
+                                                           the arm above already rings the mask bits; the
+                                                           LCK class stores 0100000; the NMA class stores
+                                                           nothing).  Dig-scs report3's verdict: the SHOW's
+                                                           build fork stages its own bell payload (CM 015000
+                                                           <- 3207, the mask) and inserts the request
+                                                           (015004 <- the token), but its bell phase (013242)
+                                                           is parked by the park primitive (PM 0406572 <-
+                                                           151252 at pc 12054, film 14272860) before it can
+                                                           ring; the pump (the vec-120 ISR at VA 10222-10450,
+                                                           corpse-decoded file-synced: polls the WTHD through
+                                                           VA 165004, walks token<<2, ACKs the door bit 15,
+                                                           re-parks WTHD <- 1) sleeps on CB4 (INT_V_CB4 = 21,
+                                                           IPL_CB4 = 4, VEC_CB4 = 0120 - the film's
+                                                           "A208b: take lvl 4 bit 21 -> vec 120": 25 takes =
+                                                           our A462 rings x23 + the FW's own CIE doorbell x1
+                                                           + the boot twin); the A462's ring gate
+                                                           (GETW (015004) == 1) is falsified by the insert
+                                                           itself (054012 != 1) - A CATCH-22, NOT A CACHE
+                                                           GHOST.  THE FW'S OWN LAW (the primitive's fast
+                                                           path, corpse EX -M -V 12116-12132:
+                                                           "12122: BIS #2,@#170040" + "12130: MOV (SP)+,(R1)"
+                                                           = the payload written UNDER CIE, whose low bits
+                                                           select the CB lines - the CIE arm above lands no
+                                                           array data).  THE PORT COMPLETES THE FW'S OWN
+                                                           ENQUEUE: on a token-class WTHD store (not the
+                                                           blanks/re-parks: 000000 = the pump's take,
+                                                           000001 = the re-park, 007774 = the A464 ticket
+                                                           class), ring the waiter's OWN mask cell
+                                                           [015000] & 017 - the A462's exact grammar
+                                                           (waitq - Q_SRVC = 015000).  The primitive's OWN
+                                                           token inserts (3206-class) double-ring with its
+                                                           fast path - benign: the second take reads the
+                                                           re-parked door and ACKs (the walk = idempotent
+                                                           reads).  THE SCAFFOLD FLAG (the honest-root
+                                                           note): if the fork's bell phase is starved by OUR
+                                                           scheduler (report3 U1/U2 - the fork parks 22x per
+                                                           film, the phase-2 arm overwritten by each
+                                                           re-dispatch), this ring = the port masking our
+                                                           bug - RETIRE IT in the Muntz review when the
+                                                           fork's resume grammar lands.  Pre-declared
+                                                           failures: mask 000001 at the ring = the mask was
+                                                           re-cleared (read it at insert time, as here); no
+                                                           vec-120 after the ring = the FLGS_SVC
+                                                           bookkeeping (the A462's own pre-named failure);
+                                                           extra CB5/CB6 consumers fault = restrict to CB4;
+                                                           the pump drains but the KMON still fails = the
+                                                           response path (the exit family 11750-12030, the
+                                                           15034/36/50 lanes) = the next wall. */
+        pa == 015004 && data != 000000 && data != 000001 && data != 007774) {
+        extern int32 hsc_preinit;                       /* hsc70_pio.c:149 - the phase flag (the per-function extern law, hsc_kg.c:258's idiom) */
+        uint32 wmask = GETW (015000) & 017;             /* the waiter's OWN mask cell (the A462's form) */
+        sim_debug (KG_DBG_TRC, &kh_dev,
+            "A484: insert bell - mark at 015004 = %06o, mask %03o -> CB lines\n",
+            data, wmask);
+        if (!hsc_preinit) {                             /* A484v3: THE ENABLE GATE + THE CB4 RESTRICTION.
+                                                           v2's gate = verified (the blink = gone, the
+                                                           boot = clean to the banner + the ILMEMY spawn;
+                                                           the boot-era witness fires at 7957903/8114136
+                                                           = held).  THE DIALOG = VERIFIED: the mask-007
+                                                           ring on the SHOW's insert (DBG 52774990, mark
+                                                           034012) woke the pump - 15 full drain cycles
+                                                           (the take 10320 + the re-park 10252) = F8/F9
+                                                           LANDED.  AND THE FAILURE MODE (iv) FIRED: the
+                                                           same ring's CB6 bit -> "dispatch vec=130
+                                                           trapnum=15 ipl=0 pc_was=13214" AT THE SAME DBG
+                                                           = the vec-130 take INTERRUPTED THE POLLER (the
+                                                           build fork's task, PCB 031344) at the dance's
+                                                           byte-write = "User Pc: 013214 caused by (130)"
+                                                           = THE SUBSYSTEM EXCEPTION CRASHDUMP, the FW
+                                                           rebooting itself after.  THE PRE-DECLARED
+                                                           CURE: "extra CB5/CB6 consumers wake; if they
+                                                           fault - restrict the cut to CB4."  THE CB4 =
+                                                           the pump's line (the drain = verified); the
+                                                           CB5/CB6 consumers = not ready for the port's
+                                                           ring (the boot-era vec-130 at 11439043
+                                                           pc_was=30650 = SURVIVED, so the readiness =
+                                                           context-dependent = the U-item: the CB5/CB6
+                                                           consumers' readiness = the next dig's
+                                                           question).  The mask's other bits = the
+                                                           waiter's own declaration (the FULL ring = the
+                                                           protocol's shape) - but the film = the
+                                                           arbiter: the partial ring = the live cure. */
+            if (wmask & 001)
+                SET_INT (CB4);
+            trap_req = calc_ints (ipl, trap_req);       /* recalc int req (the CIE arm's idiom) */
+            }
+        }
     PCSR = PCSR & ~(PCSR_NMA | PCSR_CIE | PCSR_LCK);    /* reset special cycle */
     kg_poll (pa, 300);                                 /* A208i v3: notify K devices of
                                                            EVERY control-memory WRITE,
