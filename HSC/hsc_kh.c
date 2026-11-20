@@ -2650,7 +2650,26 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
         }
 
     extern int32 hsc_preinit;                           /* hsc70_pio.c: 1 until the A415 enable */
-    if ((opc != 060000) && ((GETW (rsc + 010) & 000017) != 0012)) {
+    /* A471v2 (gen-436): THE FRB EXEMPTION - the filter's scope = the door's
+       MAIL classes; the FRB classes (000000/004000) = the dispatcher's own
+       cases (kh_process_frb) = legitimate mail BY CONSTRUCTION.  THE 435
+       FILM'S RECEIPT (count-exact, one DBG): the KMON SHOW's response = the
+       class-015 fragment at CM 777774 - kh_process_frb routed it (A479v2:
+       *cq = 015000, the RSPQ the walk's waiter polls) at DBG 62868370, and
+       THIS FILTER ate the same record ONE BREATH LATER ("A471: non-mail
+       record 777774, LOF 000000" - a FRAGMENT carries no mail LOF!) =
+       dump-and-continue: the A423 ECB publish = 0 fires, the watchdog
+       pollers (pcs 142540-570) read 0015004 = 000001 (the park mark) for
+       the window's whole tail, the KMON timed out ("Insufficient
+       resources"), and the VAX's START stream (==> START dst:2 every ~8s,
+       ReproCI_435, 16 PPD sends, ZERO <== answers) went unanswered all run.
+       Dana's cache-door hypothesis led the audit here: the door the
+       response never reached - and the filter = gen-413 = cut the day the
+       jam's shape changed (Dana's "we did something yesterday" = exact).
+       THE FALSIFIABLE: the A423 publish fires (its print), the waiter wakes
+       (0015004 != 1 in the pollers' reads), the SHOW prints sections. */
+    if ((opc != 060000) && (opc != 000000) && (opc != 004000) &&
+        ((GETW (rsc + 010) & 000017) != 0012)) {
         /* A471: THE FILTER'S FINAL FORM - CLASS GRAMMAR; THE SCAFFOLD ENDS
            (gen-413, dig-scs addendum-8).  THE THIRD STRIKE DECODED: the 412
            hang = the FW's check (pc 11352, file-synced TAS-locked retry,
@@ -2757,7 +2776,20 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
                                                            fulfillment completes.  The response
                                                            lane's post stays (the K-driver's
                                                            status reads it). */
-            PUTW (0036764, rsc >> 2);
+            hsc_WrMemW (CMEMBASE + 0036764, rsc >> 2);  /* A423v2 (gen-436): THE A345 IDIOM - the raw
+                                                           PUTW = the protip-41a door class ("the kg
+                                                           PUTWs STILL NEVER INVALIDATE = THE LAST
+                                                           UNCOVERED DOOR") and the ECB cell = the
+                                                           FW's wake-machinery read (the EMT-66's
+                                                           count path = the CACHED window reads) -
+                                                           the port works ON STAGE (the A389 law):
+                                                           the write = the bus cycle + the inval =
+                                                           the transform visible.  The KGWW ledger
+                                                           note is lost to the accessor change; the
+                                                           receipt = the CMEM wr (STD) lane at
+                                                           0036764, paired one-for-one with this
+                                                           print (the S31 discriminator). */
+            hsc_cch_inval (CMEMBASE + 0036764);
             sim_debug (DBG_TRC, &kh_dev,
                 "A423: ECB window ID published (record DW %06o -> ECB 0036764)\n",
                 rsc >> 2);
@@ -3145,6 +3177,32 @@ if (!hsc_preinit && (kh_dib.cma != 0)) {
         }
     }
 }
+
+/* A485 RETIRED (gen-437): THE SEED = THE MISREAD - REVERTED ENTIRELY (the
+   adapter-honesty law: revert wrong-target cuts, never leave them parked).
+   THE 436 FILM'S VERDICT (count-exact): the seed fired ONCE (DBG 14719607,
+   "CBPOOL pa=26246 was 3201 -> 54020") and the port's whole delivery
+   machinery DIED POST-SEED - the pump's vec-120 takes = 1 (the lone take at
+   11432869 = PRE-seed), the A462 rings / A469 / A470 / A475 / A483 item
+   posts = ALL ZERO (435: 18/18/21), the pollers = read 000001 forever, and
+   the idle machine hung "SETSHO-I Waiting on Disk processing..." BEFORE the
+   VAX was even online.  THE PREMISE WAS THE MISREAD: the "+3 token table"
+   (003201/003204/003207/003212 at 026246+) = x4 = 015004/015010/015014/
+   015020 = THE QUEUE REGISTRY - each entry = a queue's own WTHD-cell
+   pointer, stride 4, starting AT THE DOOR (003201 = the door's own token,
+   this comment's own words) - NOT a free-list, NOT a dry well.  CBPOOL =
+   the queue-walk's STARTING POINTER; "the refill = 003201 19x/22x" = the
+   walk beginning at the door every breath = THE NORMAL SHAPE, not "no
+   buffer".  The seed redirected the walk onto synthetic all-zero records =
+   every CB allocation consumed garbage = the staging guards never
+   satisfied = the posts = 0 = the pump never rung.  Dana's "we've
+   re-introduced the Waiting-on-Disk bug" = the seed (yesterday's cut, the
+   scaffold law's newest graduate: born of an interpretation, the
+   falsifiable's pre-declared negative branch = "the CBPOOL = the wrong
+   cell" = CONFIRMED, with pollution attached).  KEPT: the A471v2 frb
+   exemption + the A423v2 A345 idiom (the 50 ECB publishes at 23.3M-46.1M =
+   the deliveries WORKING, now actually visible to the FW's cached reads).
+   THE 437 = the restored world = the real test of the delivery ladder. */
 
 /* A255: THE DEFERRED RING - the previous breath's arrived frame(s)
    raise the line NOW (one heartbeat of loop latency).  This fires
