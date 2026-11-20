@@ -1278,14 +1278,36 @@ if (GETW (waitq) == 1) {                               /* the waiter is home (th
     if (wmask) {
         if (wmask & 001)
             SET_INT (CB4);
-        if (wmask & 002)
-            SET_INT (CB5);
-        if (wmask & 004)
-            SET_INT (CB6);
-        if (wmask & 010)
-            SET_INT (CB7);
+        /* A462v2 (gen-432): THE CB4 RESTRICTION - the A484v3 cure extended to
+           the sibling site, executing THE A484 COMMENT'S OWN PRE-DECLARED CURE
+           ("extra CB5/CB6 consumers fault = restrict to CB4", hsc_mem.c:1726).
+           THE MECHANISM (the 430 film, count-exact): the SHOW-ALL walk's build
+           fork stages the SERVICE-QUEUE POINTER 003207 (-> CM 015034, the
+           exit-family lane) into the SRVC cell CM 015000; this site reads it
+           as a mask (GETW (015000) & 017 = 7) and fired CB4+CB5+CB6; the CB6
+           line's post-re-plant vector = the FW's OWN class-100
+           subsystem-exception crash stub (vec-130 -> 025526, corpse E -p
+           124120-124140) = the landmine: the ring at DBG 49369655 printed
+           "mask 003207" and the dispatch vec=130 pc_was=111754 landed at
+           DBG 49369665 (the 430 kill; the same class killed the v2 era at
+           pc 13214).  CB4 = the pump's doorbell (vec-120, the designed
+           substitute ring, harmless both pre-re-plant (the 01066 bed) and
+           post); CB5 = the U-item (the vec-124 K-int processor stands ready,
+           never port-rung post-v3); CB6/CB7 = the crash stubs post-re-plant.
+           NO hsc_preinit GATE HERE (unlike the A484v3 site): this site's
+           trigger = the mark==1 park state, whose boot-era mask-000001 CB4
+           ring = the designed per-START receipt, harmless through the legal
+           bed - the danger = only the CB5/CB6/CB7 bits, so the restriction
+           alone = the full cure with no boot-behavior delta.  THE
+           FALSIFIABLE: no post-re-plant dispatch vec=130 + the SHOW ALL
+           completes gracefully; if the crash recurs with this site silenced
+           = the FW's own notify is a second killer (the CIE-arm model
+           falsified).  The witness print stays raw-mask (the v3 precedent:
+           the print = the payload's witness, the FIRE = the restriction);
+           the "-> CB4 (v2)" suffix = the build reporter (which build ran =
+           self-identifying on the film). */
         trap_req = calc_ints (ipl, trap_req);
-        sim_debug (DBG_TRC, &kh_dev, "A462: waiter ring - mark at %06o, mask %06o -> CB lines\n",
+        sim_debug (DBG_TRC, &kh_dev, "A462: waiter ring - mark at %06o, mask %06o -> CB4 (v2)\n",
             waitq, GETW (waitq - Q_SRVC));
         }
     /* A463 (gen-405): THE WAITER'S TICKET.  Dig-scs report2 addendum-2
