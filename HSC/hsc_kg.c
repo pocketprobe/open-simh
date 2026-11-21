@@ -125,6 +125,20 @@ else
     sim_debug (KG_DBG_TRC, &kh_dev, "KGWW: %06o = %06o\n", off, val);
 }
 
+/* A490 (gen-443): THE DMEM DIRECT-STORE LEDGER - the parity-census instrument
+   (K3.1's 440A).  The direct C-side DM stores (the kh memcpys, the KS/KT
+   PUTDW/PUTDB sites) bypass the "DMEM wr" logger: invisible to BOTH the real
+   per-byte parity contract (TM 3.6.2.2 - the requestor pre-generates, the
+   read post-checks) AND the film.  The ledger makes them visible with
+   __func__ provenance so the suspect-buffer census can name the writer. */
+void hsc_dmw_note (uint32 off, uint32 val, int w, const char *func)
+{
+if (sim_log)
+    sim_debug (DBG_MEMTRC, &pio_dev,
+        "A490: DMEM direct %s: %07o = %06o (in %s)\n",
+        (w == 2) ? "wr" : "wrB", off, val, func);
+}
+
 /* A417: THE SPINE-CELL READ LEDGER (the KH side).  The KGWW prints cover
    the KH writes (hsc_cmw_note); the KH reads were invisible.  Keyed on
    the three dialog spine cells (KG$+4 = 0144404, the response-lane

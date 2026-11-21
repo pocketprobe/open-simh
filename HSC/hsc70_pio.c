@@ -786,7 +786,8 @@ switch (rg) {                                           /* decode pa<2:1> */
         return SCPE_OK;
 
     case 021:                                           /* switch/display reg */
-        sim_debug (DBG_REG, &pio_dev, "SDR wr: %o\n", data);
+        sim_debug (DBG_REG, &pio_dev, "A488: SWDR wr: %o (bit05 INHIBIT_PARITY_TRAP=%d, bit06 FORCE_NXM=%d) - the OCP lamp / parity-gate cell\n",
+            data, (data & 0000040) ? 1 : 0, (data & 0000100) ? 1 : 0);
         pio_unit.flags &= ~UNIT_INIT;                   /* clear init flag */
         SDR = (SDR & ~0377) | (data & 0377);
         return SCPE_OK;

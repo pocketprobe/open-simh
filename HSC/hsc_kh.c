@@ -936,7 +936,9 @@ dma = GETW (bd + 002);
 dma = (dma << 6) & DMEMMASK;                            /* data memory address */
 dma = dma + B_DATA;                                     /* point to sector data */
 //sim_printf ("DMEM addr = %o\n", dma);
-memcpy (&DM[dma >> 1], &pkt->data[CI_DATA], len);       /* copy to data memory */
+    memcpy (&DM[dma >> 1], &pkt->data[CI_DATA], len);       /* copy to data memory */
+    sim_debug (DBG_TRC, &kh_dev, "A490: DMEM bulk fill %07o..%07o (%u bytes) from FRB %07o\n",
+        dma, dma + len - 1, (unsigned) len, frb);
 kg_send (frb + F_BFHD, bd);
 
 if (pkt->data[CI_FLAGS] & CI_LP)                        /* last packet? */
@@ -1172,6 +1174,8 @@ else {
 //    sim_printf ("Receive packet to data memory: %o\n", dma);
 
     memcpy (&DM[dma >> 1], &pkt->data[CI_TEXT], (pkt->length - CI_TEXT));
+    sim_debug (DBG_TRC, &kh_dev, "A490: DMEM bulk fill %07o..%07o (%u bytes) host message\n",
+        dma, (unsigned) (dma + (pkt->length - CI_TEXT) - 1), (unsigned) (pkt->length - CI_TEXT));
     kg_print_struct (NULL, &kh_unit, hm, hmd_stc);
     }
 

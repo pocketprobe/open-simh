@@ -60,8 +60,9 @@
 
 #define GETDB(off)      RdxMemB (DM, off)
 #define GETDW(off)      RdxMemW (DM, off)
-#define PUTDB(off, val) WrxMemB (DM, off, val)
-#define PUTDW(off, val) WrxMemW (DM, off, val)
+#define PUTDB(off, val) __extension__ ({ uint32 _a490 = (uint32)(off); uint32 _v490 = (uint32)(val); hsc_dmw_note (_a490, _v490, 1, __func__); WrxMemB (DM, _a490, _v490); })
+#define PUTDW(off, val) __extension__ ({ uint32 _a490 = (uint32)(off); uint32 _v490 = (uint32)(val); hsc_dmw_note (_a490, _v490, 2, __func__); WrxMemW (DM, _a490, _v490); })
+void hsc_dmw_note (uint32 off, uint32 val, int w, const char *func);
 
 #define Q_LOCKED(q)     (GETW (q) == 0100000)
 #define Q_EMPTY(q)      ((GETW (q) == 0) || (GETW (q) == 0031463) || (GETW (q) == 0146314))

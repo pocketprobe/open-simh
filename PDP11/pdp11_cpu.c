@@ -1155,6 +1155,16 @@ while (reason == 0)  {
             (unsigned) R[6], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
 #endif
 #ifdef HSC
+    /* A491 (gen-443 CAMERA): THE SETSHO EXECUTION TRACE - the task-image's
+       first-ever film presence.  The SETSHO = the dark task (pc_was=115xxx = 0
+       in every film; the ask-pass = never reached its own EMT-40 = the failure
+       = BEFORE the pass = the setup question).  The window = 0115200-0115500 =
+       K3.1's SETSHO disasm region (the EMT-64 at 115264, the EMT-40 at 115300,
+       the failure test at 115314).  fprintf = the A341 idiom (the cameras are
+       free - no extra reference). */
+    if (sim_log && ((uint16) inst_pc >= 0115200) && ((uint16) inst_pc <= 0115500))
+        fprintf (sim_log, "A491: SETSHO pc=%o IR=%06o\n",
+            (uint16) inst_pc, IR & 0177777);
     /* A352b (gen-277 CAMERA): THE WCS HANDSHAKE LOOP.  INIKLD
        040420-040464 (the file, verified against the gen-267-era banked
        pcs): MOV #5,R3 / JSR @#043606 the waiter / CMP R5,(R4) / BEQ
