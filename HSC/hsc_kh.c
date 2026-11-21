@@ -2752,48 +2752,63 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
                                                            flag).  ONLY THE CLEANSES stay gated
                                                            (the record mutations = the
                                                            FW's consumer's job, pcs 14512-14600). */
-        {                                               /* A423: THE ECB PUBLICATION (the
-                                                           window ID into the wait-queue's count
-                                                           cell, gen-362j).  Dig #9's decode: the
-                                                           ECB grammar = the count cell 0/1 =
-                                                           empty/one-waiter, >=2 = A WINDOW ID
-                                                           (the item!) - the proof: the sibling
-                                                           ECB at pa 15034 held 020600 and
-                                                           DELIVERED it (the EMT-40's >1 branch
-                                                           returned it to the resumed task, on
-                                                           film).  The fulfillment's INSQTI wrote
-                                                           count <- 1 ("one waiter, no item") and
-                                                           left the ECB waiting for the window ID;
-                                                           the door task's dispatch drains the
-                                                           fork queue, not the ECB.  THE MODULE'S
-                                                           PUBLICATION = the response record's DW
-                                                           (the window ID, the 020600-class!) into
-                                                           the ECB cell - the EMT-66's count=1
-                                                           wake path (EXEC 011616) delivers it
-                                                           into the parked owner's saved-r1 (the
-                                                           sentinel 177777 replaced), the
-                                                           dispatcher resumes the KI-service, the
-                                                           fulfillment completes.  The response
-                                                           lane's post stays (the K-driver's
-                                                           status reads it). */
-            hsc_WrMemW (CMEMBASE + 0036764, rsc >> 2);  /* A423v2 (gen-436): THE A345 IDIOM - the raw
-                                                           PUTW = the protip-41a door class ("the kg
-                                                           PUTWs STILL NEVER INVALIDATE = THE LAST
-                                                           UNCOVERED DOOR") and the ECB cell = the
-                                                           FW's wake-machinery read (the EMT-66's
-                                                           count path = the CACHED window reads) -
-                                                           the port works ON STAGE (the A389 law):
-                                                           the write = the bus cycle + the inval =
-                                                           the transform visible.  The KGWW ledger
-                                                           note is lost to the accessor change; the
-                                                           receipt = the CMEM wr (STD) lane at
-                                                           0036764, paired one-for-one with this
-                                                           print (the S31 discriminator). */
-            hsc_cch_inval (CMEMBASE + 0036764);
-            sim_debug (DBG_TRC, &kh_dev,
-                "A423: ECB window ID published (record DW %06o -> ECB 0036764)\n",
-                rsc >> 2);
-            }
+        /* A438v2 (gen-438): THE ERA'S TAIL, GENERALIZED - the A438's film-verified
+           form (the circle-breaker, gen-363: the command class's completions speak
+           the consumer's dialect) extended to EVERY cq'd class: the era's
+           kh_process_queue tail verbatim (`if (cq) kg_send (cq, rsc)`,
+           eb6b4c6:1130-1131).  THE 437 FILM'S RECEIPT (count-exact): the response
+           = routed (A479v2, DBG 63622045) + published (A423v2, the SAME DBG) and
+           the walk NEVER WOKE - the pollers (pcs 142540-142600, the exec's
+           dequeue) read 0015004 = 000001 (the park mark) for EVERY read in the
+           whole run (1125+343, zero tickets, the only non-park values = the
+           boot-era residue), and the A254's bell = "withheld - RSPQ empty/marked"
+           = the A232's removal of the kg_send starved the bell's own
+           precondition: the CI PA 8.2.2 = "the attention line is the RSPQ-nonempty
+           LEVEL" - no insert = no level = no machinery = no wake = Dana's "show
+           ceasing to function after the vax connects" (the response was published
+           to OUR ECB invention while the lane's food = the insert).  The A423's
+           ECB publish = retired WITH this (the era = the tail; the publish's 69
+           fires = the FW's machinery never consumed them - the pollers = the
+           lane's real consumer = starved).  KEPT: the A185 pulse, the A254's bell
+           (now FED - the lane carries an entry = the level = the attention), the
+           A420 stand-down, the A424 ordering gate.  THE FALSIFIABLE: the A254 =
+           "bell raised" (the count = the deliveries), the pollers = see tickets
+           (0015004 != 000001), the walk wakes, the post-connect SHOW = the
+           sections print (the PANE = the arbiter). */
+        /* A439 (gen-439): THE FW'S OWN DELIVERY = FILM-SEALED — THE PORT STANDS
+           DOWN FOR THE RESPONSE CLASS.  The 438 film's cycle (DBG 47690561-
+           47690700, every line raw-verified): the FW's walk staged the delivery
+           record's pointer ([015034] ← 177777 = our response record's DW, at pc
+           12050 - 015034 = 003207<<2 = the walk's own SRVC-staged destination),
+           posted its own ticket pair ([015006] ← 003206 at 12044, [015004] ←
+           003206 at 12050), rang its OWN bell (the (INT)-class write [015004] ←
+           000001 at 12130 = the CIE ring = the payload under CIE), and the pump
+           took the ticket (10222), cleared (10320), relinked (10332), and woke
+           the requester's PCB (015040 = 031344) - THE COMPLETE FW-SIDE DELIVERY.
+           Our kg_send then ran the item-chain grammar on cq = 015000 = THE
+           SRVC/MASK/TICKET STAGING BLOCK (not an item-queue header): head =
+           003207 (the walk's SRVC pointer) → the non-empty branch → the tail
+           (000000) dereferenced as an item → PUTP(0, itm) = THE KERNEL'S CELL 0
+           BULLDOZED ("KGWW: 000000 = 177777", the A451 receipt) and the woken
+           POLLER crashed on our empty record (the corpse: "Software
+           inconsistency / Process POLLER / Stack 007003 142630 177777").
+           The era's route = cq = GETP (rsc + HM_CQ) = 003207 → 015034 = queue 1
+           - but the FW ALREADY head-inserted there (the same pc 12050): a
+           port-side insert = the duplicate + the tail-deref of the walk's
+           staging data = the second bulldozer.  cq == 015000 = the staging
+           block = the port stands down: no insert, no ring (the FW = the bell,
+           the film-sealed (INT) write).  KEPT: the A185 pulse, the A254's bell
+           gate (the diagnostic), the A420 stand-down, the A424 ordering gate.
+           THE FALSIFIABLE: the film = NO bulldoze (no KGWW 000000/015002 =
+           177777 - guaranteed, zero port writes for the response), the FW's
+           cycle = the same raw lines, the walks = alive (the 015036 staging),
+           and the corpse's 015002 != 077777.  NEGATIVE (pre-declared): the
+           POLLER = the "Software inconsistency" crash = the response's PAYLOAD
+           (the frb = EMPTY, rte = 000000) = THE 440-CLASS WALL: the port must
+           populate the response's descriptor (the A479 rte form) - the sections
+           live behind the payload, not the lane. */
+        if (cq != 015000)
+            kg_send (cq, rsc);
         /* A232: RECORD + BELL ONLY.  Scout-2's verdict (the exec's trap
            machinery, EXEC.INI 6742-7546/11114-11274/5414/12174-12262):
            the machinery NEVER runs the dispatcher inline by design - it
