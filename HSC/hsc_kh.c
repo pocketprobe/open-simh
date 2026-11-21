@@ -217,6 +217,47 @@ static STDEF hmct_stc[] = {
     { NULL }
     };
 
+/* A492 (gen-444): THE PORT'S OWN DM BLOCK POOL - THE GRANT SIDE OF THE STAGING.
+   The 443 dig + the film: the FW's per-reception stager (CIMSVC_U, pcs
+   24530-24556: JSR CIMSVC_V x2 -> BMB[0]->+0016, BMB[1]->+0020 = HM$BMB ->
+   EMT-10 R1=0o70 port registration) NEVER RAN - 0 rows in both lanes - and
+   the boot farm stamp @40300 armed only the 032400 LCMD farm (32 blocks,
+   155777 descending).  The DRR's datagram DQEs (the 0103000 family) arrive
+   at the delivery read with HM$BMB = 0 (boot-zeroed at pc 144452, scrubbed
+   by pc 25400, never re-armed) and every real VAX MSCP datagram (opc=01,
+   len 55/69, DBG 83773354-91472983) died at the A168 gate.
+   WHO OWNS THE ECONOMY: the film's 101 chain pops (DMEM rd @24652,
+   155777 -> ... -> 143376) read a DM-resident chain whose head cell is
+   written NOWHERE the MEMTRC films - not CM/STD, not NMA, not PMEM - the
+   head = the PORT'S INTERNAL STATE.  The kh IS the port (the A160b voice;
+   the A486 ring the FW's ear).  So the grant side lives here: the kh
+   continues the filmed stocking descent BELOW the deployed frontier - the
+   101st pop's next-link = 0143376 (DBG 21399458) = the deepest deployed
+   block; 0143375-descending = never stocked, never granted.  DM = the
+   port's own memory; granting virgin blocks = the port's legitimate
+   authority (the self-parity-class precedent: the stand-in does its own
+   resource work with the machine's own shapes).
+   GEOMETRY (film-derived, the dig's law): BMB = 0o140000 + (DM byte
+   offset >> 6) - a 64-byte-buffer index biased by 0o140000; the kh's
+   (bmb << 6) & DMEMMASK debiases (bit 15 -> bit 21, beyond the 19-bit
+   mask).  The arming shape = the FW's own farm post-loop: HM$CN = 1 at
+   +0016, one block at +0020, the block cleared 32 words per CIMSVC_V
+   @24670.  No reuse yet: the FW's frees (the collector, pcs 13534-13610+
+   = the band check -> the map -> the chain-head touch) push to the port's
+   internal state - when those pushes become visible on film, this pool
+   grows a push side.  Falsifiable both ways: the collector's band check
+   accepts the in-band stamps and the walks proceed past the 8 drops, or
+   the machine's slip names the missing contract. */
+
+static uint32 kh_dmb_next = 0143375;                    /* the virgin frontier */
+
+static uint32 kh_dmb_alloc (void)
+{
+if (kh_dmb_next < 0140000)
+    return 0;                                           /* the arena floor - the named-dry receipt */
+return kh_dmb_next--;                                   /* the stocking's own descent */
+}
+
 /* host message block - transfers */
 
 #define HM_CR           0000                            /* counter queue */
@@ -1164,11 +1205,41 @@ else {
                                                            FW's own BC (its LCMD message
                                                            length, posted as 4) */
     dma = GETW (hm + HM_BMB);                           /* data mem addr */
-    dma = (dma << 6);
+    if (!ADDR_IS_DMEM (dma << 6)) {                     /* A492: the unarmed slot - stage it */
+        /* A492 (gen-444): THE KH STAGES THE MISSING ARMING - THE PORT'S OWN GRANT.
+           The FW's Venue-1 stager never ran (the dig); the DQE's +0020 slot
+           was born zero and stayed zero.  The kh = the port: grant a virgin
+           block from the pool above (the stocking descent continued), arm
+           the DQE in the farm's own shape (CN=1, BMB at +0020), clear the
+           block CIMSVC_V-faithfully (the 32-word clear @24670), then fall
+           through - the memcpy below = the port's DMA into the granted
+           block, exactly what the EMT-10 registration + the window transfer
+           would have done on the real machine. */
+        uint32 bmb = kh_dmb_alloc ();
+        if (bmb == 0) {
+            sim_printf ("A492: DM block pool exhausted, packet %o unarmed\n", hm);
+            return SCPE_OK;                                /* the named-dry receipt, never hard-stop */
+            }
+        PUTW (hm + HM_CN, 1);                           /* HM$CN = 1 BMB - the farm post-loop's shape */
+        PUTW (hm + HM_BMB, bmb);                        /* HM$BMB (+0020) armed */
+        {
+        uint32 i, blk = (bmb << 6) & DMEMMASK;          /* the debias law: (BMB-140000)<<6 */
+        for (i = 0; i < 040; i++)                       /* CIMSVC_V's 32-word clear */
+            PUTDW (blk + (i << 1), 0);
+        }
+        sim_debug (DBG_TRC, &kh_dev, "A492: staged DQE %07o: HM$CN=1 HM$BMB=%07o block %07o cleared\n",
+            hm, bmb, (bmb << 6) & DMEMMASK);
+        dma = (bmb << 6);                               /* the RAW window form - the A168 gate
+                                                           tests this shape; the debias mask
+                                                           happens in the existing line below */
+        }
+    else
+        dma = (dma << 6);
 
     if (!ADDR_IS_DMEM (dma)) {
         sim_printf ("Invalid data memory address %o in packet %o\n", dma, hm);
-        return SCPE_OK;                                    /* A168: drop, never hard-stop */
+        return SCPE_OK;                                    /* A168: drop, never hard-stop - now
+                                                              only a corrupted-stamp guard */
         }
     dma = dma & DMEMMASK;
 //    sim_printf ("Receive packet to data memory: %o\n", dma);
@@ -3703,6 +3774,7 @@ int_vec[7][INT_V_KCI] = 0000134;                      /* A160b: the port's voice
                                                            here when CI work arrives */
 kh_rstnode = 0;
 kh_ann_on = 0;                                        /* A460: reset stops the announcer */
+kh_dmb_next = 0143375;                                /* A492: the pool re-seeds at the virgin frontier */
 for (int i = 0; i < CI_MAX_NODES; i++) {
     kh_req[i] = 0;
     kh_vcf[i] = 0;
