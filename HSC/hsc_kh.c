@@ -1204,6 +1204,22 @@ if ((kh_req[node]) && (dg_type == PPD_SCSMSG) && (scs_type & 0x1)) {  /* pending
         }
     }
 
+/* A486 (gen-441): THE DRR ARRIVAL RING - the kernel's wait flag.  The gen-403
+   decode: the kernel polls 0155134 and bails; the 439 lane-read proved the flag
+   is init-zeroed (pc 144452, DBG 20282985) and NEVER touched again - the bell
+   is dead.  Ring it when the DRR holds entries (the head cell 0144434 = dib+
+   0o34 = KH_DRR, the GETP link non-zero), hsc_WrMemW + the A345 inval (the
+   six-pc chain reads through windowed/cached views).  The wake value = 1 (the
+   non-zero TST-class poll, pre-declared; failure = candidate #3, the token
+   form or the exec's own bell).  THE DOORBELL-CLASS WATCH: this ring = the
+   A462-idiom cousin - retirement review when the DRR waiter's own grammar
+   lands (the jettison sixth-sense applies). */
+    if (GETP (0144434) != 0) {
+        hsc_WrMemW (CMEMBASE + 0155134, 1);
+        hsc_cch_inval (CMEMBASE + 0155134);
+        sim_debug (DBG_TRC, &kh_dev, "A486: DRR arrival ring - 0155134 <- 1\n");
+        }
+
 /* A461 (gen-403): THE DRR STATUS CLEAR - the stale error stamp.  The
    dig-scs decode (/tmp/dig-scs/report.md): the DRR's +6 status word
    (CM 0144442) was zeroed by FW init (pc 144454, DBG 14719031), then
@@ -1225,7 +1241,22 @@ if ((kh_req[node]) && (dg_type == PPD_SCSMSG) && (scs_type & 0x1)) {  /* pending
    waiter needs a park/ring).  The honesty follow-up stays queued: WHY
    CIMGR stamped at init (the BMB-band check class?) - if our init-time
    state caused an honest complaint, the deep fix is upstream. */
-if (GETW (0144442) != 0) {
+/* A461v3 (gen-441): the predicate = the EXACT stale stamp (000401 = HME$FP|
+   HME$BM).  The 439 lane-read proved the FW writes its own LIVE status into the
+   DRR's ERR byte (003 to 0144443 at every START receipt, pcs 10720/10722/10726/
+   111752/11406 - the A477 "the walk's own request" class = the word 001400) and
+   the old != 0 predicate was erasing the FW's own completions at every START,
+   recreating the gen-403 "found nothing on the DRR" symptom with a clean face.
+   The mask draft (& 000401) ALSO caught the live status - the FP bit 0400 is
+   shared - so the form = the EXACT stale value: only the known error stamp is
+   cleared; ANY other value = the machine's live voice = untouched.  (The A204's
+   CISE_NOPATH = 7, dec_ci.h:59 - the send-failure stamps would read 000007 and
+   NEVER fired in the 439: zero A204 prints, zero stalls - the sends were
+   healthy.  dec_ci.c:525-528: the reference design signals loss through error
+   completions, "not by forging datagrams, which derail the peer into a
+   re-handshake with a ghost" - the A486 ring = the semaphore class, not the
+   forged-datagram class.) */
+if (GETW (0144442) == 000401) {
     sim_debug (DBG_TRC, &kh_dev, "A461: DRR status clear - 0144442 = %06o (stale HME error)\n",
         GETW (0144442));
     hsc_WrMemW (CMEMBASE + 0144442, 0);
