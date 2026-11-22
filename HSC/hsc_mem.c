@@ -311,6 +311,66 @@ if ((((uint32) (pa & ~1)) >= 026270) && (((uint32) (pa & ~1)) <= 026276) && iswr
         sim_debug (DBG_MEMTRC, &pio_dev, "PMEM wr (WAKED): %07o = %0*o at %o [sp=%o]\n",
             pa, w, data, (uint16)inst_pc, PCSR & (PCSR_LCK | PCSR_CIE | PCSR_NMA));
     }
+/* A508 (gen-456 CAMERA): THE FORK-STARVATION WINDOWS - Dana's camera offer,
+   accepted.  The A484 scaffold note = the honest root: the fork's bell
+   phase is starved by OUR scheduler (report3 U1/U2: the fork parks 22x per
+   film, the phase-2 arm overwritten by each re-dispatch; the bell phase
+   013242 parked by the park primitive's "PM 0406572 <- 151252 at pc
+   12054", film 14272860).  THE WINDOWS: (a) PARKQ = PM 0406566-0406576
+   (the fork's park record - the resume-pc cell 0406572: every overwrite
+   films; gen-457 re-aim - the shipped window 0405670-6 was a digit slip,
+   this comment's own 0406572 was the right cell all along; the pc-7624
+   wake-pair bytes the mis-aim caught at 0405674-7 stay in history);
+   (b) RUNQ = PM 0133740-0133746 (the dispatcher's run-queue head, ~1700
+   cycles/film - valved: first 2000 + every 500th, era-safe).  With A506
+   (the park primitive's pc watch) + A507 (the bell phase's pc window,
+   both in pdp11_cpu.c), the reader answers: does the bell phase EVER run,
+   who parks the fork each time, and does the resume pc get overwritten
+   before the phase completes.  Print-only. */
+if ((((uint32) (pa & ~1)) >= 0406566) && (((uint32) (pa & ~1)) <= 0406576) && iswr) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM wr (PARKQ): %07o = %0*o at %o [sp=%o]\n",
+            pa, w, data, (uint16)inst_pc, PCSR & (PCSR_LCK | PCSR_CIE | PCSR_NMA));
+    }
+if ((((uint32) (pa & ~1)) >= 0133740) && (((uint32) (pa & ~1)) <= 0133746) && iswr) {
+    static uint32 a508_rq = 0;
+    if (sim_log && ((++a508_rq <= 2000) || ((a508_rq % 500) == 0)))
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM wr (RUNQ): %07o = %0*o at %o [sp=%o]\n",
+            pa, w, data, (uint16)inst_pc, PCSR & (PCSR_LCK | PCSR_CIE | PCSR_NMA));
+    }
+/* A510 (gen-457 CAMERA): THE NAME-WRITER WATCH - the gen-457 dig's answer
+   reframed as its instrument.  The dig (film+corpse+disasm sealed): the
+   ILMEMY launch's selector = the posted record's TAIL - the launcher's
+   staging at VA 0o104652-0o104704 (media 0o365652) reads the task name
+   from (r5-4)/(r5-2) = the pool BLOCK's words 0/1 (PM 0o207250/0o207252
+   held 035055/020541 = Radix-50 "ILM"/"EMY", corpse-sealed; the "DIA"
+   extension = the hard literal at 0o104672) and launches it via emt 100.
+   Our A505 delivery writes NONE of those words - the name was staged into
+   the block AFTER the allocator's own zero walk (clr (r0)+ at pc 144746,
+   cmemwr_456:1283037) by an unfilmed hand.  THE QUESTION THIS FILM
+   ANSWERS: who writes the name (the periodic scheduler's own staging -
+   the manual's "IN-LINE memory test is automatically initiated" + the
+   work-list's PRMEMY node - or some port-fed path).  TWO KEYS: (a) the
+   BAND = PM 0207000-0210000 (the pool-block land: block VAs
+   0o123250/0o124250 -> PM 0o207250/0o208250; WR ONLY - the allocator's
+   zero walks fire here every run, so NAMEQ > 0 doubles as the build
+   reporter); (b) the NEEDLE = any WORD store whose value IS one of the
+   three R50 words (035055 "ILM", 020541 "EMY", 015151 "DIA") at ANY PM
+   address outside the band - the staging lands wherever the pool descends
+   next run.  Byte-form stagings slip the needle (pre-declared; a byte
+   value can never equal a 16-bit R50 word) but land in the band when they
+   touch the pool.  Print-only. */
+if (iswr && (((uint32) (pa & ~1)) >= 0207000) && (((uint32) (pa & ~1)) < 0210000)) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM wr (NAMEQ): %07o = %0*o at %o [sp=%o]\n",
+            pa, w, data, (uint16)inst_pc, PCSR & (PCSR_LCK | PCSR_CIE | PCSR_NMA));
+    }
+if (iswr && ((data == 035055) || (data == 020541) || (data == 015151)) &&
+    !((((uint32) (pa & ~1)) >= 0207000) && (((uint32) (pa & ~1)) < 0210000))) {
+    if (sim_log)
+        sim_debug (DBG_MEMTRC, &pio_dev, "PMEM wr (NAMEV): %07o = %0*o at %o [sp=%o]\n",
+            pa, w, data, (uint16)inst_pc, PCSR & (PCSR_LCK | PCSR_CIE | PCSR_NMA));
+    }
 /* A442: THE TRUE-GATE WINDOW (gen-366's rider, the masker dig's target).
    The clock prescaler's home is UNRESOLVED: the ISR's DEC @#7750 never
    films at PM 007750 (identity, UDPAR0=0 - the TICKGATE window was armed

@@ -170,6 +170,24 @@ extern int32 hsc_preinit;                               /* A384: the phase flag 
                                                            (hsc70_defs.h's value, mirrored to
                                                            avoid the header drag) */
 
+/* A500 (gen-452 OBSERVER): THE KCI TRANSITION WITNESS - the S36 door
+   kit's second half.  The audit's verdict: the port's CB interrupt cycle
+   (INT_KCI, vec 0o134 per the A160b plant) is THE DOOR our own A433
+   comment parked "post-enable the port stays silent until a real door
+   exists".  This witness films every SET/CLR transition of the RAW line
+   (print-only, zero behavior - sampled here because calc_ints runs on
+   every interrupt evaluation) so the reader answers: does the line ever
+   move post-enable, and does anything FW-side follow?  The boot-era
+   loader bells guarantee traffic (the self-proving class). */
+{
+static int32 a500_prev = 0, a500_n = 0;
+int32 a500_cur = int_req[7] & INT_KCI;
+if (a500_cur != a500_prev) {
+    a500_prev = a500_cur;
+    fprintf (sim_log, "A500: KCI %s (n=%d)\n", a500_cur ? "SET" : "CLR", ++a500_n);
+    }
+}
+
 for (i = IPL_HLVL - 1; i > nipl; i--) {
     t = all_int? int_req[i]: (int_req[i] & int_internal[i]);
     /* THE ENABLE GATE (gen-362r): the K.ci's attention is the K.ci's VOICE -

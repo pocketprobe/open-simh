@@ -1817,6 +1817,34 @@ while (reason == 0)  {
             (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
             (unsigned) R[6]);
+    /* A506 (gen-456 CAMERA): THE PARK PRIMITIVE - inst_pc 012054 (the
+       A484 law: the bell phase's park = "PM 0406572 <- 151252 at pc
+       12054").  Every park films with its registers (the target record
+       and the resume pc ride them); valved - the primitive parks ALL
+       tasks, not just the fork: first 500 + every 1000th.  With A507 +
+       A508 (hsc_mem.c's PARKQ/RUNQ windows) = the fork-starvation
+       question: WHO parks the fork, WHEN, and does the resume pc get
+       overwritten before the bell phase can run.  Print-only. */
+    if (sim_log) {
+        static uint32 a506_c = 0;
+        if ((((uint16) inst_pc) == 012054) &&
+            ((++a506_c <= 500) || ((a506_c % 1000) == 0)))
+            fprintf (sim_log, "A506: park n=%u pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o SP=%o\n",
+                a506_c, (uint16) inst_pc, IR & 0177777, PSW & 0177777,
+                (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+                (unsigned) R[3], (unsigned) R[6]);
+        }
+    /* A507 (gen-456 CAMERA): THE BELL PHASE WINDOW - inst_pc 013220-013276
+       (the fork's ring phase, 013242 per the A484 law).  ZERO ROWS EVER =
+       THE STARVATION VERDICT (the phase never reached); rows that appear
+       and cut off mid-window = the phase entered and got parked inside.
+       Rare by hypothesis - unvalved. */
+    if (sim_log &&
+        (((uint16) inst_pc) >= 013220) && (((uint16) inst_pc) <= 013276))
+        fprintf (sim_log, "A507: bellphase pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o SP=%o\n",
+            (uint16) inst_pc, IR & 0177777, PSW & 0177777,
+            (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+            (unsigned) R[6]);
     /* A367 (gen-298 CAMERA): THE EMT-74 TAIL CAMERA.  The gen-297
        film closed the dispatcher's ritual: 010720 saves R2, loads
        the trapped PC, MFPI -(R2) pushes the EMT word, MOVB (SP)+,R2

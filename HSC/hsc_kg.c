@@ -583,6 +583,64 @@ sim_debug (KG_DBG_TRC, &pio_dev,
     "A451: kg_send q=%06o itm=%06o pre-head=%06o pre-tail=%06o\n",
     q, itm, GETW (q), GETW (q + 2));
 
+/* A499 (gen-452 OBSERVER): THE PORT-COMP WITNESS - the S36 door kit's
+   first half.  The audit's verdict (the GLM heavy commission, main-lane
+   cross-checked): the missing producer = the port's CB-interrupt-mediated
+   completion event on the FW's queue 0o151666 - the door our own A433
+   comment parked "until a real door exists" and A207's never-built window
+   service.  This witness films EVERY C-side completion on the cmemwr lane
+   (the same file as A366/A340, so the reader correlates in-file): does an
+   A366 R2=142236 (the emt 62 veneer's post-pc) with R1=151666 follow
+   within 10K lines of a PORT-COMP?  Print-only, zero behavior - the
+   honest door cut comes only if the observer shows the FW would consume
+   it.  Volume: the A451 class (dozens per run) - no valve needed. */
+fprintf (sim_log, "A499: PORT-COMP q=%06o itm=%06o\n", q, itm);
+
+/* A505 (gen-455): THE DELIVERY - Dana's waiter hunch, corpse-armored.
+   The 454 receipts: the connect-era waiter (q053744, mask 007775 armed,
+   head=1 parked, its sibling 053760 the same) NEVER receives an item
+   from anyone (the A499 census: 0 sends to it, all run); the engine's
+   item slot PM 026274 holds the boot's stale microdiagnostic item
+   (03242 = CM 015210>>2, whose base cell reads 0 = the no-op -> the
+   engine's timeout -> "KMON-F Insufficient resources" = the A483 law);
+   the ready byte PM 024015 = SET since DBG 2.5M ("item ready in
+   window", the A440/gen-366 law); the WAKED descriptors re-staged
+   fresh at the run's end; and the heartbeat census = ZERO (pc 111454
+   never executed - the clerk parked at the loop entry, never
+   dispatched, its whole run).  THE CUT: when the port completes the
+   disk-list item (the 454 film's ONE ring event: kg_send(054760,
+   155200) - the S0 drive-state area, the 380/381-era-sealed populated
+   record), the port DELIVERS: (1) the engine's slot <- the S0
+   descriptor (0155200>>2 = 033240, shell-computed; the A345
+   foreign-write idiom - the FW must see it through the cache model);
+   (2) the clerk is called: kg_send(053744, 0155200) - the item lands
+   (the qh==1 -> qh=0 path: head+tail insert, code-verified) and the
+   A501v2 ring rides the armed mask (CB4 -> the pump - the only live
+   bed: vec130/134 = the dump stubs at the end state, the 454 corpse's
+   own bed read).  The Kimi seal respected: 031110 (the DRR
+   waiter-descriptor, gen-428) = the wrong child (the LNK cell is not
+   a work record - it never completed initialization); S0 = the
+   populated record.  ONE-SHOT (the FLGS_SVC latch class).  The
+   pre-declared fork: (i) the heartbeat fires (pc 111454) + the
+   dispatcher's stage-arms advance = THE CLERK WAKES -> the enumeration
+   road; (ii) a new timeout = the wrong child -> the next item form
+   (the WAKED-fresh descriptors, base CM 015154); (iii) the item lands
+   + the bell takes but the heartbeat stays 0 = the scheduler's gate
+   is deeper (the PCB/run-queue PM 133742) -> the camera gen; (iv) a
+   canary break -> STOP. */
+{
+    extern int32 hsc_preinit;                           /* hsc70_pio.c - the A384 phase flag (the per-function law) */
+    static int32 a505_done = 0;
+    if (q == 054760 && itm == 0155200 && !hsc_preinit && !a505_done) {
+        a505_done = 1;
+        hsc_WrMemW (026274, itm >> 2);                  /* the slot <- 033240 (the S0 descriptor) */
+        hsc_cch_inval (026274);                         /* the A345 law: the FW sees it through the cache model */
+        fprintf (sim_log, "A505: THE DELIVERY - slot 026274 <- %06o (the S0 record), calling the clerk q053744 (pre-head %06o, sibling %06o)\n",
+            GETW (026274), GETW (053744), GETW (053760));
+        kg_send (053744, itm);                          /* the notification: the item lands + the A501v2 bell rides */
+        }
+    }
+
 if ((q >= 0155040 && q <= 0155377) ||
     (q >= 0045620 && q <= 0046375) ||
     (q >= 0043000 && q <= 0043100))                     /* A305: the enqueue detail */
@@ -622,19 +680,66 @@ if (qh == 1) {                                          /* software process wait
         q, itm, GETW (q - Q_SRVC), GETB (q - Q_FLGS));
     qf = GETB (q - Q_FLGS);                             /* get queue flags */
     pcb = GETW (q + Q_WTHD);
-    if (qf & FLGS_IQ) {                                 /* interrupt queue */
+    mask = GETW (q - Q_SRVC);                           /* A501 (gen-453): THE DOOR CUT - the
+                                                           mask hoisted ABOVE the gate: this
+                                                           cell is the WAITER'S OWN ARMED
+                                                           DEMAND (the 452 receipts: the FW
+                                                           parked qh=1 and armed 007775 on
+                                                           q53744 five times at the connect,
+                                                           the corpse's stable mask cell).
+                                                           The old FLGS_IQ gate read a
+                                                           classification bit PLANTED NOWHERE
+                                                           in the tree (grep-proof, gen-452) -
+                                                           the ring was structurally dead since
+                                                           its era, starving the FW's armed
+                                                           demand on every film ever made.
+                                                           THE WIDENED GATE: the FW's demand
+                                                           rings; FLGS_SVC stays as the
+                                                           no-storm guard; the dual-semantic
+                                                           cell (mask for waiter queues,
+                                                           service pointer for transmission
+                                                           queues) resolves by the qh==1
+                                                           context - a parked waiter reads it
+                                                           as the mask, per its planter. */
+    /* A501b (gen-453 fix, Dana's catch): THE PHASE GATE - the boot fell over
+       pre-banner because the widened ring fired on the BOOT-ERA waiter-marked
+       sends (the loader-era mark on q054760) into a loader that has not
+       opened the door.  The KCI path's own law applies here too: BEFORE THE
+       ENABLE, THE PORT HAS NO VOICE (the A433 enable gate's exact words -
+       the silence is post-enable-until-a-door, never pre-enable).  The ring
+       fires only post-A415. */
+    {
+    extern int32 hsc_preinit;                           /* hsc70_pio.c - the A384 phase flag */
+    if (hsc_preinit)
+        mask = 0;                                       /* no voice yet - the demand waits for the enable */
+    }
+    if ((qf & FLGS_IQ) || (mask & 017)) {               /* interrupt queue OR the waiter's armed CB mask (A501) */
         if ((qf & FLGS_SVC) == 0) {                     /* no interrupt pending? */
-            mask = GETW (q - Q_SRVC);                   /* get interrupt mask */
-            if (mask & 017)
-                qf |= FLGS_SVC;
-            if (mask & 010)
-                SET_INT (CB7);
-            if (mask & 04)
-                SET_INT (CB6);
-            if (mask & 02)
-                SET_INT (CB5);
-            if (mask & 01)
+            /* A501v2 (gen-454): THE CB4 RESTRICTION - the A484v3 law
+               (hsc_mem.c:1752, gen-429's film-sealed cure): the ring is the
+               PUMP'S LINE ALONE (INT_V_CB4=21, IPL 4, vec 120 - the 25-take
+               proof + the 15 verified drain cycles).  The S36 film's crash
+               = the full-nibble ring's CB7 take -> vec 134 -> THE DUMP-STUB
+               BED (the corpse: vec130/134 -> PC 0o25526 -> the stub family
+               at media 0o142510-0o142670 -> the SUBSYSTEM-EXCEPTION prologue
+               at 0o142734: "User Pc: 144254 caused by (134)" = the SAME
+               crash class A484v3's (iv)-failure filmed as "(130)").  The
+               mask's other bits = the waiter's own declaration, NOT the
+               port's knocker - CB5/CB6/7 consumers are not ready for the
+               port's ring (the standing U-item, A484v3's words); their
+               vectors hold the dump stubs at this era.  Ring CB4 only, and
+               only when bit 0 is armed; the latch rides the ring (a latched
+               FLGS_SVC with no bell wedges the waiter against the next
+               legit ring).*/
+            if (mask & 001) {
                 SET_INT (CB4);
+                qf |= FLGS_SVC;
+                fprintf (sim_log, "A501v2: ring CB4 q=%06o mask=%03o itm=%06o\n",
+                    q, mask, itm);
+                }
+            else if (mask & 017)
+                fprintf (sim_log, "A501v2: no CB4 in mask %03o (q=%06o) - no ring\n",
+                    mask, q);
             trap_req = calc_ints (ipl, trap_req);       /* recalc int req */
             PUTB (q - Q_FLGS, qf);                      /* interrupt now pending */
             //sim_printf ("Interrupt for queue %06o, PCB = %06o\n", q, pcb);
