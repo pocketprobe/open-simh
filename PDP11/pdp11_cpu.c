@@ -4188,7 +4188,30 @@ if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
        is the follow-up. */
     else if (pa >= 00026100 && pa <= 00026740)
         fprintf (sim_log, "A495: POOLWR pa=%o data=%06o at pc=%o\n",
-            pa, data & 0177777, (uint16) inst_pc);
+            pa, data & 0177777, (uint32) inst_pc);
+    /* A496 (gen-448 CAMERA): THE RENDEZVOUS-CELL LEDGER - the S35g wall's
+       one-camera falsifiable (the second Kimi commission's kit).  THE WALL:
+       the diagnostic DCB @VA 0o121460 (PM 0o205460) sits queued on the
+       launch queue 0o121734 forever - the launcher never consumes it, the
+       completion queue 0o121370 stays empty, DEMON's EMT-50 wait spins
+       eternity, SINI never completes, the console never returns.  This
+       camera watches the whole rendezvous land PM 0o205360-0o205740 (VA
+       0o121360-0o121740 under KDPAR5=0o2040): the completion queue head/
+       tail 0o205370/2, the DCB body 0o205460+ (state byte +3, prototype
+       +6, window base +22), the launch queue head/tail/waiter 0o205734/6/
+       40.  old->new + R0-R3 + PSW per store = the five-outcome table in
+       one run: (i) no store ever lands on 0o205370 = the completion post
+       path dead; (ii) the launch queue never empties = the launcher never
+       consumes; (iii) a completion lands but the carries continue = the
+       wait/dequeue broken.  The item slot PM 0o26274's FW-side writes =
+       already in A495's window; OUR A482's writes = the ReproKH A483
+       lane.  fprintf = the cmemwr lane (the reliable one). */
+    else if (pa >= 00205360 && pa <= 00205740)
+        fprintf (sim_log, "A496: RNDZ pa=%o %06o->%06o at pc=%o R0=%o R1=%o R2=%o R3=%o PSW=%06o\n",
+            pa, M[pa >> 1] & 0177777, data & 0177777, (uint32) inst_pc,
+            (unsigned) R[0] & 0177777, (unsigned) R[1] & 0177777,
+            (unsigned) R[2] & 0177777, (unsigned) R[3] & 0177777,
+            PSW & 0177777);
     WrMemW (pa, data);
     return;
     }
