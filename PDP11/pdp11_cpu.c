@@ -1161,10 +1161,58 @@ while (reason == 0)  {
        = BEFORE the pass = the setup question).  The window = 0115200-0115500 =
        K3.1's SETSHO disasm region (the EMT-64 at 115264, the EMT-40 at 115300,
        the failure test at 115314).  fprintf = the A341 idiom (the cameras are
-       free - no extra reference). */
-    if (sim_log && ((uint16) inst_pc >= 0115200) && ((uint16) inst_pc <= 0115500))
+       free - no extra reference).
+       A491v2 (gen-445): the window WIDENED down to the image's entry region
+       (0115000-0115700).  Gen-444's 0 rows in 115200-115500 has TWO readings:
+       the SETSHO dies pre-window, OR the ILMEMY's residency shifted the
+       partition and the image loaded elsewhere.  The v2 window separates
+       them: rows in 115000-115200 = the entry/setup pass (the failing pc =
+       the resource named); still 0 rows = the image MOVED (the base hunt =
+       the next step).  The KMON's own polling flood (111xxx) stays outside. */
+    if (sim_log && ((uint16) inst_pc >= 0115000) && ((uint16) inst_pc <= 0115700))
         fprintf (sim_log, "A491: SETSHO pc=%o IR=%06o\n",
             (uint16) inst_pc, IR & 0177777);
+    /* A493 (gen-446 CAMERA): THE DEMON'S IN-LINE MEMORY TEST - THE ILMEMY'S
+       EXECUTION, finally on film.  The manual's own phrase (5.4): "the IN-LINE
+       memory test is automatically initiated" - the ILMEMY is not a task, it
+       is DEMON running the buffer test inside its own image.  The film: the
+       DEMON dispatched 138 times, ALL boot-era (DBG 2-14M, pc_was=176634),
+       then never trapped again - the dispatch lane is trap-based and blind to
+       untrapped execution, so the test's post-connection life is invisible.
+       The window = 0176600-0176700, the DEMON's own loop pc (176634) and its
+       neighbors.  The valve = every 8th fetch (the loop would flood the film
+       otherwise - protip 37b); the registers ride along (the A341 idiom) so
+       the test's buffer pointers are visible.  Falsifiable: a PROGRESSING
+       test shows the pointer registers walking memory; a WEDGED test shows
+       the same loop with frozen pointers - the ILMEMY-vs-SETSHO jam's root. */
+    { static int32 a493_valve = 0;
+      if (sim_log && ((uint16) inst_pc >= 0176600) && ((uint16) inst_pc <= 0176700)
+          && ((a493_valve++ & 07) == 0))
+          fprintf (sim_log, "A493: DEMON pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
+              (uint16) inst_pc, IR & 0177777,
+              (unsigned) R[6], (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+              (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
+    }
+    /* A494 (gen-447 CAMERA): THE SPECIALIZED COMMON-POOL ALLOCATOR WALK -
+       the guilt verdict's executor on film.  The chain (17/17 raw-verified
+       on the media, Kimi's commission): exec vector 0o120136 -> handler
+       0o146324 (mov #40,r1) -> allocator 0o144646 = media 0o217646 under
+       D_exec_common = 0o53000.  The allocator preloads carry (sec at media
+       0o217700 = VA 0o144700), walks the free list rooted at VA 0o142126,
+       and exits with carry on the empty node (beq at media 0o217710 = VA
+       0o144710).  The pool was BORN EMPTY in the deposit (PT8ZECP2_pmem.bin
+       @PM 0o26126 = 0); the monitor's RUN-SETSHO path emits message #3
+       (Insufficient resources to run!) on carry.  The consumer of the pool
+       = THE OPEN CASE - this ledger names it: every row = one walk
+       instruction (r0 = the cursor/next, r1 = the request size, r2 = the
+       node base).  No valve: the walk is short, the ledger's completeness
+       is the point.  fprintf = the A341 idiom (the cmemwr lane - the
+       reliable one). */
+    if (sim_log && ((uint16) inst_pc >= 0144640) && ((uint16) inst_pc <= 0144770))
+        fprintf (sim_log, "A494: POOL pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
+            (uint16) inst_pc, IR & 0177777,
+            (unsigned) R[6], (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+            (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
     /* A352b (gen-277 CAMERA): THE WCS HANDSHAKE LOOP.  INIKLD
        040420-040464 (the file, verified against the gen-267-era banked
        pcs): MOV #5,R3 / JSR @#043606 the waiter / CMP R5,(R4) / BEQ
@@ -4124,6 +4172,23 @@ if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
        directly (the identity-top route real hardware uses), this names it. */
     else if (pa >= 00177620 && pa <= 00177657)
         sim_debug (DBG_DISPATCH, &cpu_dev, "A394c: PM mailbox wr %06o: %06o at %06o\n", pa, data, saved_PC);
+    /* A495 (gen-447 CAMERA): THE POOL-REGION STORE LEDGER - the system
+       cells' mutation history, on film at last.  The gen-443 mystery (the
+       pops' head-updates unfilmable in EVERY lane) = mechanism named this
+       session: the PMEM lane rides the PIO/window path (the (DARK2) cycle
+       class); the APR-mapped CPU stores go unfilmed.  This camera = the
+       store side at the CPU's own funnel: every WORD store landing in the
+       system-cell window PM 0o26100-0o26740 prints pc + pa + data.  The
+       window covers the general head 0o26110, the DM head 0o26122, the
+       SPECIALIZED head 0o26126, DMLIMIT/DMCURR 0o26426/30, the wait flag
+       0o26706, and the task-queue heads 0o26726/30.  ONE RUN = the pool's
+       complete mutation ledger = the consumer named.  fprintf = the cmemwr
+       lane (the reliable one).  Byte stores (PWriteB) = not covered - the
+       lists mutate by word MOVs; if this ledger shows gaps, the byte twin
+       is the follow-up. */
+    else if (pa >= 00026100 && pa <= 00026740)
+        fprintf (sim_log, "A495: POOLWR pa=%o data=%06o at pc=%o\n",
+            pa, data & 0177777, (uint16) inst_pc);
     WrMemW (pa, data);
     return;
     }
