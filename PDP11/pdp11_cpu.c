@@ -1213,6 +1213,41 @@ while (reason == 0)  {
             (uint16) inst_pc, IR & 0177777,
             (unsigned) R[6], (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
+    /* A497 (gen-449 CAMERA): THE DM-ALLOCATOR EXECUTION LEDGER - the 440A
+       rung's named watch, never filmed until now.  The land: VA 0o24600-
+       0o24700 = CIMSVC_V (the DM free-chain allocator: the pops @24652 =
+       `mov (r0),(r2)`-class, the chain walks, the push/pop return swap);
+       the accounting cells DMCURR/DMLIMIT (PM 0o26430/0o26426) ride in
+       the A495 store lane.  The wall this serves: the connect-era SETSHO
+       setup starvation (448's verdict: SHOW ALL works pre-VAX, dies with
+       "KMON-F Insufficient resources" post-connect) - the 440-era K3.1
+       map: "the wall = the EMT-64/EMT-40 request BEFORE the allocator".
+       This camera + the A491 (SETSHO pcs) + the A366 (every EMT) = the
+       request's full biography in one run: built? trapped? allocated?
+       refused?  The A494 idiom, no valve (the allocs = short bursts).
+       fprintf = the cmemwr lane (the reliable one). */
+    if (sim_log && ((uint16) inst_pc >= 024600) && ((uint16) inst_pc <= 024700))
+        fprintf (sim_log, "A497: DM pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
+            (uint16) inst_pc, IR & 0177777,
+            (unsigned) R[6], (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+            (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
+    /* A498 (gen-449 CAMERA): THE TASK-ENTRY LEDGER - Kimi commission 2's
+       zero-dispatch question made filmable.  The verdict was: "no film
+       evidence that the four-block ILMEMY overlay ever executed its first
+       EMT" - but the trap lane only films EMTs, and the entry pass itself
+       (the header walk, the setup before the first EMT-40 @0o100064, the
+       test-queue EMT-46 @0o100502) was dark.  This camera watches the two
+       tight entry windows (0o100040-0o100110, 0o100500-0o100510) so ANY
+       image loading at the low task VAs (ILMEMY, SINI, the diagnostic
+       overlays) leaves its entry biography: the load address, the entry
+       pass, the first EMT - or the silence of never arriving.  The A491
+       idiom; the windows are tight so no valve. */
+    if (sim_log && ((((uint16) inst_pc >= 0100040) && ((uint16) inst_pc <= 0100110)) ||
+                    (((uint16) inst_pc >= 0100500) && ((uint16) inst_pc <= 0100510))))
+        fprintf (sim_log, "A498: ENTRY pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o\n",
+            (uint16) inst_pc, IR & 0177777,
+            (unsigned) R[6], (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
+            (unsigned) R[3]);
     /* A352b (gen-277 CAMERA): THE WCS HANDSHAKE LOOP.  INIKLD
        040420-040464 (the file, verified against the gen-267-era banked
        pcs): MOV #5,R3 / JSR @#043606 the waiter / CMP R5,(R4) / BEQ
@@ -4186,7 +4221,7 @@ if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
        lane (the reliable one).  Byte stores (PWriteB) = not covered - the
        lists mutate by word MOVs; if this ledger shows gaps, the byte twin
        is the follow-up. */
-    else if (pa >= 00026100 && pa <= 00026740)
+    else if (pa >= 00026100 && pa <= 00027100)
         fprintf (sim_log, "A495: POOLWR pa=%o data=%06o at pc=%o\n",
             pa, data & 0177777, (uint32) ((uint16) inst_pc));
     /* A496 (gen-448 CAMERA): THE RENDEZVOUS-CELL LEDGER - the S35g wall's

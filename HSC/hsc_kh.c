@@ -1818,11 +1818,16 @@ hsc_cch_inval (CMEMBASE + 015034);
    item = displaced (the boot's Test 01 = the warning's subject — the
    DEMON's completion = the second handshake's question).  THE A345 IDIOM;
    the witness carries the pre-value. */
+/* gen-451 (S35r): THE A482 WRITE = SNIPPED - the fourth Kimi commission's
+   sealed verdict: our 031110 in the item slot starts a DRR child that
+   never completes initialization; it consumed the launcher's final wait
+   (the film: R0=123254 delivered @7652) and the waiter never re-registered
+   - every later DCB = unconsumable = the connect-era "Insufficient
+   resources".  Print-only now (the A351-retracted pattern); the falsifiable
+   = the waiter re-registers + the loads survive the connect. */
 sim_debug (KG_DBG_TRC, &kh_dev,
-    "A483: the item slot - PM 026274: %06o -> 031110 (the DRR's waiter-cell descriptor, the work token)\n",
+    "A482-SNIPPED (gen-451): the item slot PM 026274 left at %06o (the write retired per S35r)\n",
     GETW (026274));
-hsc_WrMemW (026274, 031110);                            /* the item slot <- the DRR's descriptor */
-hsc_cch_inval (026274);
 cq = GETP (hm + 004);                                   /* A201: return the DQE to the home
                                                            queue its own HM_CQ (+4) names -
                                                            the FW posted 031107 there, which
