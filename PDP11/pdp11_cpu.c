@@ -4188,7 +4188,7 @@ if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
        is the follow-up. */
     else if (pa >= 00026100 && pa <= 00026740)
         fprintf (sim_log, "A495: POOLWR pa=%o data=%06o at pc=%o\n",
-            pa, data & 0177777, (uint32) inst_pc);
+            pa, data & 0177777, (uint32) ((uint16) inst_pc));
     /* A496 (gen-448 CAMERA): THE RENDEZVOUS-CELL LEDGER - the S35g wall's
        one-camera falsifiable (the second Kimi commission's kit).  THE WALL:
        the diagnostic DCB @VA 0o121460 (PM 0o205460) sits queued on the
@@ -4208,7 +4208,7 @@ if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
        lane.  fprintf = the cmemwr lane (the reliable one). */
     else if (pa >= 00205360 && pa <= 00205740)
         fprintf (sim_log, "A496: RNDZ pa=%o %06o->%06o at pc=%o R0=%o R1=%o R2=%o R3=%o PSW=%06o\n",
-            pa, M[pa >> 1] & 0177777, data & 0177777, (uint32) inst_pc,
+            pa, M[pa >> 1] & 0177777, data & 0177777, (uint32) ((uint16) inst_pc),
             (unsigned) R[0] & 0177777, (unsigned) R[1] & 0177777,
             (unsigned) R[2] & 0177777, (unsigned) R[3] & 0177777,
             PSW & 0177777);
