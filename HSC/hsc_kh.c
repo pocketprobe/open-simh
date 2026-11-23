@@ -1184,6 +1184,11 @@ if (hm == 0) {
    FW's LOF/BC stay exactly as posted - and return the DQE to the
    home queue its own +4 names (the DRR), falling back to the CIM
    pointer only if +4 is zero. */
+/* S39f RETIREMENT (gen-466, 2026-11-23): FOR DATAGRAMS A201 STANDS DOWN - both of its
+   premises died with the honesty cut (the CIM cell IS written by the executive's K.ci
+   init; "the kernel", the DRR's consumer, was PRKSI's walk on a forged record).  The
+   datagram tail at the end of this function now delivers to the CI manager's queue, as
+   the reference build does.  The MSG path keeps A201's rule for its own gen. */
 if (opc == OPC_MSG)
     PUTW (hm + HM_LOF, lof);
 PUTB (hm + HM_CB + 00, node);                           /* source */
@@ -1398,16 +1403,24 @@ sim_debug (DBG_TRC, &kh_dev, "A461r: STANDS DOWN - 0144442 = %06o (the firmware'
    (the next probe = the full kg_send call with the item the precision
    pass names). */
 {
-extern int32 trap_req;                                 /* the per-function extern law (hsc_kg.c:82/86/89's idiom) */
-extern int32 ipl;
-extern int32 calc_ints (int32 nipl, int32 trq);
 uint32 waitq = 015004;                                 /* the response lane's parked-waiter queue (head = the mark) */
-uint32 wmask;
+/* S39f RETIREMENT (gen-466, 2026-11-23): A462 / A464 / A465 / A466 / A467 STAND DOWN -
+   print-only.  THE GEN-465 FILM + CORPSE: the firmware's CI receive chain exists and has
+   never been used.  The executive registers the CI manager's queue in the K.ci record
+   (KH$CIM = CM 0144542: pc 36164 at t=14.71M -> CM 032764; pc 41126 at t=16.52M ->
+   006777 = CM 033774, a fresh transmission queue: SRVC 003231 -> CM 015144 -> SRVC
+   003201 -> CM 015004, an INTERRUPT queue whose mask cell 015000 = 1 = CB4), and never
+   reads that queue's head again - it is a kick-me mailbox.  This block was the hand-made
+   imitation of the kick: A462 rang CB4 itself, A464/A470 dropped a BLANK ticket
+   (007774) into 015004 - the interrupt queue's HEAD cell, the chain's landing cell - and
+   A465/A466/A467/A475 defused the walk that the fake ticket sent down the wrong records.
+   All of it stood in for the delivery A201 was denying (the tail below); none of it is
+   in the reference build (eb6b4c6: the whole file has no SET_INT and no write to these
+   cells); every piece fired on every arriving packet (37x on 465).  With the real chain
+   live, the fake ticket would sit at the HEAD of the queue the chain delivers to and the
+   consumer would walk the blank instead of the datagram.  The original comments stay as
+   history; the witnesses fire on the parent's cadence. */
 if (GETW (waitq) == 1) {                               /* the waiter is home (the boot park) */
-    wmask = GETW (waitq - Q_SRVC) & 017;               /* its OWN line choice (film: 015000 = 000001 = CB4) */
-    if (wmask) {
-        if (wmask & 001)
-            SET_INT (CB4);
         /* A462v2 (gen-432): THE CB4 RESTRICTION - the A484v3 cure extended to
            the sibling site, executing THE A484 COMMENT'S OWN PRE-DECLARED CURE
            ("extra CB5/CB6 consumers fault = restrict to CB4", hsc_mem.c:1726).
@@ -1436,10 +1449,7 @@ if (GETW (waitq) == 1) {                               /* the waiter is home (th
            the print = the payload's witness, the FIRE = the restriction);
            the "-> CB4 (v2)" suffix = the build reporter (which build ran =
            self-identifying on the film). */
-        trap_req = calc_ints (ipl, trap_req);
-        sim_debug (DBG_TRC, &kh_dev, "A462: waiter ring - mark at %06o, mask %06o -> CB4 (v2)\n",
-            waitq, GETW (waitq - Q_SRVC));
-        }
+        sim_debug (DBG_TRC, &kh_dev, "A462r: STANDS DOWN - the waiter is home (0015004 = 1); no ring - the wake is the K.ci queue chain's own (kg_send's forward to 0015004 rings CB4)\n");
     /* A463 (gen-405): THE WAITER'S TICKET.  Dig-scs report2 addendum-2
        decoded the consumed exemplar end-to-end: the FW's own enqueue
        (402, DBG 36134671-36134797) wrote the ticket TAIL-FIRST - pc
@@ -1497,11 +1507,6 @@ if (GETW (waitq) == 1) {                               /* the waiter is home (th
        DRR still never advances, the wake must ALSO reach the DRR's own
        waiter entry (0144440) - the descriptor table's untaken park -
        and THAT becomes the next (likely final) cut. */
-    if ((GETW (037710) == 0) && (GETW (037712) == 0)) {
-        hsc_WrMemW (CMEMBASE + waitq + 2, 007774);      /* WTTL first - pc 12044's idiom */
-        hsc_cch_inval (CMEMBASE + waitq + 2);
-        hsc_WrMemW (CMEMBASE + waitq, 007774);          /* then WTHD - the exemplar's own value (037710>>2) */
-        hsc_cch_inval (CMEMBASE + waitq);
         /* A465 (gen-407): THE SECONDARY PREFILL.  Dig-scs addendum-3
            decoded the walk's rounds: each round LCK-reads a SECONDARY
            cell (round 1: the envelope terminal 037764; rounds 2+: the
@@ -1528,11 +1533,6 @@ if (GETW (waitq) == 1) {                               /* the waiter is home (th
            ask-cycle runs on its cadence with the clean status, the DRR
            head advances, the first 266xx (CIMSTARTCB), the first
            STACK, "Opening VC with node 2" on the VAX film. */
-        hsc_WrMemW (CMEMBASE + 0015010, 007774);        /* queue#1's waiter cell <- the blank's own pointer */
-        hsc_cch_inval (CMEMBASE + 0015010);
-        sim_debug (DBG_TRC, &kh_dev, "A464: blank ticket - WTHD/WTTL %06o/%06o <- 007774 (pool 037710)\n",
-            waitq, waitq + 2);
-        sim_debug (DBG_TRC, &kh_dev, "A465: secondary prefill - 0015010 <- 007774 (the defused follow)\n");
         /* A466 (gen-408): THE STALE TERMINAL ZERO - the root poison named
            by addendum-3 and confirmed by the 407 film: round 1's
            secondary cell 037764 (the ELOG walk's envelope-completion
@@ -1554,11 +1554,6 @@ if (GETW (waitq) == 1) {                               /* the waiter is home (th
            remaining path = the legal registration chain (item ->
            registration service -> wake -> terminate, addendum-3's Q3)
            - and beyond it, the DRR consume. */
-        if (GETW (037764) == 1) {
-            hsc_WrMemW (CMEMBASE + 037764, 0);
-            hsc_cch_inval (CMEMBASE + 037764);
-            sim_debug (DBG_TRC, &kh_dev, "A466: stale terminal zero - 037764 = 1 (ELOG marker, stale) -> 0\n");
-            }
         /* A467 (gen-409): THE ENQUEUE'S OWN ZERO - the tail decoded (dig-scs
            addendum-4: the handler is STATIC firmware, found at pcs
            0010160-0010546 in the 402-era PM dump).  The fault chain,
@@ -1584,14 +1579,11 @@ if (GETW (waitq) == 1) {                               /* the waiter is home (th
            continue -> the ask-cycle on its cadence -> the DRR head (0144434)
            advances -> the first 266xx (CIMSTARTCB) -> the first STACK ->
            "Opening VC with node 2" on the VAX film. */
-        hsc_WrMemW (CMEMBASE + 037760, 0);
-        hsc_cch_inval (CMEMBASE + 037760);
-        sim_debug (DBG_TRC, &kh_dev, "A467: enqueue zero - 037760 (next-hop) -> 0 (the walk terminates after round 1)\n");
-        }
-    else
-        sim_debug (DBG_TRC, &kh_dev, "A464: pool 037710 not blank (word0=%06o) - ring only, no ticket\n",
-            GETW (037710));
+        sim_debug (DBG_TRC, &kh_dev, "A464r: STANDS DOWN - no ticket: 0015004/0015006 = %06o/%06o, 0015010 = %06o, 0037760/0037764 = %06o/%06o (the firmware's cells; untouched)\n",
+            GETW (waitq), GETW (waitq + 2), GETW (0015010), GETW (037760), GETW (037764));
     }
+else
+    sim_debug (DBG_TRC, &kh_dev, "A464r: STANDS DOWN - the waiter is not home (0015004 = %06o); nothing posted, nothing rung\n", GETW (waitq));
 }
 
 /* A469 (gen-411): THE CHAIN-HEAD POST - A468's correction, taught by the
@@ -1698,10 +1690,8 @@ sim_debug (DBG_TRC, &kh_dev, "A469r: STANDS DOWN - 0144440 = %06o (the K.ci reco
    only (the A464 blank already covers the gated case; A470 keeps the
    unconditional WTHD write for the non-blank-pool case), the WTTL stays
    000000, the walk's status reads clean and proceeds. */
-sim_debug (DBG_TRC, &kh_dev, "A470: queue#0 ticket - 0015004: %06o -> 007774 (the blank - the take-path's shape; the WTTL stays the walk's status cell)\n",
+sim_debug (DBG_TRC, &kh_dev, "A470r: STANDS DOWN - 0015004 = %06o (the interrupt queue's HEAD cell = the chain's landing cell; untouched)\n",
     GETW (015004));
-hsc_WrMemW (CMEMBASE + 015004, 007774);                 /* then WTHD - the SCS processor's trigger */
-hsc_cch_inval (CMEMBASE + 015004);
 
 /* A475 (gen-417): THE CONSUME-SIDE TAIL ASSIST - the kg_get grammar ported.
    Dig-scs addendum-10 decoded the 416 loop cycle-exact (~24 counts): 116604
@@ -1721,10 +1711,8 @@ hsc_cch_inval (CMEMBASE + 015004);
    the walk's next status read, the assist loses the race and the fallback =
    the walk-terminating ticket shape (the dig's next probe).  THE A345
    IDIOM; the witness line carries the pre-value. */
-sim_debug (DBG_TRC, &kh_dev, "A475: consume-side tail assist - 0015006: %06o -> 000000 (the kg_get tail-maintenance grammar)\n",
+sim_debug (DBG_TRC, &kh_dev, "A475r: STANDS DOWN - 0015006 = %06o (the interrupt queue's TAIL cell; untouched)\n",
     GETW (015006));
-hsc_WrMemW (CMEMBASE + 015006, 0);
-hsc_cch_inval (CMEMBASE + 015006);
 
 /* A477 (gen-419): THE STATUS BYTE - the walk's own request, answered.
    Dig-scs addendum-12: the corpse's own disassembly IS the grammar - the
@@ -1887,12 +1875,56 @@ sim_debug (DBG_TRC, &kh_dev, "A478r: STANDS DOWN - queue-1 head 015034 = %06o (t
 sim_debug (KG_DBG_TRC, &kh_dev,
     "A482-SNIPPED (gen-451): the item slot PM 026274 left at %06o (the write retired per S35r)\n",
     GETW (026274));
-cq = GETP (hm + 004);                                   /* A201: return the DQE to the home
+/* S39f RETIREMENT (gen-466, 2026-11-23): A201 STANDS DOWN FOR DATAGRAMS - the reference's
+   delivery restored (eb6b4c6:HSC/hsc_kh.c, kh_receive_int, Burke 2023-06-18: "cq = GETP
+   (kh + KH_CIM)" - "send to CI manager" - "kg_send (cq, hm)").  A201 (2026-11-02) returned
+   every filled DQE to the queue its +4 names (the DRR = the buffer supply), so a received
+   datagram went straight back onto the free list and the CI manager never saw one: 25
+   STARTs on the 465 film, all filed in the DRR, zero STACKs, "No connections open" -
+   and no film in any era shows a different result.  A201'S TWO PREMISES, BOTH GONE:
+   (1) "the CIM pointer cell was NEVER written by anyone: it still held the walk token
+   031463" - true in gen 48's world, false since the executive's K.ci init runs: the 465
+   film has pc 36164 writing 006575 and pc 41126 writing 006777 into CM 0144542; (2)
+   "the kernel is the DRR's consumer" - that consumer was PRKSI's module walk servicing a
+   FORGED K.ci record (the A461/A477 era), retired in f2b36ff5; nothing has consumed the
+   DRR since.  THE CHAIN THE PORT BYPASSED (the 465 corpse): CM 033774 (flags 040, service
+   pointer 003231) -> CM 015144 (flags 040, service pointer 003201) -> CM 015004 (flags
+   100 = interrupt queue, mask cell 015000 = 1 = CB4): kg_send's own forward carries the
+   datagram down it and the last link rings - the wake this block's scaffolds imitated by
+   hand.  THE FIELDS: LOF and BC carry the received datagram's own class and length (the
+   reference's 044077/064077 and len) - A201's "sacred fields" were sacred to the disk
+   walk, not to the CI manager; +4 (HM_CQ) is LEFT AS THE FIRMWARE POSTED IT (031107, the
+   buffer's home): the reference zeroes it with no stated reason, and the firmware wrote
+   it on every datagram DQE.  THE MSG PATH KEEPS A201'S RULE (its own gen).  A datagram
+   with no registered queue is dropped with the DQE returned to the DRR (a real K.ci
+   counts it as discarded).  THE FORK: (i) the chain runs and the CI manager answers - a
+   STACK goes out, the VAX logs it, the console shows a connection; (ii) the chain runs
+   and the consumer faults on the real item - the dump names the walk's gate; (iii) the
+   chain runs, nothing consumes - the consumer's entry condition is the next decode;
+   (iv) first-only - the firmware does not re-arm the chain, later datagrams insert
+   silently; (v) the DRR runs dry - the firmware does not return DQEs. */
+if (opc != OPC_MSG) {                                   /* a datagram: the reference's delivery, restored */
+    PUTW (hm + HM_LOF, lof);                            /* the received datagram's own class and length */
+    PUTW (hm + HM_BC, len);
+    cq = GETP (kh + KH_CIM);                            /* send to CI manager */
+    if ((cq == 0) || (cq & 1) || (cq > 0177776) || Q_EMPTY (kh + KH_CIM)) {
+        sim_debug (DBG_TRC, &kh_dev, "A201r: STANDS DOWN - datagram DROPPED: the K.ci's CI-manager queue cell %06o = %06o (no queue registered; the DQE goes back to the DRR)\n",
+            kh + KH_CIM, GETW (kh + KH_CIM));
+        if (GETP (kh + KH_DRR) != 1)                    /* never forward an "empty" DRR (its q-4 is the SRR's head) */
+            kg_send (kh + KH_DRR, hm);
+        return SCPE_OK;
+        }
+    sim_debug (KG_DBG_TRC, &kh_dev, "A201r: STANDS DOWN - datagram to the CI manager's queue %06o (HM %06o, LOF %06o, BC %06o) - not back to the DRR\n",
+        cq, hm, lof, len);
+    }
+else {
+    cq = GETP (hm + 004);                               /* A201: return the DQE to the home
                                                            queue its own HM_CQ (+4) names -
                                                            the FW posted 031107 there, which
                                                            expands to 0144434 = the DRR */
-if (cq == 0)
-    cq = GETP (kh + KH_CIM);                            /* fall back to the CIM pointer */
+    if (cq == 0)
+        cq = GETP (kh + KH_CIM);                        /* fall back to the CIM pointer */
+    }
 kg_send (cq, hm);
 
 return SCPE_OK;
