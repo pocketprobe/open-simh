@@ -1189,6 +1189,32 @@ if (hm == 0) {
    init; "the kernel", the DRR's consumer, was PRKSI's walk on a forged record).  The
    datagram tail at the end of this function now delivers to the CI manager's queue, as
    the reference build does.  The MSG path keeps A201's rule for its own gen. */
+/* S39g (gen-467, 2026-11-23): THE RECEIVE LAYOUT RESTORED - both copies start at the packet's
+   OPCODE byte (CI_OPC), as in the reference build (eb6b4c6: "memcpy (..., &pkt->data[CI_OPC],
+   (pkt->length - CI_OPC))"), not at the text byte (A205's CI_TEXT - a send-side correction
+   that was applied to the receive side too).  THE FILM (gen-466, the first run in which the
+   CI manager ever saw a datagram): its completion handler (CIMGR VA 31352-32064, read off
+   the parked sim) allocates the packet's queue entries (VA 30614 "alloc DQE/MQE") and then
+   tests THE FIRST BYTE OF THE DATA BLOCK against 2 to decide which pool the buffer goes
+   back to - "movb 0(r4),2(r6) ... cmpb #2,(r6)+": with the opcode first that is "is this a
+   MESSAGE" (OPC_MSG = 2; OPC_DG = 1 = datagram); with the text first it reads the PPD type
+   instead (0 START, 1 STACK, 2 ACK, 3 SCSDG, 4 SCSMSG, 5 ELOG) - datagrams sorted right by
+   accident, a message or an ACK sorted into the wrong pool.  The byte count the port writes
+   (BC = pkt->length - LEN_HEADER, LEN_HEADER = CI_OPC = 5) has always counted from the
+   opcode: with the text-first copy it overstates the block by two bytes.  And the firmware
+   reads a datagram's TYPE at a fixed offset of this block: with the block shifted by two
+   it reads the wrong byte, so a START is never recognized as one (466: 21 datagrams
+   delivered, read, and returned; zero replies; CIMGR's START path - CERF's "VC closed with
+   node !UB ... due to START received", CIMGR's "R.ID - About to send START" - never ran).
+   THE SEND SIDE IS UNCHANGED (text-first): the firmware's send blocks carry the PPD text
+   and the port supplies the opcode and flags from the command's class - the ELOGs go out
+   correctly that way.
+   CORRECTION, same day: an earlier draft of this note called the destination
+   "&CM[(hm + HM_MSG) >> 1]" a half-address bug and "fixed" it.  It is not a bug:
+   the port's offsets are byte-style addresses and the accessors shift
+   (hsc70_defs.h: RdxMemW(x,pa) = x[pa >> 1], WrxMemW likewise), so that
+   expression IS the word at hm + HM_MSG - the same cell PUTW (hm + HM_MSG)
+   addresses.  The destination is the reference's, unchanged. */
 if (opc == OPC_MSG)
     PUTW (hm + HM_LOF, lof);
 PUTB (hm + HM_CB + 00, node);                           /* source */
@@ -1196,9 +1222,9 @@ PUTB (hm + HM_CB + 01, ~node);                          /* complement */
 
 if (((lof & 077) != 077) && (opc == OPC_MSG)) {
 //    sim_printf ("Receive packet to control memory\n");
-    memcpy (&CM[(hm + HM_MSG) >> 1], &pkt->data[CI_TEXT], (pkt->length - CI_TEXT));
+    memcpy (&CM[(hm + HM_MSG) >> 1], &pkt->data[CI_OPC], (pkt->length - CI_OPC));   /* S39g: opcode-first; the destination = the accessors' own indexing */
     {                                                   /* A308: bulk CM write = DMA: invalidate */
-    uint32 a, n = pkt->length - CI_TEXT;
+    uint32 a, n = pkt->length - CI_OPC;
     for (a = (hm + HM_MSG) & ~1; a < (hm + HM_MSG) + n; a += 2)
         hsc_cch_inval (CMEMBASE + a);
     }
@@ -1249,9 +1275,9 @@ else {
     dma = dma & DMEMMASK;
 //    sim_printf ("Receive packet to data memory: %o\n", dma);
 
-    memcpy (&DM[dma >> 1], &pkt->data[CI_TEXT], (pkt->length - CI_TEXT));
+    memcpy (&DM[dma >> 1], &pkt->data[CI_OPC], (pkt->length - CI_OPC));      /* S39g: opcode-first, the reference's layout */
     sim_debug (DBG_TRC, &kh_dev, "A490: DMEM bulk fill %07o..%07o (%u bytes) host message\n",
-        dma, (unsigned) (dma + (pkt->length - CI_TEXT) - 1), (unsigned) (pkt->length - CI_TEXT));
+        dma, (unsigned) (dma + (pkt->length - CI_OPC) - 1), (unsigned) (pkt->length - CI_OPC));
     kg_print_struct (NULL, &kh_unit, hm, hmd_stc);
     }
 
@@ -1903,28 +1929,34 @@ sim_debug (KG_DBG_TRC, &kh_dev,
    chain runs, nothing consumes - the consumer's entry condition is the next decode;
    (iv) first-only - the firmware does not re-arm the chain, later datagrams insert
    silently; (v) the DRR runs dry - the firmware does not return DQEs. */
-if (opc != OPC_MSG) {                                   /* a datagram: the reference's delivery, restored */
+/* S39g RETIREMENT (gen-467, 2026-11-23): A201 JETTISONED WHOLE (Dana: "A201 i think is
+   something to jettison") - its last rule, the MSG path's "return to the home queue",
+   goes too: EVERY received packet goes to the CI manager's queue, as the reference does.
+   THE 466 RUN closed the gen-466 fork: the chain ran 21 of 21 (both forwards and the CB4
+   ring per datagram), the kernel's take-path and the CI manager consumed every one (the
+   CI manager dequeues at CIMGR VA 24212, allocates the packet's queue entries, sorts the
+   buffer and hands it back as the port's command 4), the port recycled all 21 - and no
+   crash, no starvation, no "first-only": forks (ii)-(v) refuted.  What did not happen is
+   the reply: the firmware never recognized a START (see the receive-layout note above).
+   A packet with no registered queue is dropped with its buffer returned to its own pool
+   (datagram -> the DRR, message -> the SRR) - never posted into an EMPTY ring: a kg
+   queue's q-4 cell is the service pointer only where the firmware built one; on these two
+   rings it is a neighbour's cell (the DRR's q-4 is the SRR's head), and the "empty queue"
+   branch of kg_send would follow it. */
+if (opc != OPC_MSG) {                                   /* a datagram: the reference's own class and length */
     PUTW (hm + HM_LOF, lof);                            /* the received datagram's own class and length */
     PUTW (hm + HM_BC, len);
-    cq = GETP (kh + KH_CIM);                            /* send to CI manager */
-    if ((cq == 0) || (cq & 1) || (cq > 0177776) || Q_EMPTY (kh + KH_CIM)) {
-        sim_debug (DBG_TRC, &kh_dev, "A201r: STANDS DOWN - datagram DROPPED: the K.ci's CI-manager queue cell %06o = %06o (no queue registered; the DQE goes back to the DRR)\n",
-            kh + KH_CIM, GETW (kh + KH_CIM));
-        if (GETP (kh + KH_DRR) != 1)                    /* never forward an "empty" DRR (its q-4 is the SRR's head) */
-            kg_send (kh + KH_DRR, hm);
-        return SCPE_OK;
-        }
-    sim_debug (KG_DBG_TRC, &kh_dev, "A201r: STANDS DOWN - datagram to the CI manager's queue %06o (HM %06o, LOF %06o, BC %06o) - not back to the DRR\n",
-        cq, hm, lof, len);
     }
-else {
-    cq = GETP (hm + 004);                               /* A201: return the DQE to the home
-                                                           queue its own HM_CQ (+4) names -
-                                                           the FW posted 031107 there, which
-                                                           expands to 0144434 = the DRR */
-    if (cq == 0)
-        cq = GETP (kh + KH_CIM);                        /* fall back to the CIM pointer */
+cq = GETP (kh + KH_CIM);                                /* send to CI manager - every received packet */
+if ((cq == 0) || (cq & 1) || (cq > 0177776) || Q_EMPTY (kh + KH_CIM)) {
+    sim_debug (DBG_TRC, &kh_dev, "A201r: STANDS DOWN - %s DROPPED: the K.ci's CI-manager queue cell %06o = %06o (no queue registered; the buffer goes back to its pool)\n",
+        (opc != OPC_MSG) ? "datagram" : "message", kh + KH_CIM, GETW (kh + KH_CIM));
+    if (GETP (kh + ((opc != OPC_MSG) ? KH_DRR : KH_SRR)) != 1)
+        kg_send (kh + ((opc != OPC_MSG) ? KH_DRR : KH_SRR), hm);
+    return SCPE_OK;
     }
+sim_debug (KG_DBG_TRC, &kh_dev, "A201r: STANDS DOWN - %s to the CI manager's queue %06o (HM %06o, LOF %06o, BC %06o) - not back to the pool\n",
+    (opc != OPC_MSG) ? "datagram" : "message", cq, hm, GETW (hm + HM_LOF), GETW (hm + HM_BC));
 kg_send (cq, hm);
 
 return SCPE_OK;
