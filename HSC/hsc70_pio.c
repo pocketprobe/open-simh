@@ -719,6 +719,8 @@ int32 rg = (pa >> 1) & 037;
 HDIB *dibp = NULL;
 uint32 slot = 0;
 uint16 action, mask;
+static int32 a512_done = 0;                              /* A512v2: ONE-SHOT - the 461 run's
+                                                           lesson (the receipts below) */
 
 switch (rg) {                                           /* decode pa<2:1> */
 
@@ -738,6 +740,53 @@ switch (rg) {                                           /* decode pa<2:1> */
             sim_debug (DBG_CWIN, &pio_dev,
                 "WADR%d wr (set %o): %o\n", rg, WINDR, data);
         WADR[WINDR][rg] = data;
+        /* A512 (gen-461): THE WELL STOCKED ON THE ASK'S OWN AIM - the
+           gen-460 lesson corrected.  The A511 cut (reverted) stocked the
+           well at the A505 trigger - which the films show is a BOOT-ERA
+           event (the disk enumeration, DBG ~5.7M, pre-banner): the stock
+           landed inside the boot's SUBLBI-ask era and the run spun at the
+           emt-52 semaphore wait (PC 0o16266, pre-banner; nothing ever read
+           the tokens - zero emt-46 asks, zero CWIN/CMEM reads after the
+           write - the timing shift alone broke the boot's wake race).
+           THE HONEST TRIGGER = THE FW'S OWN AIM: PRKSI's well-ask opens
+           with `mov @#142252,@#170016` (VA 0o114130) - WADR7 <- CMACTIVE
+           (0o3207) - a handful of instructions before the emt-46 read;
+           this hook stocks the well AT THE AIM, only when empty (the boot
+           sentinel 1), so the delivery can never precede the consumer by
+           more than microseconds and can never touch the boot (SUBLBI
+           aims WADR5, the launcher aims 0o33240 - the token itself
+           discriminates).  The stock = the boot's own dialect (the
+           gen-460 prep dig): T1 0o3204's word0 <- T2 (0o3215), T2's
+           word0 <- 1 (the end sentinel), the well head (CM 015034) <- T1
+           - items before head; the A345 idiom on every write.  The FW
+           writes the item bodies itself (the pool-return dialect at VA
+           0o114402-432).  Re-stocks on later passes when the well drains
+           (the recycle the FW's retire pass owns on real hardware - the
+           A207 note's port-side window duty). */
+        /* A512v2 (gen-462): ONE-SHOT.  The 461 run (appended to the 460
+           films, seam-aware) PROVED round one flawless: the stock (pcs
+           14466-class) -> the FW's consume `0015034 = 003215 at 11400`
+           (the advance, filmed) -> the ask path RAN -> ILMEMY tested (the
+           pane's full battery) -> the head re-parked at 1 (@7604).  The
+           RE-stock (round two) = the crash: the second consume wrote the
+           head := 003201 = CBPOOL (@702 - the machinery linked the well to
+           the pool door) and the walk ran off its end (R0 = 177774 = -2,
+           `cmp (r0),r1` @pc 14512 -> the NXM -> the SUBSYSTEM EXCEPTION,
+           code 010002 = the instruction stream, not a table entry).  The
+           port may lend each block ONCE; the second lend = the wrong
+           tense.  The recycle (later passes) = the FW's own economy once
+           the chain completes - not ours to force. */
+        if ((rg == 007) && (data == 003207) && !hsc_preinit && !a512_done &&
+            (GETW (015034) == 1)) {
+            a512_done = 1;
+            hsc_WrMemW (CMEMBASE + 015020, 003215);
+            hsc_cch_inval (CMEMBASE + 015020);          /* T1's link -> T2 */
+            hsc_WrMemW (CMEMBASE + 015054, 000001);
+            hsc_cch_inval (CMEMBASE + 015054);          /* T2's end sentinel (the boot's empty form) */
+            hsc_WrMemW (CMEMBASE + 015034, 003204);
+            hsc_cch_inval (CMEMBASE + 015034);          /* the well head -> T1 */
+            fprintf (sim_log, "A512: THE WELL STOCKED ON THE AIM - WADR7 <- 3207, head 015034 was empty; T1 003204, T2 003215, end 1\n");
+            }
         return SCPE_OK;
 
     case 010:                                           /* WINDR */
