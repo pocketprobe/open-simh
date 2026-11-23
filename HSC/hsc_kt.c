@@ -581,7 +581,7 @@ t_bool run;
 if (act == K_RUN) {
     kt_dib.cma = kg_init (&run);
     sim_debug (DBG_TRC, &kt_dev, "K.sti %d startup: KH = %06o at %o\n", req, kt_dib.cma, (uint16)inst_pc);
-    PUTW (kt_dib.cma + KG_RSL, 1);                        /* KG$RSL - result of self test */
+    PUTW (kt_dib.cma + KG_RSL, kt_dib.sts);                        /* KG$RSL - the microdiagnostic result = this module's type (K_STI) - S39, was 1 */
     PUTW (kt_dib.cma + KG_VRS, 01452);                    /* KG$VRS - version (DS = 3, MC = 42) - A248 rolled back */
     if (!run)
         return SCPE_OK;
@@ -1285,7 +1285,7 @@ uint32 ksa, cq, dc;
 
 ksa = kt + KT_S0 + (port * 16);                         /* drive state area */
 if (GETW (kt + KG_RSL) == 0) {                          /* test started? */
-    PUTW (kt + KG_RSL, 1);                              /* KG$RSL - result of self test */
+    PUTW (kt + KG_RSL, dib->sts);                              /* KG$RSL - the microdiagnostic result = this module's type (K_STI) - S39, was 1 */
     dc = kg_receive (ksa + KSA_DHD);                    /* get DCB from drive state area */
     if (dc) {
         cq = GETP (dc + DC_0CQ);                        /* get completion queue */

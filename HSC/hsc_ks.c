@@ -717,7 +717,18 @@ if (act == K_RUN) {
     if (kg_new >= 0100000) {
         ks_dib.cma = kg_new;
         sim_debug (DBG_TRC, &ks_dev, "K.sdi %d startup: KH = %06o at %o\n", req, ks_dib.cma, (uint16)inst_pc);
-        PUTW (ks_dib.cma + KG_RSL, 1);                  /* KG$RSL - result of self test */
+        /* S39 (gen-463, 2026-11-23): THE RESULT = THE MODULE'S OWN TYPE CODE (was 1).
+           KG$RSL (+0o74) is the module record's MICRODIAGNOSTIC RESULT cell: service
+           manual 8.3.4 - the requestor status after a passed self-test IS the module
+           type (001 the K.ci, 002 the disk channel); gen-399's instruction-level decode
+           of the DIT walk: "THE MODULE MUST WRITE ITS TYPE CODE" (CMP #1 / CMP #2),
+           the A458 precedent (the boot template cell gets 2).  The old 1 answered
+           "K.ci" in the disk module's own cell - the GEN-400 family's (the slot-blind
+           KSTR canon) result-cell twin.  The firmware's only reader of the home cell
+           is PRKSI's zero/nonzero poll (engine VA 0o115530: 43 reads on the 462 film,
+           no other) - inert to the flow, honest in the cell.  Dana: "the emulator
+           need to return a healthy correct adapter type for all of them." */
+        PUTW (ks_dib.cma + KG_RSL, ks_dib.sts);                  /* KG$RSL - the microdiagnostic result = this module's type (K_SDI) */
         PUTW (ks_dib.cma + KG_VRS, 01452);              /* KG$VRS - version (DS = 3, MC = 42) - A248 ROLLED BACK per Kyle: the original ran every healthy gen since Burke; the fault-2 decode = possibly a fluke */       /* KG$VRS - A248: the versioned format (45=2, 44=52) */
         }
     else
@@ -1654,8 +1665,12 @@ if (!(a447_breaths & 0xFF))                            /* every 256th breath - t
 }
 
 ksa = ks + KS_S0 + (port * 16);                         /* drive state area */
+    /* S39 (gen-463): the result = this module's OWN type code (dib->sts = K_SDI =
+       002), was 1 - see the startup twin in ks_init.  PRKSI clears the cell, posts
+       the DCB to the KSA, and polls it for zero/NONZERO (engine VA 0o115530); this
+       branch is the designed answerer (filmed answering at t=44424236 on 462). */
 if (GETW (ks + KG_RSL) == 0) {                          /* test started? */
-    PUTW (ks + KG_RSL, 1);                              /* KG$RSL - result of self test */
+    PUTW (ks + KG_RSL, dib->sts);                              /* KG$RSL - the microdiagnostic result = this module's type (K_SDI) */
     dc = kg_receive (ksa + KSA_DHD);                    /* get DCB from drive state area */
     if (dc) {
         cq = GETP (dc + DC_0CQ);                        /* get completion queue */

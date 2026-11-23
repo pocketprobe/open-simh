@@ -1289,11 +1289,26 @@ if ((kh_req[node]) && (dg_type == PPD_SCSMSG) && (scs_type & 0x1)) {  /* pending
    form or the exec's own bell).  THE DOORBELL-CLASS WATCH: this ring = the
    A462-idiom cousin - retirement review when the DRR waiter's own grammar
    lands (the jettison sixth-sense applies). */
-    if (GETP (0144434) != 0) {
-        hsc_WrMemW (CMEMBASE + 0155134, 1);
-        hsc_cch_inval (CMEMBASE + 0155134);
-        sim_debug (DBG_TRC, &kh_dev, "A486: DRR arrival ring - 0155134 <- 1\n");
-        }
+/* S39 RETIREMENT (gen-463, 2026-11-23): THE RING STANDS DOWN - print-only.
+   The 462 film + the corpse's own listing: CM 0155134 is the K.sdi's
+   KG$RSL - its MICRODIAGNOSTIC RESULT cell (the firmware's module record =
+   the KG$ layout: cma 0o155040 + 0o74; service manual 8.3.4 - the requestor
+   status IS the microdiagnostic result).  The firmware's PRKSI clears it
+   (engine VA 0o115330 'clr 74(r1)'), posts the DCB to the K.sdi's KSA, and
+   polls it for eleven world-ticks; our own ks_svc head is the designed
+   answerer (hsc_ks.c: 'if (GETW (ks + KG_RSL) == 0) { PUTW ...; dc =
+   kg_receive (ksa + KSA_DHD); ... kg_send (cq, dc); }' - filmed answering
+   at t=44424236).  A datagram arrival is not a disk module's self-test:
+   this ring forged a PASS into another module's result cell (17 fires on
+   the 462 run), and a fire inside PRKSI's poll window would satisfy the
+   poll before the DCB came back - the 115612 GET would spin to its
+   timeout and take the FAILURE path (117010).  The only firmware reader of
+   the cell is PRKSI's zero/nonzero poll (pc 115530: 43 reads, the whole
+   run).  The cell is the K.sdi's to answer - the watch the original comment
+   asked for is hereby held. */
+if (GETP (0144434) != 0)
+    sim_debug (DBG_TRC, &kh_dev, "A486r: STANDS DOWN - the K.sdi's result cell 0155134 = %06o (its own module's to write; untouched)\n",
+        GETW (0155134));
 
 /* A461 (gen-403): THE DRR STATUS CLEAR - the stale error stamp.  The
    dig-scs decode (/tmp/dig-scs/report.md): the DRR's +6 status word
@@ -1331,12 +1346,21 @@ if ((kh_req[node]) && (dg_type == PPD_SCSMSG) && (scs_type & 0x1)) {  /* pending
    completions, "not by forging datagrams, which derail the peer into a
    re-handshake with a ghost" - the A486 ring = the semaphore class, not the
    forged-datagram class.) */
-if (GETW (0144442) == 000401) {
-    sim_debug (DBG_TRC, &kh_dev, "A461: DRR status clear - 0144442 = %06o (stale HME error)\n",
-        GETW (0144442));
-    hsc_WrMemW (CMEMBASE + 0144442, 0);
-    hsc_cch_inval (CMEMBASE + 0144442);
-    }
+/* S39 RETIREMENT (gen-463, 2026-11-23): THE CLEAR STANDS DOWN - print-only.
+   The "stale stamp" IS THE FIRMWARE'S OWN HEALTHY RECORD: CM 0144442 is the
+   K.ci's module-inventory record (cma 0o144400) at +0o42/+0o43 - the SLOT
+   byte (1 = requestor 1) and the STATUS byte (1 = "a properly functioning
+   host interface module set (Kci)", service manual 8.3.4) - written by the
+   firmware's own K.ci init (byte writes at pc 36220 'MOVB #1,43(R5)' and
+   36226, t=14725227-8 on 462).  000401 is not HME$FP|HME$BM; it is 1/1.
+   This clear erased it at the first delivery of every run (t=43977060 on
+   462) and A477 below then re-wrote the status as 3.  The six-pc chain
+   (116632-116762) that "bailed" on it is PRKSI's disk-module service walk
+   testing the status byte against its service classes - with the firmware's
+   1 the walk SKIPS the K.ci's record, the designed behavior for a healthy
+   CI port.  The record is the firmware's. */
+sim_debug (DBG_TRC, &kh_dev, "A461r: STANDS DOWN - 0144442 = %06o (the firmware's K.ci slot/status word; untouched)\n",
+    GETW (0144442));
 
 
 /* A462 (gen-404): THE MASK-NAMED WAITER RING.  Dig-scs report2's Q-B:
@@ -1594,10 +1618,22 @@ if (GETW (waitq) == 1) {                               /* the waiter is home (th
    walk on film, the FW's first head write or 266xx (CIMSTARTCB), the
    HSC's STACK, the VAX's <== STACK.  THE A345 IDIOM; witness line as
    always. */
-sim_debug (DBG_TRC, &kh_dev, "A469: DRR chain-head post - 0144440: %06o -> %06o (the backlog's head)\n",
+/* S39 RETIREMENT (gen-463, 2026-11-23): THE POST STANDS DOWN - print-only.
+   CM 0144440 is the K.ci's module-inventory record at +0o40 = KG$TLK, the
+   link to the NEXT record - which the firmware wrote as 0 = END OF CHAIN
+   (pc 12314, t=14725248 on 462): this machine's inventory is the K.sdi (CM
+   0o155040) -> the K.ci (CM 0o144400) -> end.  This post spliced the
+   datagram backlog into the firmware's MODULE INVENTORY, and the "FW's
+   walk" it fed (the original comment's own words: aim = value - 0o10,
+   status = base+0o42, next = +0o40) is PRKSI's disk-module service walk
+   (engine VA 0o116572: 'mov 40(r1),r4 / sub #10,r4 / cmpb 43(r1),...').
+   With the link left at 0 the walk ENDS at the K.ci's record instead of
+   dragging DRR buffers through the module list (17 fires on the 462 run).
+   Whether the CI dialog can run without the splice = the pre-declared
+   outcome (ii) of the S39 experiment; if it cannot, the DRR's true
+   consumer is the next decode. */
+sim_debug (DBG_TRC, &kh_dev, "A469r: STANDS DOWN - 0144440 = %06o (the K.ci record's KG$TLK = the firmware's inventory link; untouched); DRR head %06o\n",
     GETW (0144440), GETW (0144434));
-hsc_WrMemW (CMEMBASE + 0144440, GETW (0144434));
-hsc_cch_inval (CMEMBASE + 0144440);
 
 /* A470 (gen-412): THE ENQUEUE'S MISSING HALF - the queue#0 ticket.  Dig-scs
    addendum-7 mapped the 411 chain traversal end to end: the walk drains the
@@ -1711,10 +1747,23 @@ hsc_cch_inval (CMEMBASE + 015006);
    byte write; the stale register input; THE PER-NODE ITERATION (the
    walk's proceed = the next node's poll = the next byte <- 3 - the
    ladder's loop, the film's to close).  THE A345 IDIOM, BYTE LANE. */
-sim_debug (DBG_TRC, &kh_dev, "A477: status byte - 0144443: %03o -> 003 (the walk's own request, CMPB 43(R1),#3)\n",
+/* S39 RETIREMENT (gen-463, 2026-11-23): THE BYTE STANDS DOWN - print-only.
+   CM 0144443 is the K.ci's requestor STATUS byte (the record at CM
+   0o144400, +0o43) - per service manual 8.3.4 the microdiagnostic result:
+   001 = a properly functioning K.ci; any other code = a FAILURE.  The
+   'CMPB 43(R1),#3' at engine VA 0o116706 is not a poll waiting for 3: it
+   is PRKSI's disk-module service walk testing status 3 - a FAILED
+   disk-module class (with 6, 0o15, 0o16: DS = 2, MC >= 0o32, which the A390
+   version 001050 satisfies).  The byte = 3 told the firmware its CI port
+   was a disk module that had failed its self-test; on the 462 run PRKSI
+   answered by filing the class-3 recovery request into the queue at CM
+   0o400350 and parking as the waiter on q=015024 for its return - the
+   rendezvous wall.  The firmware writes this byte itself (1 at init, from
+   our own KSTR answer per A459): the port's place is to BE a healthy K.ci,
+   not to say so in the firmware's inventory.  It ran with A469/A478: 17
+   fires on the 462 run. */
+sim_debug (DBG_TRC, &kh_dev, "A477r: STANDS DOWN - the K.ci status byte 0144443 = %03o (the firmware's own; untouched)\n",
     hsc_RdMemB (CMEMBASE + 0144443) & 0377);
-hsc_WrMemB (CMEMBASE + 0144443, 3);
-hsc_cch_inval (CMEMBASE + 0144443);
 
 /* A478 (gen-420): THE CLAIMED TEST CELL RESTORED - the walk-claim re-scrub's
    casualty.  Dig-scs addendum-13: the corpse parks at a FILE-SYNCED
@@ -1740,10 +1789,20 @@ hsc_cch_inval (CMEMBASE + 0144443);
    lane arbitrates); the DEMON's possible second handshake (the PRKSTI
    layer — the port dependency UNNAMED, the isolated-boot falsifiable
    staged).  THE A345 IDIOM; the witness carries the pre-value. */
-sim_debug (DBG_TRC, &kh_dev, "A478: claimed test cell restored - 015034: %06o -> 000001 (the walk-claim re-scrub's casualty, the rest state)\n",
+/* S39 RETIREMENT (gen-463, 2026-11-23): THE RESTORE STANDS DOWN - print-only.
+   CM 015034 is the HEAD of queue 1 (token 0o3207 = CMACTIVE's window): a
+   real firmware queue - a producer appends its records (CM 0o10xxxx-0o11xxxx;
+   seen at pc 2716, ipl 6) and a periodic task takes them (the 11400 advance,
+   roughly every 0.6M counts) - and the control-block pool PRKSI asks (emt 46)
+   and, at its exit (engine VA 0o116450), RETURNS its two blocks to (emt 60).
+   Setting the head to 1 on every datagram delivery discards whatever the
+   queue holds: on the 462 run the FIRST fire read 023000 - a real record,
+   the head of a live chain - and overwrote it (t=43977060); the periodic
+   consumer then parked on the emptied queue (t=44796975).  With PRKSI
+   returning blocks on exit, a later fire would orphan every returned block.
+   The queue's head is the firmware's to keep. */
+sim_debug (DBG_TRC, &kh_dev, "A478r: STANDS DOWN - queue-1 head 015034 = %06o (the firmware's queue; untouched)\n",
     GETW (015034));
-hsc_WrMemW (CMEMBASE + 015034, 1);
-hsc_cch_inval (CMEMBASE + 015034);
 
 /* A482v2 (gen-427): THE REGISTRATION'S THIRD STEP, COMPOSED - the cache
    flush + the insertion + the sentinel.  Dig-scs addendum-20 python-settled
