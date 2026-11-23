@@ -628,19 +628,36 @@ fprintf (sim_log, "A499: PORT-COMP q=%06o itm=%06o\n", q, itm);
    + the bell takes but the heartbeat stays 0 = the scheduler's gate
    is deeper (the PCB/run-queue PM 133742) -> the camera gen; (iv) a
    canary break -> STOP. */
-{
-    extern int32 hsc_preinit;                           /* hsc70_pio.c - the A384 phase flag (the per-function law) */
-    static int32 a505_done = 0;
-    if (q == 054760 && itm == 0155200 && !hsc_preinit && !a505_done) {
-        a505_done = 1;
-        hsc_WrMemW (026274, itm >> 2);                  /* the slot <- 033240 (the S0 descriptor) */
-        hsc_cch_inval (026274);                         /* the A345 law: the FW sees it through the cache model */
-        fprintf (sim_log, "A505: THE DELIVERY - slot 026274 <- %06o (the S0 record), calling the clerk q053744 (pre-head %06o, sibling %06o)\n",
-            GETW (026274), GETW (053744), GETW (053760));
-        kg_send (053744, itm);                          /* the notification: the item lands + the A501v2 bell rides */
-        }
-    }
-
+/* S39e RETIREMENT (gen-465, 2026-11-23): A505 STANDS DOWN - THE GEN-464 BOOT
+   CRASH'S TRIGGER, FOUND ON FILM.  Both actions were built on the gen-453 broken
+   forward: until the selector was restored the clerk's post was swallowed, so it
+   was never followed.  The day it was (gen-464) it was followed FIRST - this block
+   runs inside the disk-list kg_send BEFORE that queue's own forward, so the
+   completion queue reached the service queue ahead of the disk list (A499:
+   q=037764 itm=053740 THEN itm=054754; the 452 reference order is the reverse) -
+   and the SDI disk server (SERVER.SYM; the dump's 'SDI active') was woken on the
+   COMPLETION queue object for the first time.  THE FIRMWARE'S PAIRING GRAMMAR:
+   SRV$ENTRY (server.lst 6-134) reads the queue object as its work descriptor -
+   +4 HEAD -> WADR0 (033240 = the S0 drive-state block), +0o12 -> EX$P7162 = THE
+   HANDLER (052056, built for PORT BLOCKS) - and the pump (VA 142-316) hands the
+   handler the HEAD..TAIL items.  With a drive-state block in a port block's place:
+   'mov 100(r1),r3' reads 0155300 = 0, r3 = 0; the count 'mov 14(r3),r2' comes off
+   task data VA 14 (= 1); 'mov -(r1),-(r6)' pushes VA 16 (= 010230 - an RTI); the
+   handler's 'ret' (VA 52134) returns INTO that RTI: PC <- [1070] = 000304 (the
+   pump's own return slot), PSW <- [1072] - carrying T, as the trap's own class
+   says: the J-11 "RTI immed trap" (pdp11_cpu.c: setTRAP (TRAP_TRC)), vec 14 = the
+   dump's "(14) BPT" (the firmware names the vector; the sim's trapnum 11 decimal =
+   TRAP_TRC): 'SUBSYSTEM EXCEPTION .. User Pc: 000304', R0-R5 = 033240 000016
+   043000 000000 164200 077640, SP 1074 - every number the chain above (gen-464,
+   t=24846562).  THE RECEIPTS: the reference build has no A505 (eb6b4c6); its
+   completion queue carries PORT BLOCKS only (452: q=053744 itm=045620/046000/
+   046120); its first forward is the disk list's (the server wakes on 13173 with
+   handler 041156 = the staging path that asked the port its 9 commands).  The slot
+   write goes with it (PM 026274 is the engine's own cell - the A482 law).
+   Print-only witness; no state change. */
+if (q == 054760 && itm == 0155200)
+    fprintf (sim_log, "A505r: STANDS DOWN - the disk-list post 054760 <- %06o is the port's own (no slot write, no clerk call; completion head %06o)\n",
+        itm, GETW (053744));
 if ((q >= 0155040 && q <= 0155377) ||
     (q >= 0045620 && q <= 0046375) ||
     (q >= 0043000 && q <= 0043100))                     /* A305: the enqueue detail */
@@ -713,7 +730,26 @@ if (qh == 1) {                                          /* software process wait
     if (hsc_preinit)
         mask = 0;                                       /* no voice yet - the demand waits for the enable */
     }
-    if ((qf & FLGS_IQ) || (mask & 017)) {               /* interrupt queue OR the waiter's armed CB mask (A501) */
+    /* S39d RETIREMENT (gen-464, 2026-11-23 - THE DISK ENUMERATION'S KILLER, FOUND ON FILM):
+       THE A501 WIDENING ("|| (mask & 017)") STANDS DOWN - the selector is the reference
+       build's again (eb6b4c6:HSC/hsc_kg.c, kg_send): the queue's OWN FLAGS decide - FLGS_IQ
+       set = an interrupt queue, the q-4 cell is the CB mask; no FLGS_IQ = a TRANSMISSION
+       queue, the q-4 cell is the SERVICE-QUEUE POINTER (GETP form).  THE FILMS: the disk
+       server's queues (q054760 the disk list, q053744 its completion queue; flags = 040,
+       no IQ bit) carry 007775 there - the reference's GETP makes it 037764, the server's
+       service queue.  Through gen 452 the qh==1 path took the transmission branch:
+       'KGWW: 054754 = 0 / A451: kg_send q=037764 itm=054754 / KGWW: 037764 = 013173' = THE
+       FORWARD that tells the FW's disk server its list has work - 6 forwards per boot, 9
+       asks answered (opc 207/210/011 across the 3 ports), the unit table on the console.
+       From gen 453 the widened gate read the pointer's low bits as a mask (the GETP form
+       leaves them arbitrary) and took the interrupt branch instead: KGWB q-1 := 240 ("on
+       service queue" - it never was) + a CB4 ring, and ZERO forwards on every film 453-463,
+       zero asks, "SETSHO-I No Disk units found" from gen 454.  The A501 comment's
+       "dual-semantic cell - a parked waiter reads it as the mask" was the misread: qh == 1
+       is the EMPTY sentinel, and these queues are transmission queues.  KEPT inside the IQ
+       branch: A501b's phase gate and A501v2's CB4-only restriction - true interrupt queues
+       only (e.g. PRKSI's per-pass completion queue at CM 015024). */
+    if (qf & FLGS_IQ) {                                 /* interrupt queue (the reference selector, restored) */
         if ((qf & FLGS_SVC) == 0) {                     /* no interrupt pending? */
             /* A501v2 (gen-454): THE CB4 RESTRICTION - the A484v3 law
                (hsc_mem.c:1752, gen-429's film-sealed cure): the ring is the
