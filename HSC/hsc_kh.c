@@ -1004,46 +1004,68 @@ return SCPE_OK;
 uint32 kh_get_srr (uint32 len)
 {
 uint32 kh = kh_dib.cma;
-uint32 prev, raw, hm, nxt, sz, spins = 0;
+uint32 hm, last, sz, cn;
 
 /* A174: the non-destructive scan.  The V6.5 pop-and-rotate walk captured
    the tail at entry; A172's postings splice BEYOND that tail during the
    dialog, so the wrap-check declared the queue exhausted with the FW's
-   real larges sitting unread past it (gen 22's forensic line, the same
-   values as gen 17).  Scan the chain once, guard every link against the
-   FW's sentinel empties, surgically unlink the first match.  The queue
+   real larges sitting unread past its tail (gen 22's forensic line, the
+   same values as gen 17).  Scan the chain once, guard every link against
+   the FW's sentinel empties, surgically unlink the first match.  The queue
    cells carry the >>2 pointer form, which the FW's <<2 reads correctly. */
-prev = kh + KH_SRR + Q_HEAD;                            /* the head CELL, then link words */
+/* S39h RETIREMENT (gen-468, 2026-11-23): A174/A175 STAND DOWN - the reference's
+   take is restored (eb6b4c6:HSC/hsc_kh.c, kh_get_srr: the standard kg_receive
+   loop).  THE GEN-467 CRASH, ON FILM: with the receive layout restored the
+   firmware recognized the VAX's START (a STACK went out, the VAX opened the
+   VC) and the first SCS message of the machine's life arrived - CONNECT_REQ,
+   68 bytes - through THIS routine.  The surgical unlink returns the buffer
+   with ITS OWN WORD 0 STILL POINTING AT ITS OLD RING SUCCESSOR ("HM$LNK
+   037620/ 010000" at the delivery); kg_receive's last act is "PUTP (itm, 0);
+   remove next link from removed item".  The CI manager takes the head item
+   of its queue and then FOLLOWS WORD 0 for the next queued item - right for
+   its own queue, where kg_send's chain lives in word 0 - so it stepped off
+   the delivered message into the buffer still on the message ring (token
+   010000, pool form LOF 060077) and its completion handler bugchecked on the
+   class: CIMGR 31542 "cmp r1,#60000 / beq 31566" -> "mov #15,-(r6); iot" at
+   31574 - the dump: "User Pc: 031576 caused by (20) IOT", R0-R5 = 160000
+   060000 163500 122120 000000 031106, WADR0 = 160000 (translated 010000),
+   the stack holding 000015 060000.  Datagram buffers always arrived with
+   word 0 cleared (kg_receive); message buffers never did.  A175's premise -
+   a ring with buffers spliced past its tail by the port's own postings
+   (A172) - is gone with A172: the ring is the firmware's (two "enqueue
+   message buffer" commands at boot).  ONE CORRECTION OF A REFERENCE CORNER:
+   where the only buffer is unsuitable the reference returns 0 with the
+   buffer already dequeued - dropped from the ring for good; it is put back
+   here (a real K.ci does not lose the firmware's buffers). */
+last = GETP (kh + KH_SRR + Q_TAIL);                    /* save last buffer address */
 for (;;) {
-    if (++spins > 1024) {                               /* Dana's probe: how long is the chain? */
-        sim_debug (DBG_TRC, &kh_dev,
-            "A175: get_srr walk capped (len %d): head %06o tail %06o - chain exceeds cap\n",
-            (int)len, GETW (kh + KH_SRR + Q_HEAD), GETW (kh + KH_SRR + Q_TAIL));
-        return 0;
+    hm = kg_receive (kh + KH_SRR);                      /* get next buffer (its link cleared) */
+    if (hm == 0) {
+        sim_debug (DBG_TRC, &kh_dev, "A175r: STANDS DOWN - the reference's take: the message ring is empty (len %d)\n", (int)len);
+        break;                                          /* no buffers available */
         }
-    raw = GETW (prev);                                  /* the link word, RAW */
-    if (raw == 0 || raw == 0031463 || raw == 0146314) {
-        sim_debug (DBG_TRC, &kh_dev,
-            "A175: get_srr exhausted (len %d) at link %06o: raw %06o\n",
-            (int)len, prev, raw);
-        return 0;                                       /* the FW's empties - nothing beyond */
+    sz = GETW (hm + HM_LOF) & 077;                      /* get buffer size */
+    cn = GETW (hm + HM_CN);
+    if (((sz == 077) && (len >= 077)) && (cn == 2)) {
+        sim_debug (DBG_TRC, &kh_dev, "A175r: STANDS DOWN - the reference's take: served %06o (LOF %06o, BMB %06o, CN %06o) for len %d - link cleared by kg_receive\n",
+            hm, GETW (hm + HM_LOF), GETW (hm + HM_BMB), cn, (int)len);
+        break;                                          /* found buffer for large packet */
         }
-    hm = GETP (prev);                                   /* the item (>>2, FW-compatible) */
-    sz = GETW (hm + HM_LOF) & 077;
-    if (((sz == 077) && (len >= 077)) || ((sz != 077) && (len < 077))) {
-        nxt = GETP (hm);                                /* the found item's link */
-        PUTP (prev, nxt);                               /* the surgical unlink */
-        if (GETP (kh + KH_SRR + Q_TAIL) == hm)          /* the found was the tail? */
-            PUTW (kh + KH_SRR + Q_TAIL, (nxt == 0) ? 0 : (prev == kh + KH_SRR + Q_HEAD ? 0 : (prev >> 2)));
-                                                        /* A174: the tail bookkeeping - empty
-                                                           queue or the new tail, link form */
-        sim_debug (DBG_TRC, &kh_dev,
-            "A174: served %06o (LOF %06o, BMB %06o) for len %d\n",
-            hm, GETW (hm + HM_LOF), GETW (hm + HM_BMB), (int)len);
-        return hm;
+    if ((sz != 077) && (len < 077)) {
+        sim_debug (DBG_TRC, &kh_dev, "A175r: STANDS DOWN - the reference's take: served %06o (LOF %06o, BMB %06o, CN %06o) for len %d - link cleared by kg_receive\n",
+            hm, GETW (hm + HM_LOF), GETW (hm + HM_BMB), cn, (int)len);
+        break;                                          /* found buffer for small packet */
         }
-    prev = hm;                                          /* advance: the item IS the next cell */
+    if (hm == last) {                                   /* reached last buffer? */
+        kg_send (kh + KH_SRR, hm);                      /* S39h: back on the ring - never dropped */
+        sim_debug (DBG_TRC, &kh_dev, "A175r: STANDS DOWN - the reference's take: no suitable buffer for len %d (last %06o, LOF %06o, CN %06o) - put back\n",
+            (int)len, hm, GETW (hm + HM_LOF), cn);
+        hm = 0;
+        break;                                          /* no buffers available */
+        }
+    kg_send (kh + KH_SRR, hm);                          /* put to back of queue */
     }
+return hm;
 }
 
 /* Application sequenced message received */
