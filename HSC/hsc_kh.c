@@ -1167,7 +1167,39 @@ if (hm == 0) {
     return SCPE_OK;
     }
 
-lof = (GETW (hm + HM_LOF) & ~0074000) | len;   /* A168: preserve class bits */
+lof = 0 | len;                                   /* S39n (gen-474, 2026-11-23): THE REFERENCE'S RULE (eb6b4c6 kh_appmsg:
+                                                  "lof = 0 | len").  A168's "preserve class bits" stood here:
+                                                  "(GETW (hm + HM_LOF) & ~0074000) | len" ORs the buffer's OWN old
+                                                  length bits onto the new length.  THE FILM (gen 472, the first run
+                                                  in which the VAX's disk class driver reached the HSC's MSCP disk
+                                                  server): its first command (36 bytes of application data) landed
+                                                  in buffer 114000 - the one small buffer on the ring, still stamped
+                                                  LOF 030220 by the CI MANAGER (its own credit and disconnect replies
+                                                  went out in it) - so our LOF came out 000264 = 0220 | 044: length
+                                                  bits 064 = 52.  The server (MSCP.SYM) dispatches on the class bits
+                                                  (051154 "bic #103777,r0; bne" - a received command must have class 0)
+                                                  and tests the length (051656 "bic #177700,r2"; 051662 "cmp r2,#44;
+                                                  ble" = a command in the record; 051670 "cmp r2,#77" = one in data
+                                                  memory; else 052220 "mov #4006,-(r6); iot"): "User Pc: 052226 caused
+                                                  by (20) IOT", "MSCP active, PCB addr = 032764".  With 0 | len the
+                                                  length is 044 = the command's own size, as the reference writes it
+                                                  (the 473 film: the server took the small path on LOF 000044).
+                                                  THE TEXT STAYS AT +0o14 FOR EVERY SERVER, as the reference writes
+                                                  it below (gen-473 moved the disk server's to +0o24 - retired): an
+                                                  MSCP message is [command reference number (4 bytes)][reserved (2)]
+                                                  [unit number (2)][opcode (1)][flags (1)][modifiers (2)][parameters]
+                                                  (MSCP specification 2.4.0, section 5.3), so its opcode IS record
+                                                  +0o24 = +0o14 + 8: the server's "movb 24(r5),r4" (051776), its
+                                                  "clrb 25(r5)" and its modifiers test "bit 26(r5),(r4)+" (052042)
+                                                  read the message's bytes 8, 9 and 10-11; in an end message byte 8
+                                                  is the endcode and bytes 10-11 the status ("mov r0,26(r5)", 052052).
+                                                  Gen-473 misread the VAX's first command: "02 00 37 86" is its
+                                                  command reference number 0x86370002, not opcode 02 - the command is
+                                                  SET CONTROLLER CHARACTERISTICS (opcode 04, MSCP version 0,
+                                                  controller flags 00D0).  With the text at +0o24 the server read 02
+                                                  as the opcode and 0x8637 as the modifiers: status 0x0A01 ("invalid
+                                                  command / invalid modifiers", 052242), a bare 0x80 endcode - and
+                                                  VMS reset the circuit 250 ms later. */
 rcc = GETW (cb + CB_RCC);
 rcc = rcc + CI_GETW (pkt->data, SCS_CREDIT);
 PUTW (cb + CB_RCC, rcc);
@@ -1183,6 +1215,8 @@ uint32 a;
 for (a = (hm + HM_MSG) & ~1; a < (hm + HM_MSG) + len; a += 2)
     hsc_cch_inval (CMEMBASE + a);
 }
+sim_debug (DBG_TRC, &kh_dev, "A515: appmsg -> HM %06o: LOF %06o, %d bytes of application data at +014 (byte 8 = %o, bytes 10-11 = %06o: an MSCP opcode and its modifiers if this is MSCP), to queue %06o, CN %06o BMB %06o\n",
+    hm, lof, (int) len, GETB (hm + HM_MSG + 8), GETW (hm + HM_MSG + 010), cq, GETW (hm + HM_CN), GETW (hm + HM_BMB));   /* A515 (gen-474): print-only */
 kg_print_struct (NULL, &kh_unit, hm, hmm_stc);
 
 kg_send (cq, hm);
@@ -2229,6 +2263,8 @@ if ((opc == 020000) || (opc == 040000)) {               /* SCS application messa
         }
     else {
         memcpy (&pkt.data[SCS_APPL], &CM[(hm + HM_MSG) >> 1], len);
+        sim_debug (DBG_TRC, &kh_dev, "A515: appmsg <- HM %06o: class %06o, %d bytes of application data from +014 (byte 8 = %o: the endcode if this is MSCP; bytes 10-11 = %06o: its status)\n",
+            hm, (unsigned) opc, (int) len, GETB (hm + HM_MSG + 8), GETW (hm + HM_MSG + 010));   /* A515 (gen-474): print-only */
         kg_print_struct (NULL, &kh_unit, hm, hmm_stc);
         }
     len = len + SCS_APPL;
