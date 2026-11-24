@@ -2695,6 +2695,37 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
         case 030000:                                    /* send message */
         case 020000:                                    /* send SCS message? */
         case 040000:                                    /* send SCS message? */
+            cq = GETP (rsc + HM_CQ);                   /* S39l (gen-472, 2026-11-23): THE SEND CLASSES READ THE RECORD'S
+                                                           OWN FIELD AGAIN - the reference's rule (eb6b4c6
+                                                           kh_process_queue:1088: "cq = GETP (rsc + HM_CQ)" for every
+                                                           record, "if (cq) kg_send (cq, rsc)" at the end), which
+                                                           A178 removed for the TX classes ("it names the FW's own
+                                                           return queue 015034: wrong space, wrong owner") and
+                                                           A438 restored for the command class only.  A178's
+                                                           premise was an era misread: the field names the queue
+                                                           the buffer was LENT FROM.  THE FILM (gen 471, the first
+                                                           run with the circuit open and no crash): every send
+                                                           completion went to the wrong home or to none -
+                                                             the sweep's identification requests (+4 = 003207 =
+                                                             CMACTIVE, the K.ci record's own +0o46 cell): sent,
+                                                             then filed in the DATAGRAM ring instead of returned
+                                                             to the well they were borrowed from;
+                                                             the CI manager's CONRSP (HM 037620, +4 = 031106 = the
+                                                             K.ci record's event queue): its completion dropped by
+                                                             the A471 filter - never posted to the queue the
+                                                             firmware's idle loop polls (CIMGR-family pc 111466
+                                                             reads every cell of the record, 144404..144426);
+                                                             (the ACCEPT_REQ's buffer 040360 carries +4 = 0 and
+                                                             HM$CTX = 073513: it stays the port's pending request,
+                                                             its response received into it - the reference's rule,
+                                                             unchanged here);
+                                                             SCSDIR's reply (class 020000, HM 112000): its
+                                                             completion dropped outright by the A471 filter - the
+                                                             buffer never went home, no small receive buffer was
+                                                             reposted, and the VAX's next application message found
+                                                             "no suitable buffer" ("No buffer for incoming packet").
+                                                           kh_process_hmb's own defaults now apply only where the
+                                                           reference meant them: a buffer whose +4 is 0. */
             kh_process_hmb (rsc, &cq);
             break;
         case 000000:                                    /* fragment request block */
@@ -3015,13 +3046,22 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
            names - the pre-existing divergence, now witnessed on a corpse. */
         int i;
         sim_debug (DBG_TRC, &kh_dev,
-            "A471: non-mail record %06o (LOF %06o, len %06o) - dump-and-continue:\n",
+            "A471r: STANDS DOWN - a non-mail record %06o (LOF %06o, len %06o): the dump stays, the completion goes on:\n",
             rsc, GETW (rsc + 010), GETW (rsc + 010) & 000017);
         for (i = 0; i < 16; i += 4)
             sim_debug (DBG_TRC, &kh_dev, "  %06o+%02o: %06o %06o %06o %06o\n", rsc, i,
                 GETW (rsc + i), GETW (rsc + i + 2),
                 GETW (rsc + i + 4), GETW (rsc + i + 6));
-        continue;                                       /* the door's next record - never follow, never void */
+        /* S39l (gen-472, 2026-11-23): A471 STANDS DOWN - the "continue" that stood here
+           dropped the record's completion.  The filter (gen-413) was written when the only
+           sends in evidence were the sweep's ten-byte identification requests (LOF 034012):
+           pass length nibble 12, dump the rest.  Its own note knew the cost - "a dropped
+           record's completion never comes; the asker spins - THE 412 LESSON" - and on the
+           gen-471 film it struck exactly there: the three SCS sends of the machine's first
+           conversation (LOF 030277 x2, 020244) were dumped and never completed, the
+           directory task's reply buffer never went home, and the dialog starved after one
+           exchange.  The dump stays as a witness; the record flows on to the completion
+           its +4 names (the send classes) or its handler's own queue. */
         }
     if (opc == 060000 && cq && !hsc_preinit) {
         /* A438: THE ERA'S COMPLETION for the command class (gen-363) - the
