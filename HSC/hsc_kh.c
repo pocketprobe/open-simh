@@ -671,6 +671,69 @@ if (kh_ann_on && ((uint32)sim_gtime() >= kh_ann_next)) {
     }
 }
 
+/* A513 (gen-469): THE IDENTIFY ASK-BACK - the identify cycle's event-driven half.
+   THE RACE (the 467 and 468 films, one binary path apart).  The J-11's CI
+   manager walks each node through four states (its node record, byte +0o24;
+   on film as window VA 161740 for node 0 = the VAX):
+     state 0 + an ID packet (opc 0o13) from the node   -> it sends its STACK, state 1
+             + a START from the node                   -> the greeting datagram only
+     state 1 + a START from the node                   -> it sends its STACK, state 2
+             + an ACK from the node                    -> nothing
+             + an SCS message from the node            -> bugcheck 7007
+     state 2 + an ACK or a STACK from the node         -> state 3 = the circuit is open.
+   So the controller can answer a VAX's START only AFTER it has seen the VAX's
+   identification packet.  VMS identifies itself only when asked (its ID is the
+   reply to an IDREQ), and it asks in a cycle of its own - IDREQ, then a START
+   about 25 ms later, repeated while it has no circuit; on a STACK it answers
+   ACK, opens its side, and stops sending STARTs.
+     gen 467, the right phase: our announce tick 32284001 -> the VAX's ID
+       32309001 -> state 1 (32309600) -> the VAX's START 32384911 -> state 2
+       (32386155) -> its ACK 32436309 -> state 3 (32436619).  The circuit opened
+       and the CONNECT_REQ was answered.
+     gen 468, the wrong phase: the VAX's STARTs 33852653 and 35628906 arrived
+       before any ID (state 0: greeted, not answered); the ID 35829641 - the
+       reply to the tick at 35804630 - put the node in state 1 (35830240); the
+       VAX, with STARTs outstanding, opened on that STACK and sent only the ACK,
+       which state 1 ignores; its CONNECT_REQ 37740647 met bugcheck 7007.
+   Which order the ID and the START reach the controller is decided by where our
+   announce tick (A460, every KH_ANN_TICK) falls against the VAX's boot.
+   THE CUT: the port asks a node to identify itself at first contact.  When a
+   node's IDREQ arrives, the port sends that node an IDREQ BEFORE it answers with
+   its own ID, so the peer's reply falls due on the same poll as the START our ID
+   provokes in it - and, read in arrival order, ahead of it.  The reference port
+   has the same reflex for the same reason - "START received while the circuit is
+   closed -> request its ID" (dec_ppd.c: ppd_dg, the VC_CLOSED arm calls
+   ppd_reqid) - but in this tree the START belongs to the firmware, which cannot
+   use it until the ID has been seen, so the ask has to come from the port.  This
+   is port-level identification, the same traffic A460 already sends, event-driven
+   instead of timed; nothing in the firmware's world is forged - it still sees the
+   peer's real ID and START and walks its own ladder.  One ask per node per
+   announcer period (an open peer's steady-state IDREQs do not multiply); the
+   announce tick itself is unchanged. */
+static uint32 kh_ask_stamp[CI_MAX_NODES];                /* A513: sim_gtime of the last ask, per node */
+
+void kh_identify_ask (CI_PKT *pkt)
+{
+uint32 node = pkt->node;
+uint32 now = (uint32) sim_gtime ();
+CI_PKT req;
+
+if ((node >= CI_MAX_NODES) || (node == (uint32) ci_get_node (&kh_unit)))
+    return;
+if (kh_ask_stamp[node] && ((now - kh_ask_stamp[node]) < KH_ANN_TICK))
+    return;                                             /* asked within this period already */
+kh_ask_stamp[node] = now ? now : 1;
+memset (&req, 0, sizeof (req));
+req.node = node;
+req.path = pkt->path;                                   /* ask on the path the request arrived on */
+req.length = LEN_IDREQ;
+req.data[CI_OPC] = OPC_IDREQ;
+req.data[CI_FLAGS] = 0;
+sim_debug (DBG_TRC, &kh_dev, "A513: identify ask-back - IDREQ heard from node %u on path %u: asking it to identify\n",
+    (unsigned) node, (unsigned) pkt->path);
+ci_send (&kh_unit, &req);
+}
+
 /* The version must be at least DS = 2, MC = 44 */
 
 t_stat kh_init (uint16 req, uint16 act)
@@ -2001,6 +2064,7 @@ switch (pkt->data[CI_OPC]) {                            /* opcodes handled by po
         return kh_receive_data (pkt);
 
     case OPC_IDREQ:
+        kh_identify_ask (pkt);                           /* A513: ask it to identify - before the reply (the order is the point) */
         return kh_request_id (pkt);
         }
 return kh_receive_int (pkt);
@@ -3928,6 +3992,7 @@ kh_dmb_next = 0143375;                                /* A492: the pool re-seeds
 for (int i = 0; i < CI_MAX_NODES; i++) {
     kh_req[i] = 0;
     kh_vcf[i] = 0;
+    kh_ask_stamp[i] = 0;                                /* A513 */
     }
 return ci_port_reset (dptr);
 }
