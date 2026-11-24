@@ -1186,8 +1186,10 @@ lof = 0 | len;                                   /* S39n (gen-474, 2026-11-23): 
                                                   (the 473 film: the server took the small path on LOF 000044).
                                                   THE TEXT STAYS AT +0o14 FOR EVERY SERVER, as the reference writes
                                                   it below (gen-473 moved the disk server's to +0o24 - retired): an
-                                                  MSCP message is [command reference number (4 bytes)][reserved (2)]
-                                                  [unit number (2)][opcode (1)][flags (1)][modifiers (2)][parameters]
+                                                  MSCP message is [command reference number (4 bytes)][unit number (2)]
+                                                  [reserved (2)][opcode (1)][flags (1)][modifiers (2)][parameters]
+                                                  (S39o: bytes 4-5 are the unit number and 6-7 the reserved word - the
+                                                  474 film's GET UNIT STATUS commands carry 1, 2, 3 in bytes 4-5)
                                                   (MSCP specification 2.4.0, section 5.3), so its opcode IS record
                                                   +0o24 = +0o14 + 8: the server's "movb 24(r5),r4" (051776), its
                                                   "clrb 25(r5)" and its modifiers test "bit 26(r5),(r4)+" (052042)
@@ -1216,7 +1218,7 @@ for (a = (hm + HM_MSG) & ~1; a < (hm + HM_MSG) + len; a += 2)
     hsc_cch_inval (CMEMBASE + a);
 }
 sim_debug (DBG_TRC, &kh_dev, "A515: appmsg -> HM %06o: LOF %06o, %d bytes of application data at +014 (byte 8 = %o, bytes 10-11 = %06o: an MSCP opcode and its modifiers if this is MSCP), to queue %06o, CN %06o BMB %06o\n",
-    hm, lof, (int) len, GETB (hm + HM_MSG + 8), GETW (hm + HM_MSG + 010), cq, GETW (hm + HM_CN), GETW (hm + HM_BMB));   /* A515 (gen-474): print-only */
+    hm, lof, (int) len, GETB (hm + HM_MSG + 8), GETW (hm + HM_MSG + 012), cq, GETW (hm + HM_CN), GETW (hm + HM_BMB));   /* A515 (gen-474): print-only; S39o: the second field is the word at TEXT bytes 10-11 (010 read bytes 8-9) */
 kg_print_struct (NULL, &kh_unit, hm, hmm_stc);
 
 kg_send (cq, hm);
@@ -1334,8 +1336,36 @@ if (hm == 0) {
    (hsc70_defs.h: RdxMemW(x,pa) = x[pa >> 1], WrxMemW likewise), so that
    expression IS the word at hm + HM_MSG - the same cell PUTW (hm + HM_MSG)
    addresses.  The destination is the reference's, unchanged. */
-if (opc == OPC_MSG)
+if (opc == OPC_MSG) {
+    uint32 oldlof = GETW (hm + HM_LOF), oldcq = GETW (hm + HM_CQ);   /* A516: the record as the ring had it */
+    PUTW (hm + HM_CQ, 0);                                 /* S39o (gen-475, 2026-11-23): THE REFERENCE'S LINE (eb6b4c6 kh_receive_int:
+                                                           "PUTW (hm + HM_CQ, 0);" ahead of the LOF write) - a received message's
+                                                           record starts with NO completion queue.  It was missing here, and on
+                                                           the 474 film that cost the run its ending.  Buffer 116360 had carried
+                                                           an MSCP reply: kh_appmsg writes HM_CTX := CB_CTX (020000) and the disk
+                                                           server stamps its records' +4 := the K.ci work queue, 031102 (MSCP.SYM
+                                                           051636 "mov @#142402,4(r5)"); the port's "020000 -> the SRR" rule
+                                                           returned it to the message ring with both fields still in it; at
+                                                           t=63343279 the VAX's CREDIT_REQ took it off the ring and this path
+                                                           left +4 = 031102 standing.  The CI manager built its CREDIT_RSP in
+                                                           that record and posted it as a class-030000 send; kh_process_queue
+                                                           did what the record said ("cq = GETP (rsc + HM_CQ)") and returned it
+                                                           onto the K.ci work queue - the queue the port itself drains, whose
+                                                           writes wake the port at zero delay (A408): dequeue, send, complete
+                                                           to +4, dequeue ...  59,005 credit responses reached the wire and
+                                                           4,289,558 more sends failed with CISE_NOPATH after the VAX's port
+                                                           (its message free queue emptied: PSR = MFQE) reinitialized and closed
+                                                           the socket - all inside ONE tick (t=63344306; 145 million film
+                                                           lines: Dana's "it gets crunchy").  A204 (the error stamp) was
+                                                           innocent: the loop ran at full speed while every send succeeded.
+                                                           With +4 = 0 a send's completion follows the port's own rule instead:
+                                                           CTX nonzero -> "kh_req[node] = hm" (a pending request), CTX zero ->
+                                                           the ring.  The reference writes the line for datagrams too; the
+                                                           datagram DQE's +4 is A201's territory and is not touched here. */
     PUTW (hm + HM_LOF, lof);
+    sim_debug (DBG_TRC, &kh_dev, "A516: receive - HM %06o: its own LOF was %06o, CTX %06o, CQ was %06o -> now LOF %06o, CQ 0\n",
+        hm, oldlof, GETW (hm + HM_CTX), oldcq, lof);   /* A516 (gen-475): print-only */
+    }
 PUTB (hm + HM_CB + 00, node);                           /* source */
 PUTB (hm + HM_CB + 01, ~node);                          /* complement */
 
@@ -2264,7 +2294,7 @@ if ((opc == 020000) || (opc == 040000)) {               /* SCS application messa
     else {
         memcpy (&pkt.data[SCS_APPL], &CM[(hm + HM_MSG) >> 1], len);
         sim_debug (DBG_TRC, &kh_dev, "A515: appmsg <- HM %06o: class %06o, %d bytes of application data from +014 (byte 8 = %o: the endcode if this is MSCP; bytes 10-11 = %06o: its status)\n",
-            hm, (unsigned) opc, (int) len, GETB (hm + HM_MSG + 8), GETW (hm + HM_MSG + 010));   /* A515 (gen-474): print-only */
+            hm, (unsigned) opc, (int) len, GETB (hm + HM_MSG + 8), GETW (hm + HM_MSG + 012));   /* A515 (gen-474): print-only; S39o: the second field is the word at TEXT bytes 10-11 */
         kg_print_struct (NULL, &kh_unit, hm, hmm_stc);
         }
     len = len + SCS_APPL;
