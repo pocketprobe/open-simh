@@ -2268,6 +2268,9 @@ else {
         }
 
     len = len + CI_OPC;                                 /* S39j: the CI header is CI_OPC bytes; the block follows whole (A205's CI_TEXT retracted) */
+    sim_debug (DBG_TRC, &kh_dev, "A514: send whole - class %06o, HM %06o: %d bytes on the wire (opcode %o, flags %o, then %03o %03o)\n",
+        (unsigned) opc, hm, (int) len, (unsigned) pkt.data[CI_OPC], (unsigned) pkt.data[CI_FLAGS],
+        (unsigned) pkt.data[CI_TEXT], (unsigned) pkt.data[CI_TEXT + 1]);   /* A514 (gen-471): print-only - the send as it goes out */
     }
 
 /* A246: THE SNDLB SELF-LOOPBACK - the path check answered.  Gen 107's

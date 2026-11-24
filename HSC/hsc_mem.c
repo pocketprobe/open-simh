@@ -1807,9 +1807,29 @@ if (ADDR_IS_CMEM (pa)) {
         extern int32 hsc_preinit;                       /* hsc70_pio.c:149 - the phase flag (the per-function extern law, hsc_kg.c:258's idiom) */
         uint32 wmask = GETW (015000) & 017;             /* the waiter's OWN mask cell (the A462's form) */
         sim_debug (KG_DBG_TRC, &kh_dev,
-            "A484: insert bell - mark at 015004 = %06o, mask %03o -> CB lines\n",
+            "A484r: STANDS DOWN - a token-class store to 0015004 = %06o (mask %03o): no ring - the bell is the firmware's own (the fork's CIE store at 12130) or kg_send's (the interrupt branch)\n",
             data, wmask);
-        if (!hsc_preinit) {                             /* A484v3: THE ENABLE GATE + THE CB4 RESTRICTION.
+        /* A484 RETIRED (gen-471, S39k, 2026-11-23): THE RING THAT STOOD HERE - "if (wmask & 001)
+           SET_INT (CB4); trap_req = calc_ints (ipl, trap_req);" under the A484v3 gate - fired on
+           EVERY token-class store to the interrupt queue's head cell.  Its own note asked for this
+           ("this ring = the port masking our bug - RETIRE IT ... when the fork's resume grammar
+           lands"); the grammar landed in gen 463.  THE FILM (gen 470, the first run in which the
+           SCS directory task worked), every store it rang on, by its writer:
+             at VA 12050, the fork's insert: the firmware rings its OWN bell 8 ticks later (the
+               INT-cycle store at 12130) - A484 was a PREMATURE DOUBLE; across the seven honest-tree
+               films 463-470 the own-bell count equals the insert count (3/3, 4/4, 3/3, 2/2, 1/1,
+               6/6, 3/3);
+             at VA 34060/34270, the boot's queue sweep writing its "empty" sentinels (0146314,
+               031463): CB5/CB6 bits rung during boot - never a doorbell;
+             at VA 10320, the KERNEL's own CB4 handler updating the head: a nested take;
+             at VA 24224, the directory task's own dequeue stamp ("mov -(r5),(r2)+" in its list
+               walker): the kernel's door handler walked the stamp (the task's queue token 007575)
+               as a door record -> "Kernel Pc: 010432 caused by (4) NXM", "SCSDIR active" - the
+               gen-470 crash, 56 ticks after the ring.
+           THE REFERENCE BUILD HAS NO A484 (eb6b4c6: zero mentions).  The store stays visible
+           through the A484r witness above; the bell is the firmware's and kg_send's again.
+           A484v3's note follows as history. */
+        /* A484v3 (RETIRED gen-471 with the ring - as it stood): THE ENABLE GATE + THE CB4 RESTRICTION.
                                                            v2's gate = verified (the blink = gone, the
                                                            boot = clean to the banner + the ILMEMY spawn;
                                                            the boot-era witness fires at 7957903/8114136
@@ -1837,10 +1857,6 @@ if (ADDR_IS_CMEM (pa)) {
                                                            waiter's own declaration (the FULL ring = the
                                                            protocol's shape) - but the film = the
                                                            arbiter: the partial ring = the live cure. */
-            if (wmask & 001)
-                SET_INT (CB4);
-            trap_req = calc_ints (ipl, trap_req);       /* recalc int req (the CIE arm's idiom) */
-            }
         }
     PCSR = PCSR & ~(PCSR_NMA | PCSR_CIE | PCSR_LCK);    /* reset special cycle */
     kg_poll (pa, 300);                                 /* A208i v3: notify K devices of
