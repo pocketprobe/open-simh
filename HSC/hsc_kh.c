@@ -2237,44 +2237,37 @@ if ((opc == 020000) || (opc == 040000)) {               /* SCS application messa
     PUTW (cb + CB_RCC, rcc - 1);
     }
 else {
-    pkt.data[CI_OPC] = (opc == 030000) ? OPC_MSG : OPC_DG;
-                                                            /* A203: THE DATAGRAM ENVELOPE.
-                                                            Gen 50 caught the FW red-handed:
-                                                            it posted 6 send-datagram CBs
-                                                            (HM$LOF = 034012 = send-datagram
-                                                            path A, 10-byte text 05 00 00...)
-                                                            and 1 SCS message through this
-                                                            exact path - the first CI traffic
-                                                            the firmware ever originated.
-                                                            The datagram branch copied the
-                                                            text to pkt.data[CI_OPC] but never
-                                                            wrote the opcode byte, so the
-                                                            packet hit the wire with a stale
-                                                            CI opcode (and stale flags) and
-                                                            the VAX's CI layer had no choice
-                                                            but to drop it.  The FW then sat
-                                                            waiting for a reply that never
-                                                            came, and the path check died the
-                                                            8-second death.  A real K.ci
-                                                            stamps OPC_DG for datagram classes
-                                                            and OPC_MSG for the message class,
-                                                            with clean flags, every time. */
-    pkt.data[CI_FLAGS] = 0;                             /* A203: fresh flags, not stale ones */
+    /* S39j (gen-470, 2026-11-23): A203 AND A205 RETIRED - the reference's send else-branch is
+       restored (eb6b4c6:HSC/hsc_kh.c: the block copied to CI_OPC, "len = len + CI_OPC").
+       THE FILM (gen 469, the first run with the circuit open): the firmware's send commands
+       carry their block OPCODE-FIRST, the mirror of its receive layout.  Its SCS accept - a
+       CONRSP then an ACCREQ (class 030000, BC 0024 / 000104, in data memory) - begins
+       "02 00 | 04 00 | 01 00" = opcode 2, flags 0, PPD type 4, SCS type 1; its datagrams begin
+       "01 00 | <PPD type>"; its greeting (class 034012, ten bytes = LEN_IDREQ - LEN_HEADER)
+       begins "05 00" = OPC_IDREQ.  A203's two stamped bytes in front of A205's text-first copy
+       slid every outgoing packet two bytes: the CONRSP reached VMS reading "PPD type 2, SCS
+       type 4" ("%PAA0, Inappropriate SCA Control Message"), the HSC's START read as a STACK (its
+       opcode word 01 00 landing in the PPD-type field: OPC_DG = 1 = PPD_STACK) and its
+       identification request as an error-log datagram ("HSC Error Logging Datagram Received").
+       A203's premise was a misread: gen 50's "10-byte text 05 00 00" was never a datagram with
+       a stale opcode - it was an IDREQ, whose opcode byte the reference copies correctly.  No
+       stamped opcode, no stamped flags: the block carries both.  As they stood - A203: "THE
+       DATAGRAM ENVELOPE ... A real K.ci stamps OPC_DG for datagram classes and OPC_MSG for the
+       message class, with clean flags, every time."  A205: "CI_TEXT = 7, not 5 - the text starts
+       after the opcode and flags bytes".  Both retracted here. */
     if (len == 077) {                                   /* packet in data memory */
         len = GETW (hm + HM_BC);                        /* actual packet length */
         dma = GETW (hm + HM_BMB);
         dma = (dma << 6) & DMEMMASK;                    /* data memory address */
-        memcpy (&pkt.data[CI_TEXT], &DM[dma >> 1], len);
+        memcpy (&pkt.data[CI_OPC], &DM[dma >> 1], len); /* S39j: opcode-first - the block from its first byte */
         kg_print_struct (NULL, &kh_unit, hm, hmd_stc);
         }
     else {
-        memcpy (&pkt.data[CI_TEXT], &CM[(hm + HM_MSG) >> 1], len);
+        memcpy (&pkt.data[CI_OPC], &CM[(hm + HM_MSG) >> 1], len);   /* S39j: opcode-first */
         kg_print_struct (NULL, &kh_unit, hm, hmm_stc);
         }
 
-    len = len + CI_TEXT;                                /* A205: CI_TEXT = 7, not 5 -
-                                                           the text starts after the
-                                                           opcode and flags bytes */
+    len = len + CI_OPC;                                 /* S39j: the CI header is CI_OPC bytes; the block follows whole (A205's CI_TEXT retracted) */
     }
 
 /* A246: THE SNDLB SELF-LOOPBACK - the path check answered.  Gen 107's
