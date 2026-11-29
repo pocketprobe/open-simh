@@ -2631,7 +2631,7 @@ if (*cq == 0) {
 
 void kh_send_data (uint32 frb)
 {
-uint32 hm, cb, con, bnm, bct, roff, soff, len, bd, dma, slb;
+uint32 hm, cb, con, bnm, bct, roff, soff, len, bd, dma;
 uint32 inb, got, n;
 uint32 kh = kh_dib.cma;
 uint8 *dmb = (uint8 *) DM;                                /* data memory, by bytes (DM is an array of 16-bit words) */
@@ -2652,10 +2652,41 @@ pkt.data[CI_FLAGS] = 0;                                 /* flags */
 
 con = GETL (hm + HM_CON);
 bnm = GETL (hm + HM_BNM);
-bct = GETB (hm + HM_BCT);
-slb = GETB (hm + HM_SLB);                               /* same as HM_BCT? */
-bct = (GETB (frb + F_SCNT) * 512) - slb;                /* use this or HM_SCT? */
-soff = GETL (frb + F_OFF);
+
+/* S39ai (gen-485): A FRAGMENT'S BYTES ARE THE HOST MESSAGE'S OWN - the short last block belongs to the
+   last fragment alone.  The reference build's two lines here were a guess and said so (eb6b4c6:HSC/
+   hsc_kh.c:983-984: "slb = GETB (hm + HM_SLB)" with the note "same as HM_BCT?", then "bct = (GETB
+   (frb + F_SCNT) * 512) - slb" with the note "use this or HM_SCT?"): the byte at the record's +0o64
+   taken off EVERY fragment.
+   THE FILM (the 483b run, 2026-11-29 - the first boot of VMS from the HSC's disk over CI: VMB, then
+   SYSBOOT, then the executive's banner, then "ACCESS-CONTROL VIOLATION FAULT TAKEN BEFORE EXCEPTION
+   HANDLERS LOADED / EXCEPTION PC IS 2F4272FA / HALT instruction, PC: 840ADA48"): VMB reads image
+   sections by BYTE COUNT, and 4 of its 138 READs asked for a count that is not a whole number of
+   blocks.  The firmware had done its part: the record's HM$BCT holds the command's byte count, each
+   fragment its F$OFF within the transfer and its F$SCNT blocks, and the record's +0o64 - the same
+   cell as HM_RSB, the reference's "slb" - holds the bytes of the short last block (448 for a 46-block
+   read of 23488 bytes, 64 for a 31-block read of 15424).  The port took the low byte of that cell off
+   every fragment: 448 read as 192, so #128 put 1856 bytes out of every 2048-byte fragment (21760
+   where 23488 were asked - 11 fragments, 2112 bytes never sent); #118 the same (24000 asked, 21760
+   sent); 64 came off every fragment of #138 (6 holes of 64 bytes and 384 bytes past the end of the
+   buffer); and 256 read as 0, so #123 sent every fragment whole (41472 for 41216).  A whole-block
+   transfer never met the line in a visible way: its cell reads 0, which is why 3,098 BACKUP reads
+   verified.  THE RULE: a fragment carries the transfer's bytes from its own offset on, and no more
+   than its blocks hold - min (HM$BCT - F$OFF, F$SCNT * 512).  For a whole-block transfer that is
+   F$SCNT * 512 for every fragment, exactly what went out before; for the last fragment of a short
+   one it is the short block's own bytes.  A522 prints each fragment the transfer's byte count
+   trims; the packet offsets, the last-packet flag and the failure path are unchanged. */
+soff = GETL (frb + F_OFF);                              /* this fragment's offset within the transfer */
+bct = GETL (hm + HM_BCT);                               /* the transfer's byte count - the command's own */
+if (bct > soff)
+    bct = bct - soff;                                   /* the transfer's bytes from this fragment's offset on */
+else
+    bct = 0;
+if (bct < (GETB (frb + F_SCNT) * 512))                  /* fewer than the fragment's blocks hold: the short last block */
+    sim_debug (DBG_TRC, &kh_dev, "A522: the short last block - FRB %06o at offset %u of %u: %u of its %u bytes go out (HM$RSB %06o)\n",
+        frb, (unsigned) soff, (unsigned) GETL (hm + HM_BCT), (unsigned) bct, (unsigned) (GETB (frb + F_SCNT) * 512), GETW (hm + HM_RSB));
+else
+    bct = GETB (frb + F_SCNT) * 512;                    /* no more than the fragment's blocks hold */
 roff = GETL (hm + HM_OFF) + soff;
 
 CI_PUTL (pkt.data, CI_XCTID + 0, con);                  /* local connection ID */
@@ -2739,6 +2770,9 @@ pkt.data[CI_FLAGS] = 0;                                 /* flags */
 con = GETL (hm + HM_CON);
 bnm = GETL (hm + HM_BNM);
 bct = GETB (frb + F_SCNT) * 512;
+if (GETL (hm + HM_BCT) < (GETL (frb + F_OFF) + bct))     /* S39ai (gen-485): PRINT-ONLY - the request side of a short last block (a WRITE whose byte count is not whole blocks): the reference's whole-block size stands here until a film shows what the wire wants; kh_send_data's rule is the proven one */
+    sim_debug (DBG_TRC, &kh_dev, "A523: DATREQ for a short last block - FRB %06o at offset %u of %u asks for its %u whole bytes (HM$RSB %06o); the whole-block size stands\n",
+        frb, (unsigned) GETL (frb + F_OFF), (unsigned) GETL (hm + HM_BCT), (unsigned) bct, GETW (hm + HM_RSB));
 roff = GETL (hm + HM_OFF);
 soff = GETL (frb + F_OFF) + roff;
 
