@@ -1487,7 +1487,7 @@ if ((kh_req[node]) && (dg_type == PPD_SCSMSG) && (scs_type & 0x1)) {  /* pending
     }
 
 {
-    uint32 rec;                                         /* A188: THE TRANSFER-READY MARK.
+    uint32 rec, staged = 0;                             /* A188: THE TRANSFER-READY MARK.
                                                            The FW stages reception records in the
                                                            DQE farm at 0155200 (stride 020): +0 =
                                                            requestor id, +2 = 0164000 flags, +0o12 =
@@ -1500,14 +1500,28 @@ if ((kh_req[node]) && (dg_type == PPD_SCSMSG) && (scs_type & 0x1)) {  /* pending
                                                            bugcheck 000401.  The port's half of that
                                                            handshake = the mark: once we have copied
                                                            the packet, every staged record is ready. */
+/* S39r RETIREMENT (gen-477, 2026-11-24): A188 STANDS DOWN - print-only.  Its records are not the K.ci's: CM 0155200 + 020*n are
+   the K.sdi's DRIVE STATE AREAS (its control area 0155040 + KG$KSA 0140, one per port; hsc_kg.h: KSA_SRV is word 0 - the manual's
+   "Attention/Available Service Queue" - the state is byte 3, the DCB ("DeB") list is +4/+6, and +0o16 is KSA_IND, "the drive state
+   area lock").  Bit 15 of KSA_IND is the PORT'S OWN BUSY FLAG - the HSC70 service manual's bugcheck 004036: "the drive state
+   indicator in the K control area indicates a K.sdi is processing a DCB, but the DeB queue is empty".  The firmware waits for it to
+   CLEAR, at priority 7: SDI.SYM 041430, 052724 and 053206 ("bis #1,@#170040; mov 16(r5),rN; neg rN; bvs") and SERVER.SYM 002072 - the
+   loop the 476 film ended in.  THE 476 FILM (the whole life of the three indicators, 0155216/0155236/0155256): 0 through the boot
+   ladder (twelve locked reads at 041436/052732 between 26148514 and 26154301, each followed by a 0 at 041466/053040; the nine boot
+   commands answered); 0100000 from the FIRST DATAGRAM on (A188's three rows at t=38912616: 155216, 155236, 155256) - and nothing
+   ever clears it, here or in the firmware.  From then on the disk server's MSCP ONLINE (unit 0, t=71535201) parked in SERVER
+   002100: "mov 16(r5),r1; neg r1; bvs 2072" read 0100000 5,649,460 times, from t=71535646 to the end of the film, at PSW
+   priority 7 - the HSC dead to ^Y.  (It also blinded this port's own disk side: hsc_ks.c gates ks_notify and
+   ks_process_dcb on !Q_LOCKED (ksa + KSA_IND).)  On that film no reader waits for the bit to be set: every one
+   before the mark found 0 and went on.  The reference build has no such rule.  The mark is gone; the
+   witness stays. */
     for (rec = 0155200; rec < 0155300; rec += 020) {
-        if (GETW (rec + 002) == 0164000) {
-            if ((GETW (rec + 016) & 0100000) == 0) {
-                PUTW (rec + 016, GETW (rec + 016) | 0100000);
-                sim_debug (DBG_TRC, &kh_dev, "A188: transfer-ready %06o\n", rec);
-                }
-            }
+        if (GETW (rec + 002) == 0164000)
+            staged++;
         }
+    if (staged != 0)
+        sim_debug (DBG_TRC, &kh_dev, "A188r: STANDS DOWN - %u drive state area(s) in the staged state; the K.sdi's indicators: %06o %06o %06o %06o (its own busy flags; untouched)\n",
+            (unsigned) staged, GETW (0155216), GETW (0155236), GETW (0155256), GETW (0155276));
     }
 
 /* A486 (gen-441): THE DRR ARRIVAL RING - the kernel's wait flag.  The gen-403
