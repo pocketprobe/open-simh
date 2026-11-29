@@ -2375,7 +2375,7 @@ switch (opc) {
 
 void kh_process_hmb (uint32 hm, uint32 *cq)
 {
-uint32 len, opc, flgs, node, dma, cb, srccon, dstcon, rcc, off, dx, val;
+uint32 len, opc, flgs, node, dma, cb, srccon, dstcon, rcc, off, dx, val, dmf;
 uint32 kh = kh_dib.cma;
 CI_PKT pkt;
 t_stat r = SCPE_OK;
@@ -2408,8 +2408,10 @@ if ((opc == 020000) || (opc == 040000)) {               /* SCS application messa
         dma = (dma << 6) & DMEMMASK;                    /* data memory address */
         memcpy (&pkt.data[SCS_APPL], &DM[dma >> 1], len);
         kg_print_struct (NULL, &kh_unit, hm, hmd_stc);
+        dmf = 1;                                        /* S39y: the firmware's transmit primitive built this one */
         }
     else {
+        dmf = 0;
         memcpy (&pkt.data[SCS_APPL], &CM[(hm + HM_MSG) >> 1], len);
         sim_debug (DBG_TRC, &kh_dev, "A515: appmsg <- HM %06o: class %06o, %d bytes of application data from +014 (byte 8 = %o: the endcode if this is MSCP; bytes 10-11 = %06o: its status)\n",
             hm, (unsigned) opc, (int) len, GETB (hm + HM_MSG + 8), GETW (hm + HM_MSG + 012));   /* A515 (gen-474): print-only; S39o: the second field is the word at TEXT bytes 10-11 */
@@ -2417,8 +2419,49 @@ if ((opc == 020000) || (opc == 040000)) {               /* SCS application messa
         }
     len = len + SCS_APPL;
 
-    rcc = GETW (cb + CB_RCC);                           /* adjust credits */
-    PUTW (cb + CB_RCC, rcc - 1);
+/* S39y (gen-481): THE PORT SPENDS A SEND CREDIT ONCE - and never where the firmware already
+   has.  The cell at CB + 0o36 is the connection's credit balance as the MSCP specification
+   defines it (2.4.0, section 3.1: "the number of receive buffers that its partner has queued
+   less the number of messages that it has sent ... Every time the process sends a message,
+   the counter is decremented.  Messages may only be sent when the counter (credit balance)
+   is greater than zero, thus guaranteeing that the counter will never be negative").  The
+   other side - the add of the host's credit field - is kh_appmsg's, and stays.
+   WHO SPENDS: both films pair the firmware's own spend one for one with the APPL messages
+   it hands over in the DATA-MEMORY form (LOF 020077, the text behind the BMB): 479 - 45
+   spends at MSCX 052150 and 45 such sends, out of 2,903 APPL sends; 477b - 31 and 31, out
+   of 4,174.  Those are the end messages its transmit primitive builds (MSCX.SYM 052064-
+   052176: a buffer from the well into the ring, window 2 := the record's connection block,
+   then under the lock "mov 36(r1),r0 ... dec r0; mov r0,36(r1)", the message counted at
+   +0o42); on the 479 film they are the 16 SET CONTROLLER CHARACTERISTICS and the 29 GET
+   UNIT STATUS end messages.  EVERY OTHER APPL message - all 2,858 on the 479 film, the
+   disk server's I/O end messages of class 040000 among them - reaches the port with no
+   firmware spend.  So the port spends for those, and not for these.
+   WHAT THE TWO WRONG RULES COST: the reference's "adjust credits" spent on every send, so
+   the primitive's messages cost two (477b: the first disk connection's cell 2 -> ... -> -1
+   after three of them - and at the idle disconnect the CI manager's audit, CIMGR 027414-
+   027726, met a count that no decrement could bring to zero: twelve failed waits, then
+   "Resource lost to K.ci -- 243. HMBs").  Gen-479 as filmed spent nowhere: one credit
+   banked per command, 2,457 by the end (SHOW CRED's "***"), and an audit at every idle
+   disconnect.  A count of zero leaves at once (027434); a POSITIVE count is the designed
+   path - the audit takes that many buffers off the message ring into the well, one per
+   pass, and exits clean when the count reaches 0 (027722: "dec r5; bne 27436"; on the 479
+   film the first of them read 13 and ran exactly 13 passes) - which is what a disk
+   connection idles at: its standing credit (MSCP 3.2.1 rule 3: the class driver's
+   attention-message buffers; the CI manager's init 2 at connect, CIMGR 21200) plus the
+   receive buffers VMS still has queued.  Only a count the ring cannot supply runs away.
+   A519 prints if a cell is ever negative, on either path; A521 counts the primitive's
+   sends. */
+    rcc = GETW (cb + CB_RCC);                           /* the count as the last spender left it */
+    if (!dmf) {                                         /* adjust credits - the port's half */
+        rcc = rcc - 1;
+        PUTW (cb + CB_RCC, rcc);
+        }
+    else
+        sim_debug (DBG_TRC, &kh_dev, "A521: the firmware's transmit primitive built HM %06o (the data-memory form) and spent its credit itself - the port spends nothing (CB %06o: RCC %06o)\n",
+            hm, cb, rcc);
+    if (rcc & 0100000)
+        sim_debug (DBG_TRC, &kh_dev, "A519: the connection's send-credit count is negative (CB %06o: RCC %06o) after HM %06o was sent\n",
+            cb, rcc, hm);
     }
 else {
     /* S39j (gen-470, 2026-11-23): A203 AND A205 RETIRED - the reference's send else-branch is
