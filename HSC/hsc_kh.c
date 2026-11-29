@@ -76,7 +76,27 @@ int32 kh_ki_ack = 0;                                   /* A276: the KI-ack toggl
                                                             ever arrives.  Faster heart + a
                                                             1-in-1000 census print = the tick
                                                             count AND the fork in one film. */
-#define KH_SVC_TICK     25000                           /* A202: K.ci heartbeat - instructions
+/* S39aj (gen-486): THE PORT LOOKS AT THE WIRE EVERY 1,000 TICKS, NOT EVERY 25,000.  The heartbeat is
+   the only time the port reads its sockets: the firmware's door writes pull the breath in
+   (kh_region_wake, +10 ticks), but nothing on the wire does - a command, a data confirmation or
+   an END from the host waits for the next breath.  THE FILMS: in the 483b boot (the first boot of
+   VMS from the HSC's disk) every one-block READ took 50,866 HSC ticks end to end, of which the
+   firmware's own work was about 1,000: the command waited 25,000 ticks for the breath (the END
+   ONLINE left at 29,771,288, the READ beside it was taken at 29,796,288), the data went out 1,058
+   ticks later, its confirmation then sat about 23,900 ticks in the socket (the VAX sent it by
+   29,798,400; the port took it at 29,822,346) and the END left in that same breath.  VMB gives up
+   on an I/O after 5,616,000 of its own ticks; while the VAX simulator runs unthrottled (the first
+   second or so of a boot) that is about 146 ms against 143 ms of port - 138 lucky rolls in 483b
+   (5.08 to 5.29 million ticks a READ), and in both 485 runs the third or fourth READ lost the roll:
+   the VAX film's "activating unit" 5,616,000 ticks after that READ, the VC closed (the port's
+   device reset), and every later session dying at ONLINE (the unit block's flag 4, S39ah - the
+   reconnect wall, the next cut).  THE CUT: 25,000 -> 1,000 (2.9 ms at the 350,000 throttle).  A
+   READ is two socket waits of at most 1,000 ticks around the firmware's own 1,000.  The door wake,
+   the pre-init heart (KH_HEART_TICK) and everything the breath does are untouched; the census keeps
+   its density (one row per 25,000 ticks, the same as before).  THE FALSIFIABLE (read486.sh E26):
+   the HSC's own service latency a READ falls from about 25,900 ticks to a few thousand, and the
+   VAX film's first session has no "activating unit". */
+#define KH_SVC_TICK     1000                            /* A202: K.ci heartbeat - instructions
 
                                                             between service passes.  A real K.ci is
 
@@ -3720,7 +3740,8 @@ t_stat r;
 extern int32 hsc_preinit;                            /* hsc70_pio.c: 1 until the enable */
 static uint32 heart_n = 0;
 heart_n++;
-sim_debug (DBG_TRC, &kh_dev,                         /* A384 v3c (gen-331): THE PHASE-BLIND
+sim_debug ((hsc_preinit || ((heart_n % (25000 / KH_SVC_TICK)) == 0)) ? DBG_TRC : 0, &kh_dev,    /* S39aj (gen-486): the census keeps its density - one post-enable row per 25,000 ticks, whatever the breath */
+                                                          /* A384 v3c (gen-331): THE PHASE-BLIND
                                                           CENSUS.  The 330 gate audit (Dana's
                                                           steer): the v3b print lived INSIDE
                                                           the preinit branch - the enable
