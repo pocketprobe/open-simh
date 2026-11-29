@@ -1354,14 +1354,32 @@ if (opc == OPC_MSG) {
         }
     else {
         hm = kh_get_srr (len);
-        if (hm != 0)                                    /* A168: keep the FW's class bits -
-                                                           its free path classifies by them;
-                                                           stomping them leaked every buffer
-                                                           (the 241-HMB CERF ledger) */
-            lof = (GETW (hm + HM_LOF) & ~0074000) |
-                  (((len >= 0100) ? 077 : len));
+        /* S39z (gen-482): A168's CLASS-BIT RULE RETIRED - THE REFERENCE'S STAMP (eb6b4c6
+           kh_receive_int: "lof = 0040000 ... lof = lof | len").  A received SCS message that is
+           neither an application message nor a pending request's answer goes to the CI manager,
+           whose record router (CIMGR 031356 -> 031506) classes it by the LOF's top bits:
+           "bic #103777,r1; cmp r1,#4000; blos 31566" - and 31566 is "mov r1,-(r6); mov
+           #15,-(r6); iot".  Class 040000 is its own path (031526: "cmp r1,#40000; blos
+           31644"): the record goes back on the message ring (031644; a flagless 040000
+           through the EMT 20 at 031732).
+           WHAT A168 REALLY WROTE: "(GETW (hm + HM_LOF) & ~0074000) | len" clears the three
+           class bits and ORs the new length onto the buffer's old ones - so EVERY such
+           message was stamped class 0 (on the 479 film 205 of the 215 the port received),
+           whatever its note said about keeping them.  The CI manager's own handlers never
+           looked - until a record of theirs reached this router: on the 473 film, and on the
+           479 film at t=651480861.  There the VAX's 16-byte CREDIT_REQ (t=651478964) had
+           landed in a ring buffer whose old LOF was 040240 and been stamped 000260 - class
+           0, and 040 | 020 = 060 for sixteen bytes - and the manager's main loop (CIMGR
+           030404, the record's +0o12 looked up; released from 24270 through 031352) handed
+           it to the router: "User Pc: 031576 caused by (20) IOT ... HOST active".
+           A168's premise - that the bits must be left alone or the buffers leak ("the
+           241-HMB CERF ledger") - was the audits emptying the ring on a negative credit
+           count (S39v, S39y), not this stamp. */
+        lof = 0040000;
+        if (len >= 0100)
+            lof = lof | 077;
         else
-            lof = 0040000 | ((len >= 0100) ? 077 : len);
+            lof = lof | len;
         }
     }
 else {
