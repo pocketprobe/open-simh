@@ -1027,23 +1027,76 @@ return ci_send (&kh_unit, pkt);
 t_stat kh_receive_data (CI_PKT *pkt)
 {
 uint32 bct, len, bd, dma, frb;
+uint32 hm, scnt, pos, src, k, off, n, nb;
 uint32 kh = kh_dib.cma;
+uint8 *dmb = (uint8 *) DM;                                /* data memory, by bytes (DM is an array of 16-bit words) */
 
 frb = CI_GETL (pkt->data, CI_RBNAM);
 len = pkt->length - CI_DATA;
 
 sim_debug (DBG_TRC, &kh_dev, "FRB: %07o, receive data\n", frb);
 
-bd = GETP (kh + KG_FBU);                                /* get a free data memory buffer */
-bd = kg_receive (bd);
-dma = GETW (bd + 002);
-dma = (dma << 6) & DMEMMASK;                            /* data memory address */
-dma = dma + B_DATA;                                     /* point to sector data */
-//sim_printf ("DMEM addr = %o\n", dma);
-    memcpy (&DM[dma >> 1], &pkt->data[CI_DATA], len);       /* copy to data memory */
+/* S39s (gen-478): A DATA PACKET IS A BYTE RANGE OF THE FRB, NOT A BLOCK - a NEW port rule.
+   The reference build (and this function until now) gave every received data packet one
+   free data-memory buffer and copied the whole packet into it, as if a packet were a
+   sector.  It is not: the host answers a data request (DATREQ0, one per fragment request
+   block) with RETURN-DATA packets of at most CI_MAXDAT = 576 bytes each, carrying the
+   FRB's byte stream in order - the offset field CI_RBOFF is the host message's HM_OFF
+   plus the bytes sent so far (VAX/vax_ci.c ci_send_data: "rboff += len").  On the 477b
+   film a 4-block write (FRB 0166620, F_SCNT 4) came back as 576 + 576 + 576 + 320 bytes;
+   four buffers got four misaligned slices (the second starting 64 bytes into block 2) -
+   and stand-alone BACKUP's verify then failed on every block of a file except the first
+   of each transfer: 1,860 "%BACKUP-E-VERIFYERR" lines, none for block 1, the first block
+   of every 4-block group (5, 9, 13 ...) failing a third as often as its neighbours.
+   THE CONSUMER'S GRAMMAR IS ONE BUFFER OF 512 BYTES PER BLOCK (hsc_kg.h: B_DATA +0o40;
+   hsc_ks.c ks_process_frb: "for each sector: dma = (GETW (bd + 002) << 6) + B_DATA;
+   ks_write_lbn (...); bd = GETP (bd)"), and the firmware's FRB names the count: F_SCNT.
+   So: place each packet's bytes where CI_RBOFF says they belong, splitting the packet at
+   block boundaries; take a free buffer (KG_FBU) and append it to the FRB's buffer list
+   (F_BFHD) the first time a block is touched.  The route on the last packet (CI_LP) is
+   the reference's line, unchanged.  A518 prints only what is dropped. */
+hm = GETP (frb + F_PCTR);                                  /* the host message the FRB belongs to */
+scnt = GETB (frb + F_SCNT);                                /* the FRB's blocks - one buffer each */
+pos = CI_GETL (pkt->data, CI_RBOFF) - GETL (hm + HM_OFF);  /* this packet's first byte, from the start of the FRB's data */
+src = 0;
+
+while ((src < len) && (pos < (scnt * 512))) {
+    k = pos / 512;                                        /* the block this piece belongs to */
+    off = pos % 512;
+    n = 512 - off;
+    nb = 0;
+    if (n > (len - src))
+        n = len - src;
+    bd = GETP (frb + F_BFHD);
+    while ((bd != 0) && (nb < k)) {                       /* walk to the k-th buffer of the list */
+        bd = GETP (bd);
+        nb++;
+        }
+    while ((bd == 0) && (nb < (k + 1))) {                 /* a block not seen before gets its buffer, in order */
+        bd = GETP (kh + KG_FBU);                          /* get a free data memory buffer */
+        bd = kg_receive (bd);
+        if (bd == 0)
+            break;
+        kg_send (frb + F_BFHD, bd);
+        nb++;
+        }
+    if (bd == 0) {                                        /* the free list is empty */
+        sim_debug (DBG_TRC, &kh_dev, "A518: data in - FRB %06o: no free buffer for block %u (%u bytes dropped)\n",
+            frb, (unsigned) k, (unsigned) (len - src));
+        break;
+        }
+    dma = GETW (bd + 002);
+    dma = (dma << 6) & DMEMMASK;                          /* data memory address */
+    dma = dma + B_DATA;                                   /* point to sector data */
+    memcpy (&dmb[dma + off], &pkt->data[CI_DATA + src], n);
     sim_debug (DBG_TRC, &kh_dev, "A490: DMEM bulk fill %07o..%07o (%u bytes) from FRB %07o\n",
-        dma, dma + len - 1, (unsigned) len, frb);
-kg_send (frb + F_BFHD, bd);
+        dma + off, dma + off + n - 1, (unsigned) n, frb);
+    pos += n;
+    src += n;
+    }
+if (src < len)
+    sim_debug (DBG_TRC, &kh_dev, "A518: data in - FRB %06o: %u of %u bytes lie beyond its %u block(s) - dropped\n",
+        frb, (unsigned) (len - src), (unsigned) len, (unsigned) scnt);
 
 if (pkt->data[CI_FLAGS] & CI_LP)                        /* last packet? */
     kg_route_frb (&kh_unit, kh, frb, TRUE);
@@ -2518,7 +2571,9 @@ if (*cq == 0) {
 void kh_send_data (uint32 frb)
 {
 uint32 hm, cb, con, bnm, bct, roff, soff, len, bd, dma, slb;
+uint32 inb, got, n;
 uint32 kh = kh_dib.cma;
+uint8 *dmb = (uint8 *) DM;                                /* data memory, by bytes (DM is an array of 16-bit words) */
 CI_PKT pkt;
 t_stat r;
 
@@ -2528,6 +2583,7 @@ hm = GETP (frb + F_PCTR);                               /* get host message */
 cb = GETP (hm + HM_CB);                                 /* get connection block */
 
 kg_print_struct (NULL, &kh_unit, hm, hmxf_stc);
+
 pkt.node = GETB (cb + CB_NOD);                          /* dest port */
 pkt.path = CI_PATH_AUTO;
 pkt.data[CI_OPC] = OPC_SNTDAT;                          /* opcode */
@@ -2545,26 +2601,56 @@ CI_PUTL (pkt.data, CI_XCTID + 0, con);                  /* local connection ID *
 CI_PUTL (pkt.data, CI_XCTID + 4, frb);                  /* local response ID */
 CI_PUTL (pkt.data, CI_RBNAM, bnm);                      /* receive buffer name */
 
-bd = frb + F_BFHD;                                      /* initial buffer descriptor */
-while (bct) {
+/* S39s (gen-478): THE OTHER HALF OF THE RULE ABOVE (kh_receive_data): a SENT-DATA packet
+   is a byte range of the FRB too.  The reference build (and this function until now)
+   copied up to CI_MAXDAT = 576 bytes out of EACH buffer - 512 bytes of block and 64
+   bytes of what follows it in data memory - and advanced the offset by 576, so the host
+   received block 1 and then every later block 64 bytes displaced.  The disk side fills
+   one buffer per 512-byte block (hsc_ks.c ks_process_frb, the disk read: "for each
+   sector: a free buffer; ks_read_lbn (... dma + B_DATA ...)"), so gather each packet
+   from the buffers piece by piece: a packet may end inside a block and continue in the
+   next one.  The packet's offset (CI_RBOFF), the last-packet flag (CI_LP) and the
+   failure path are the reference's lines, unchanged. */
+bd = GETP (frb + F_BFHD);                                 /* the FRB's first buffer */
+inb = 0;                                                  /* bytes already sent from the current buffer */
+if (bd == 0)
+    sim_debug (DBG_TRC, &kh_dev, "A518: send data - FRB %06o has no buffers (%u bytes to send)\n",
+        frb, (unsigned) bct);
+while ((bct != 0) && (bd != 0)) {
     len = (bct > CI_MAXDAT) ? CI_MAXDAT : bct;
+    got = 0;                                             /* bytes gathered into this packet */
+    while ((got < len) && (bd != 0)) {
+        n = 512 - inb;                                   /* what is left of this block */
+        if (n > (len - got))
+            n = len - got;
+        dma = GETW (bd + 002);
+        dma = (dma << 6) & DMEMMASK;                     /* data memory address */
+        dma = dma + B_DATA;                              /* point to sector data */
+        memcpy (&pkt.data[CI_DATA + got], &dmb[dma + inb], n);
+        got += n;
+        inb += n;
+        if (inb >= 512) {
+            bd = GETP (bd);                              /* get next buffer descriptor */
+            inb = 0;
+            }
+        }
+    if (got < len) {                                     /* fewer buffers than the FRB claims: this is the last packet */
+        sim_debug (DBG_TRC, &kh_dev, "A518: send data - FRB %06o ran out of buffers after %u of %u bytes\n",
+            frb, (unsigned) got, (unsigned) len);
+        len = got;
+        pkt.data[CI_FLAGS] |= CI_LP;                     /* last packet */
+        }
     pkt.length = len + CI_DATA;
-    CI_PUTL (pkt.data, CI_RBOFF, roff);                 /* receive buffer offset */
+    CI_PUTL (pkt.data, CI_RBOFF, roff);                  /* receive buffer offset */
     if (bct <= CI_MAXDAT)
-        pkt.data[CI_FLAGS] |= CI_LP;                    /* last packet */
-    bd = GETP (bd);                                     /* get next buffer descriptor */
-    dma = GETW (bd + 002);
-    dma = (dma << 6) & DMEMMASK;                        /* data memory address */
-    dma = dma + B_DATA;                                 /* point to sector data */
-    memcpy (&pkt.data[CI_DATA], &DM[dma >> 1], len);    /* copy to packet buffer */
-    r = ci_send (&kh_unit, &pkt);                       /* send to host */
+        pkt.data[CI_FLAGS] |= CI_LP;                     /* last packet */
+    r = ci_send (&kh_unit, &pkt);                        /* send to host */
     if (r != SCPE_OK) {
-        PUTW (hm + HM_ERR, CISE_NOPATH);                /* A204: propagate the failure
-                                                           into the CB the FW will read */
+        PUTW (hm + HM_ERR, CISE_NOPATH);                 /* A204: propagate the failure
+                                                            into the CB the FW will read */
         sim_printf ("K.ci stalled during SNDDAT operation\n");
         break;
         }
-    soff += len;
     roff += len;
     bct -= len;
     }
