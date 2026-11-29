@@ -732,9 +732,11 @@ BRKTYPTAB cpu_breakpoints [] = {
    to the debug sink (the console debug file) under its own switch -
    "set cpu debug=DISPATCH" - and silences it on the console. */
 #define DBG_DISPATCH    0x0001                          /* trap/vector dispatch */
+#define DBG_POOLWR      0x0002                          /* gen-483: the pool-region store ledger (A495) - opt-in */
 
 static DEBTAB cpu_debug[] = {
     { "DISPATCH", DBG_DISPATCH, "trap/vector dispatch trace" },
+    { "POOLWR", DBG_POOLWR, "A495: the pool-region store ledger (PM 026100-027100), one row per word - opt-in" },
     { NULL }
     };
 
@@ -4249,7 +4251,12 @@ if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
        lane (the reliable one).  Byte stores (PWriteB) = not covered - the
        lists mutate by word MOVs; if this ledger shows gaps, the byte twin
        is the follow-up. */
-    else if (pa >= 00026100 && pa <= 00027100)
+    /* S39ab (gen-483): THE POOL LEDGER IS OPT-IN - "set cpu debug=POOLWR".  On the 482 film this one
+       line was 99.7% of a 13.0 GB console ledger (about 270 million rows in one run - two thirds of
+       everything the simulator wrote), on the same spindles as the disk images and the films; and it
+       had no guard: with logging off, fprintf (NULL) would have crashed the simulator on the first
+       pool store.  The camera stays, behind its switch; the row is unchanged when it is on. */
+    else if ((pa >= 00026100 && pa <= 00027100) && sim_log && (cpu_dev.dctrl & DBG_POOLWR))
         fprintf (sim_log, "A495: POOLWR pa=%o data=%06o at pc=%o\n",
             pa, data & 0177777, (uint32) ((uint16) inst_pc));
     /* A496 (gen-448 CAMERA): THE RENDEZVOUS-CELL LEDGER - the S35g wall's

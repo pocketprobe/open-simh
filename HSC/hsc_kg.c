@@ -133,8 +133,11 @@ else
    __func__ provenance so the suspect-buffer census can name the writer. */
 void hsc_dmw_note (uint32 off, uint32 val, int w, const char *func)
 {
+/* S39ab (gen-483): UNDER ITS OWN SWITCH - "set pio debug=DMDIR".  One row per word of every data
+   copy, it was 75% of the 482 film (about 5 GB of 6.7, in the read-back as much as in the write);
+   MEMTRC keeps the firmware's own traffic (the readers' rows).  The ledger stays, behind its switch. */
 if (sim_log)
-    sim_debug (DBG_MEMTRC, &pio_dev,
+    sim_debug (DBG_DMDIR, &pio_dev,
         "A490: DMEM direct %s: %07o = %06o (in %s)\n",
         (w == 2) ? "wr" : "wrB", off, val, func);
 }

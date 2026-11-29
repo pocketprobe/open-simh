@@ -54,6 +54,7 @@
    behavior change - prints only; the laws live in the A-numbered
    comments regardless. */
 #define DBG_MEMTRC      0x0010                          /* A342: PM/DM/CM word+byte traffic */
+#define DBG_DMDIR       0x0020                          /* gen-483: the A490 DMEM direct-store ledger, per word - opt-in */
 
 /* Other memory spaces */
 

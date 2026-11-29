@@ -252,6 +252,7 @@ DEBTAB pio_debug[] = {
     { "REG",  DBG_REG,   "register access" },
     { "CMWIN", DBG_CWIN, "window translation + WADR/doorbell trace" },
     { "MEMTRC", DBG_MEMTRC, "A342: PM/DM/CM traffic traces - forensic; off by default" },
+    { "DMDIR", DBG_DMDIR, "A490: the port's own DMEM word stores - one row per word; opt-in (gen-483)" },
     { "TRC",  KG_DBG_TRC, "A305: C-side queue ops + the A249d/A253 gates (hsc_kg.c)" },
     { 0 }
 };
