@@ -1064,6 +1064,51 @@ return SCPE_OK;
 
 /* Get a free message buffer */
 
+/* A517 (gen-476, S39q, 2026-11-24): THE RING EMPTY - TAKE FROM THE WELL.  A NEW PORT RULE (the
+   reference has none: kh_get_srr returns 0, the caller prints "No buffer for incoming packet"
+   and the packet is dropped).
+   THE FILM (gen 475): the HSC's idle timer dropped the last SCS connection (57.03M); the
+   kernel's audit then walked EVERY buffer off the message ring into its own free pool - "the
+   well", queue 1 at CM 015034 (REMQHI of 0144430 at pcs 11456/11504, INSQTI onto 0015034 at
+   11760-12034: twelve buffers, then ten finds-empty) and printed "Resource lost to K.ci --
+   243. HMBs"; 25 ms later VMS's CONNECT_REQ (73 bytes) found "the message ring is empty (len
+   68)" and was dropped, and no message landed again.  The four large buffers the kernel had
+   posted (037620, 040000, 040120, 107360: CN 2, armed) were in the well at that moment.  The
+   kernel's own stock routine moves well -> ring (eight times in the same run: REMQHI of 0015034
+   at 11504, INSQTI onto 0144430 at 12034); after the audit it does not, and the HSC is deaf.
+   THE RULE: when the message ring yields no suitable buffer, the same search runs on the well -
+   the same size rule (a large packet: LOF & 077 == 077 and CN == 2; a small one: not 077), the
+   same gates (kg_receive), unsuitable records put back, the walk bounded by the tail - and the
+   buffer found is used for this message.  After use it returns the way every received record
+   does (the receive stamp clears +4; the CI manager's reply completes to the ring), so the ring
+   is re-stocked by the same move the kernel makes.  The well is the kernel's free pool (2,451
+   inserts and ~350 takes on the 475 film; the head cell 0015034 is written only by the kernel's
+   queue code and by the port's own +4 completions): a record on it is free by definition. */
+#define KH_WELLQ        015034                          /* the kernel's queue 1 (GETP of 003207 = CMACTIVE) */
+static uint32 kh_get_well (uint32 len)
+{
+uint32 hm, last, sz, cn;
+
+last = GETP (KH_WELLQ + Q_TAIL);                         /* the tail as found: the walk's bound */
+for (;;) {
+    hm = kg_receive (KH_WELLQ);                          /* same take, same gates */
+    if (hm == 0)
+        return 0;                                        /* empty, locked, or not staged */
+    sz = GETW (hm + HM_LOF) & 077;
+    cn = GETW (hm + HM_CN);
+    if (((sz == 077) && (len >= 077)) && (cn == 2))
+        break;                                           /* a large buffer, armed with two blocks */
+    if ((sz != 077) && (len < 077))
+        break;                                           /* a small one */
+    if (hm == last) {
+        kg_send (KH_WELLQ, hm);                          /* back where it was found */
+        return 0;
+        }
+    kg_send (KH_WELLQ, hm);                              /* put to back of queue */
+    }
+return hm;
+}
+
 uint32 kh_get_srr (uint32 len)
 {
 uint32 kh = kh_dib.cma;
@@ -1127,6 +1172,12 @@ for (;;) {
         break;                                          /* no buffers available */
         }
     kg_send (kh + KH_SRR, hm);                          /* put to back of queue */
+    }
+if (hm == 0) {                                          /* S39q (gen-476): the ring had nothing - the well */
+    hm = kh_get_well (len);
+    if (hm != 0)
+        sim_debug (DBG_TRC, &kh_dev, "A517: the ring had nothing for len %d - took %06o from the well (LOF %06o, CN %06o, BMB %06o, +4 %06o)\n",
+            (int)len, hm, GETW (hm + HM_LOF), GETW (hm + HM_CN), GETW (hm + HM_BMB), GETW (hm + HM_CQ));
     }
 return hm;
 }
