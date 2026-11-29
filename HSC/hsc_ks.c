@@ -1228,9 +1228,17 @@ for (int j = 0; j < 20; j++) {
             cmd = GETP (dc + DC_CMD);                   /* get command buffer */
             if (cmd)
                 rsz = ks_cmd (uptr, cmd, rsp);
-            else {
-                sim_printf ("No command pointer\n");
-                PUTW (rsp, 0x7E);                       /* write response word */
+            else {                                      /* S39w (gen-480): NO COMMAND POINTER = the periodic microdiagnostic's
+                                                           request DCB (on the 479 film three times: DC_CMD = 0, DC_RSB = 0,
+                                                           DC_STA = 020420, DC_0CQ = 017001) - its answer is the result cell
+                                                           plus this completion.  A late one (the port answered the cell before
+                                                           the request was posted - the race gen-480 closes in ks_svc) is
+                                                           simply completed; the old path's write through the null response
+                                                           pointer (0x7E into control-memory word 0) is gone. */
+                if (GETW (ks + KG_RSL) == 0)
+                    PUTW (ks + KG_RSL, ks_dib.sts);
+                sim_debug_unit (DBG_SDI, uptr, "A520: a command-less DCB %06o on port %d (STA %06o, 0CQ %06o) - the microdiagnostic's: completed\n",
+                    dc, (int) port, GETW (dc + DC_STA), GETW (dc + DC_0CQ));
                 }
             break;
         }
@@ -1670,11 +1678,24 @@ ksa = ks + KS_S0 + (port * 16);                         /* drive state area */
        the DCB to the KSA, and polls it for zero/NONZERO (engine VA 0o115530); this
        branch is the designed answerer (filmed answering at t=44424236 on 462). */
 if (GETW (ks + KG_RSL) == 0) {                          /* test started? */
-    PUTW (ks + KG_RSL, dib->sts);                              /* KG$RSL - the microdiagnostic result = this module's type (K_SDI) */
-    dc = kg_receive (ksa + KSA_DHD);                    /* get DCB from drive state area */
-    if (dc) {
-        cq = GETP (dc + DC_0CQ);                        /* get completion queue */
-        kg_send (cq, dc);                               /* put DCB to completion queue */
+    /* S39w (gen-480): THE MICRODIAGNOSTIC'S REQUEST IS ANSWERED AS A PAIR.  PRKSI
+       clears the result cell FIRST and posts its request DCB on the drive state
+       area LATER (the 479 film: round 4 - the clear at 94236396, this service at
+       94236637, the DCB not on the list until 94261763; round 3 was clean - the
+       service landed after the post and answered both together).  Answering the
+       cell alone loses the pairing: when the DCB then arrives the cell is no
+       longer 0, the DCB goes down the command path as "No command pointer" with
+       a write through its null response buffer (0x7E into control-memory word 0,
+       the K-init check cell - film: "KGWW: 000000 = 000176").  So: answer the
+       cell only together with the request; until the request is posted, wait. */
+    dc = GETP (ksa + KSA_DHD);                          /* the request DCB - has the firmware posted it yet? */
+    if (dc != 0) {
+        PUTW (ks + KG_RSL, dib->sts);                          /* KG$RSL - the microdiagnostic result = this module's type (K_SDI) */
+        dc = kg_receive (ksa + KSA_DHD);                /* get DCB from drive state area */
+        if (dc) {
+            cq = GETP (dc + DC_0CQ);                    /* get completion queue */
+            kg_send (cq, dc);                           /* put DCB to completion queue */
+            }
         }
     }
 else {
