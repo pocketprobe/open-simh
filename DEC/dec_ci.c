@@ -43,6 +43,32 @@
 #include "dec_scs.h"
 #include <time.h>
 
+/* S39ak (gen-487): THE CI LINKS SPEAK WITHOUT NAGLE.  The two simulators talk over loopback TCP with every socket
+   option off: sim_connect_sock_ex and sim_accept_conn were called with no flags, so Nagle's algorithm sat between
+   the HSC's SENT-DATA packets and between the VAX's confirmations, and the peer's kernel held its acknowledgments
+   for the delayed-ACK timer.  One packet each way never stalls (the reply carries the acknowledgment); the second
+   small packet of a burst waits for the first one's acknowledgment, and a run of small replies waits the same way.
+   THE FILMS: with the port's heartbeat at 1,000 ticks (gen-486) every one-block READ took 348,000 VAX ticks end to
+   end, but a two-packet fragment took 2,090,000 - the HSC wrote its 599- and 471-byte packets back to back and the
+   confirmation came 19,000 ticks later; the 127-block READ (54 packets in one breath) got fourteen confirmations
+   written in one VAX tick that reached the HSC as one, then thirteen 11,000 ticks after it, and VMB's 5,616,000-tick
+   timeout expired in between (S39aj: 483b rolled 138 times under the 25,000-tick heartbeat, which hid the stalls).
+   THE PROBE, no simulator (nagle_probe2.py - the same pattern on loopback): 54 packets and fourteen replies took
+   46-49 ms with the sockets as they were AND with TCP_NODELAY alone, and 3.3 ms with TCP_NODELAY and TCP_QUICKACK
+   refreshed after every read: the stall is the PEER's Nagle waiting for THIS side's delayed acknowledgment, so this
+   side alone can cure it.  THE CUT: SIM_SOCK_OPT_NODELAY on the link sockets at both ends of the accept and connect
+   pair (simh's sim_setnodelay), and TCP_QUICKACK renewed after every read of every link socket (the option is not
+   sticky).  The VAX simulator needs nothing; if it is ever rebuilt it gets the same courtesy. */
+#if defined (TCP_QUICKACK)
+static void ci_quickack (SOCKET s)
+{
+int on = 1;
+setsockopt (s, IPPROTO_TCP, TCP_QUICKACK, (char *)&on, sizeof (on));
+}
+#else
+#define ci_quickack(s)
+#endif
+
 /* CI Link States */
 
 #define LINK_CLOSED     0                               /* link closed */
@@ -473,12 +499,13 @@ if (link == NULL) {
     return CISE_VCERR;
     }
 sim_debug_unit (DBG_CONN, uptr, "Connecting to node %d at %s...\n", port, node->host);
-newsock = sim_connect_sock_ex (NULL, node->host, NULL, NULL, 0);
+newsock = sim_connect_sock_ex (NULL, node->host, NULL, NULL, SIM_SOCK_OPT_NODELAY);    /* S39ak (gen-487): no Nagle on the link */
 if (newsock == INVALID_SOCKET) {
     sim_debug_unit (DBG_CONN, uptr, "Unable to establish VC to node %d\n", port);
     return CISE_VCERR;
     }
 sim_debug_unit (DBG_CONN, uptr, "Connected to node %d, socket %d\n", port, newsock);
+sim_debug_unit (DBG_CONN, uptr, "A524: VC socket %d to node %d speaks without Nagle (TCP_NODELAY; TCP_QUICKACK renewed on every read)\n", newsock, port);   /* S39ak (gen-487): the build's mark */
 link->socket = newsock;
 node->link = link;
 node->conn = LINK_OPEN;
@@ -662,6 +689,8 @@ for (i = 0; i < CI_MAX_NODES; i++) {
         if (pkt->offset == 0)                           /* new packet? */
             pkt->length = LEN_HEADER + 2;               /* yes, get header first (plus opcode) */
         r = sim_read_sock (link->socket, &pkt->data[pkt->offset], (pkt->length - pkt->offset));
+        if (r > 0)
+            ci_quickack (link->socket);                 /* S39ak (gen-487): acknowledge the peer's small segments at once - its Nagle is waiting for this */
         if (r < 0) {
             sim_debug_unit (DBG_CONN, uptr, "Node at link ID %d closed VC, socket: %d\n", i, link->socket);
             ci_link_fail (uptr, link);                  /* notify VC failure */
@@ -903,9 +932,10 @@ r = ci_poll_tx (uptr);                                  /* poll open VCs */
 if (r != SCPE_OK)
     return r;
 
-newsock = sim_accept_conn (cp->tcp_sock, NULL);         /* check for new VCs */
+newsock = sim_accept_conn_ex (cp->tcp_sock, NULL, SIM_SOCK_OPT_NODELAY);    /* check for new VCs - S39ak (gen-487): no Nagle on the link */
 if (newsock != INVALID_SOCKET)  {
     sim_debug_unit (DBG_CONN, uptr, "New connection request socket: %d\n", newsock);
+    sim_debug_unit (DBG_CONN, uptr, "A524: VC socket %d accepted, it speaks without Nagle (TCP_NODELAY; TCP_QUICKACK renewed on every read)\n", newsock);   /* S39ak (gen-487): the build's mark */
     link = NULL;
     for (i = 0; i < CI_MAX_NODES; i++) {                /* find free entry */
         if (cp->links[i].socket == 0) {
