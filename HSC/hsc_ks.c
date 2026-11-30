@@ -31,6 +31,20 @@
 
 /* K.sdi control area */
 
+/* S39al (gen-488): THE DISK PORT KEEPS LOOKING WHILE A TRANSFER IS INCOMPLETE.  The K.sdi reads a fragment by
+   taking one free data-memory block buffer per block (ks_process_frb, KG_FBU) and routes the fragment to the
+   K.ci; a large READ is one DRAT whose fragments keep coming until the count is zero, and a transfer bigger than
+   the free buffers stops half way - the rest waits for the K.ci's confirmations to give the buffers back.
+   Nothing told this port that the buffers had come back: the next look was the heartbeat.  THE FILM (487, the
+   127-block READ): one DRAT posted at 30,822,393; fourteen fragments read and sent at 30,822,696; the VAX's
+   fourteen confirmations taken at 30,822,696 and 30,825,696; then NOTHING until the port's own heartbeat at
+   30,847,696 - exactly 25,000 ticks later - read fourteen more (the firmware idle in between: clock ticks only).
+   VMB's 5,616,000-tick timeout expired inside that wait.  The same 25,000-tick step sat inside every
+   multi-fragment READ on every film (483b: eight fragments, then two, 25,000 apart), hidden under the K.ci's own
+   heartbeat until gen-486.  THE CUT: after a pass, if the port's DRAT still counts fragments or its DCB queue is
+   not empty, look again in KS_POLL_TICK (1,000 instructions, the K.ci's breath); otherwise the A447 heartbeat
+   stands.  Idle cost: none. */
+#define KS_POLL_TICK    1000                            /* S39al (gen-488): the look-again interval while a transfer is incomplete */
 #define KS_SVC_TICK     25000                           /* A447: the ks's own service timer -
                                                            instructions between services (the
                                                            KH_SVC_TICK precedent, hsc_kh.c:86;
@@ -1813,10 +1827,22 @@ else {
     ks_process_drat (uptr, ks, port);                   /* process DRAT queue */
     }
 kg_svc (uptr);
-sim_activate_abs (uptr, KS_SVC_TICK);                   /* A447: the card-proper cadence
+{
+/* S39al (gen-488): the re-arm is the sooner of the heartbeat and a breath - see KS_POLL_TICK above. */
+uint32 dtp = GETP (ks + KS_0HD + (port * 4) + Q_HEAD);  /* this port's DRAT queue head */
+int32 cnt = (dtp != 0) ? GETW (dtp + DT_CNT) : 0;       /* fragments the DRAT still counts */
+t_bool pending = (cnt != 0) || (GETP (ksa + KSA_DHD) != 0);
+if (pending) {
+    sim_debug_unit (DBG_TRC, uptr, "A525: the disk port looks again in %d - its DRAT still counts %d fragment(s)%s\n",
+        (int) KS_POLL_TICK, (int) cnt, (GETP (ksa + KSA_DHD) != 0) ? ", its DCB queue is not empty" : "");
+    sim_activate_abs (uptr, KS_POLL_TICK);
+    }
+else
+    sim_activate_abs (uptr, KS_SVC_TICK);               /* A447: the card-proper cadence
                                                            re-arms first every service (the
                                                            kh idiom; the coschedule never
                                                            fired - see the init-site note) */
+}
 return SCPE_OK;
 }
 
