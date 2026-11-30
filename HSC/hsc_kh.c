@@ -568,16 +568,36 @@ uint32 kh_vcf[CI_MAX_NODES];                            /* virtual circuit flags
    x7").  The 483 run's dead READs did complete - their END records' sends failed, and the A204
    completion carried them home - which is why that run's server kept serving while this one's never
    moved.  THE CUT: kh_out[] lists each node's fragments on the wire; a confirmation removes its
-   fragment; a breath that finds a node's circuit gone (ci_check_vc) routes every fragment still listed
-   home by the route's ERROR destination - kg_route_frb with FALSE, the reference's own error
-   completion, the one a failed command gets - and kh_send_data does the same on the spot when the
-   circuit is already gone or its send fails.  The firmware's error path then owns the buffers and the
-   counter, as it does for any failed transfer.  A526 prints each homecoming. */
+   fragment; a breath that finds a node's circuit gone (ci_check_vc) releases every fragment still
+   listed down the route's SUCCESS path, and kh_send_data does the same on the spot when the
+   circuit is already gone or its send fails.  A526 prints each one.
+   S39ar (gen-490) - WHY THE SUCCESS PATH AND NOT THE ERROR DESTINATION: gen-489 sent them by
+   the route's ERROR destination (kg_route_frb with FALSE) and the 490 run filmed what that is:
+   the DISK ERROR RECOVERY task (ERROR.SYM).  Its handler at 041034 switches the fragment to a
+   recovery route and calls IDENTIFY (056612), which looks the fragment's error word (F$ESUM)
+   up in a table of ten masks and, finding none, executes "mov r1,(sp); mov #4040,-(sp); iot" -
+   service manual bugcheck 004040, "Undefined error bit in error word from K: the error recovery
+   routine IDENTIFY found an undefined bit in the error word stored by either a K.sdi/K.si or
+   K.ci".  Our fragments carried no error word (the dump: R1 = 0; all 33 on the error queue by
+   +2,226 ticks; SUBSYSTEM EXCEPTION at 48,757,847).  And every mask the table knows (020000,
+   000002, 040000, 016000, 000140, 000200, 001000, 000020, 100000, 000001) leads to the same
+   tail - the fragment re-routed to be re-read and re-sent: that task is for a K that cannot get
+   good DATA, not for a circuit that is gone.  The reference build's own disk port (hsc_ks.c
+   ks_process_frb) releases a failed fragment the other way: it marks F$ESUM and routes it TRUE.
+   No server module reads F$ESUM on a completion (SDI, MSCP, MSCX, SERVER: no reference to +0o76
+   of a fragment), so a fragment routed TRUE simply completes: its buffers go back to the K.ci's
+   free list (V_FB), the transfer's counter is decremented (V_DC), the fragment is retired to the
+   well (the next station, opcode 0) - and when the counter reaches zero the disk server finishes
+   the command, tries to send its END on the dead circuit, fails, and the A204 completion carries
+   it home, as on the 483 run.  The circuit is dead: nobody can observe the data that did not
+   arrive; the host retries the I/O when it reconnects.  (The real K.ci reports a VC break its own
+   way - KH$FLG bits KHF$PD and KHF$EQ and the K.ci error queue KH$EQ, service manual "K.ci
+   exception detected" - which this port does not yet emulate: the next fidelity item.) */
 #define KH_OUT_MAX      128                             /* fragments on the wire to one node (the largest filmed transfer: 33) */
 uint32 kh_out[CI_MAX_NODES][KH_OUT_MAX];                /* fragments sent, not yet confirmed */
 uint32 kh_out_n[CI_MAX_NODES];                          /* how many */
 void kh_out_forget (uint32 frb);                        /* a confirmation: the fragment is home */
-void kh_out_home (uint32 node, const char *why);        /* the circuit is gone: route them home with the error */
+void kh_out_home (uint32 node, const char *why);        /* the circuit is gone: release them down the success route */
 uint8  kh_rstnode;
 
 t_stat kh_svc (UNIT *uptr);
@@ -1172,8 +1192,8 @@ void kh_out_home (uint32 node, const char *why)
 if ((node >= CI_MAX_NODES) || (kh_out_n[node] == 0))
     return;
 for (uint32 k = 0; k < kh_out_n[node]; k++)
-    kg_route_frb (&kh_unit, kh_dib.cma, kh_out[node][k], FALSE);   /* the route's error destination */
-sim_debug (DBG_TRC, &kh_dev, "A526: the circuit to node %d is gone (%s) - %u fragment(s) on the wire routed home by their error destinations\n",
+    kg_route_frb (&kh_unit, kh_dib.cma, kh_out[node][k], TRUE);    /* S39ar (gen-490): the success path - buffers freed, the counter decremented, the fragment retired */
+sim_debug (DBG_TRC, &kh_dev, "A526: the circuit to node %d is gone (%s) - %u fragment(s) on the wire released down the success route\n",
     (int) node, why, (unsigned) kh_out_n[node]);
 kh_out_n[node] = 0;
 }
@@ -2841,13 +2861,13 @@ if (bd == 0)
     sim_debug (DBG_TRC, &kh_dev, "A518: send data - FRB %06o has no buffers (%u bytes to send)\n",
         frb, (unsigned) bct);
 if (ci_check_vc (&kh_unit, pkt.node) != SCPE_OK) {       /* S39am (gen-489): the circuit is gone before this fragment's data
-                                                           could go out - it goes home by its error destination now, not when
-                                                           some later circuit to that host happens to answer (the 486 film:
-                                                           the dead READ's last fragments went out over the NEXT session's
-                                                           circuit and were rejected there) */
+                                                           could go out - it is released now, not when some later circuit
+                                                           to that host happens to answer (the 486 film: the dead READ's
+                                                           last fragments went out over the NEXT session's circuit and
+                                                           were rejected there).  S39ar (gen-490): down the SUCCESS path */
     PUTW (hm + HM_ERR, CISE_NOPATH);
-    kg_route_frb (&kh_unit, kh, frb, FALSE);
-    sim_debug (DBG_TRC, &kh_dev, "A526: FRB %06o (HM %06o) for node %d - the circuit is gone before its data could go out: routed home by its error destination\n",
+    kg_route_frb (&kh_unit, kh, frb, TRUE);
+    sim_debug (DBG_TRC, &kh_dev, "A526: FRB %06o (HM %06o) for node %d - the circuit is gone before its data could go out: released down the success route\n",
         frb, hm, (int) pkt.node);
     return;
     }
@@ -2884,8 +2904,8 @@ while ((bct != 0) && (bd != 0)) {
         PUTW (hm + HM_ERR, CISE_NOPATH);                 /* A204: propagate the failure
                                                             into the CB the FW will read */
         sim_printf ("K.ci stalled during SNDDAT operation\n");
-        kg_route_frb (&kh_unit, kh, frb, FALSE);         /* S39am (gen-489): the fragment goes home by its error destination */
-        sim_debug (DBG_TRC, &kh_dev, "A526: FRB %06o (HM %06o) for node %d - its data could not be sent (%u of its bytes still to go): routed home by its error destination\n",
+        kg_route_frb (&kh_unit, kh, frb, TRUE);           /* S39am (gen-489) / S39ar (gen-490): the fragment is released down the success path */
+        sim_debug (DBG_TRC, &kh_dev, "A526: FRB %06o (HM %06o) for node %d - its data could not be sent (%u of its bytes still to go): released down the success route\n",
             frb, hm, (int) pkt.node, (unsigned) bct);
         break;
         }
