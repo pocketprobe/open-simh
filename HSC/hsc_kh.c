@@ -590,6 +590,10 @@ t_stat kh_show_cb (FILE *st, UNIT *uptr, int32 val, CONST void *desc);
 t_stat kh_show_node (FILE *st, UNIT *uptr, int32 val, CONST void *desc);
 t_stat kh_set_node (UNIT *uptr, int32 val, CONST char *cptr, void *desc);
 t_stat kh_show_ctype (FILE *st, UNIT *uptr, int32 val, CONST void *desc);
+t_stat kh_drop_set (UNIT *uptr, int32 val, CONST char *cptr, void *desc);      /* S39an: the circuit-drop test instruments */
+t_stat kh_dropat_set (UNIT *uptr, int32 val, CONST char *cptr, void *desc);
+void kh_drop_vc (uint32 node, const char *why);
+extern uint32 kh_drop_at;                                   /* armed: the one-shot's fragment count (0 = not armed) */
 
 DEBTAB kh_debug[] = {
     { "REG",   DBG_REG },
@@ -638,6 +642,10 @@ MTAB kh_mod[] = {
       NULL, &kh_show_sb, NULL, "Display system block for a specific node" },
     { MTAB_XTD|MTAB_VDV|MTAB_NMO|MTAB_SHP, 0, "CB", NULL,
       NULL, &kh_show_cb, NULL, "Display connection blocks for a specific node" },
+    { MTAB_XTD|MTAB_VDV, 0, "NODE", "DROP",                /* print string, then match string */
+      &kh_drop_set, NULL, NULL, "Drop the circuit to a node now (the reconnect test)" },
+    { MTAB_XTD|MTAB_VDV, 0, "N", "DROPAT",
+      &kh_dropat_set, NULL, NULL, "Arm the one-shot circuit drop: it closes when N fragments are unconfirmed on the wire (0 disarms)" },
     { 0 }
     };
 
@@ -2390,7 +2398,63 @@ kh_vcf[node] = (kh_vcf[node] & ~mask) | (vcf & mask);   /* update flags */
 PUTW (hm + HM_VCF, kh_vcf[node] | 003000);              /* return + path status good */
 }
 
+/* S39an (gen-489's kit): THE CIRCUIT-DROP TEST INSTRUMENT.  A test command, not a behavior: until it is
+   used the firmware cannot tell this build from one without it.  SET KH DROP=<node> closes the port's own
+   side of the circuit to that node on the spot, exactly as ci_link_fail does when the host's socket closes
+   (DEC/dec_ci.c); the host sees the close at its next read.  SET KH DROPAT=<n> arms a one-shot: the circuit
+   to a node closes the moment n of its fragments are on the wire unconfirmed - the 486 film's own moment
+   (the 127-block READ's second batch out, the circuit gone 8,000 ticks later), which no hand can time: with
+   gen-487 and gen-488 the whole READ takes about 15,000 ticks.  Why an instrument rather than another wait:
+   each reconnect film so far (485 twice, 486, 487) lost its circuit to a race between VMB's 5,616,000-tick
+   timeout and a port latency; the reconnect path deserves a film in which the drop is the only accident.
+   A527 prints each drop (the console and the CONN lane); the fragments' homecoming is A526's.  The arm is
+   NOT cleared by kh_reset: "SET KH DROPAT=10" may precede a reset. */
 
+uint32 kh_drop_at = 0;                                     /* 0 = not armed */
+
+void kh_drop_vc (uint32 node, const char *why)
+{
+if (node >= CI_MAX_NODES)
+    return;
+if (ci_check_vc (&kh_unit, (uint8) node) != SCPE_OK) {     /* nothing to drop */
+    sim_printf ("K.ci: A527: no circuit to node %u is open - nothing dropped (%s)\n", (unsigned) node, why);
+    return;
+    }
+ci_close_vc (&kh_unit, (uint8) node);                      /* the port's side of the circuit closes */
+sim_printf ("K.ci: A527: the circuit to node %u is dropped (%s) - %u fragment(s) on the wire\n",
+    (unsigned) node, why, (unsigned) kh_out_n[node]);
+sim_debug (DBG_CONN, &kh_dev, "A527: the circuit to node %u is dropped (%s) - %u fragment(s) on the wire\n",
+    (unsigned) node, why, (unsigned) kh_out_n[node]);
+}
+
+t_stat kh_drop_set (UNIT *uptr, int32 val, CONST char *cptr, void *desc)
+{
+int32 r;
+uint32 node;
+
+node = (uint32) get_uint (cptr, 10, CI_MAX_NODES, &r);
+if (r != SCPE_OK)
+    return r;
+if (node >= CI_MAX_NODES)
+    return SCPE_ARG;
+kh_drop_vc (node, "SET KH DROP");
+return SCPE_OK;
+}
+
+t_stat kh_dropat_set (UNIT *uptr, int32 val, CONST char *cptr, void *desc)
+{
+int32 r;
+uint32 n;
+
+n = (uint32) get_uint (cptr, 10, KH_OUT_MAX, &r);
+if (r != SCPE_OK)
+    return r;
+kh_drop_at = n;
+sim_printf ("K.ci: the one-shot circuit drop is %s\n", (n != 0) ? "ARMED" : "disarmed");
+return SCPE_OK;
+}
+
+/* Local K.ci commands */
 
 void kh_local_cmd (uint32 hm, uint32 *cq)
 {
@@ -2836,6 +2900,10 @@ if (bct == 0) {                                         /* S39am (gen-489): ever
     else
         sim_debug (DBG_TRC, &kh_dev, "A526: FRB %06o for node %d - the port's list of fragments on the wire is full (%u); it goes unwatched\n",
             frb, (int) pkt.node, (unsigned) ((pkt.node < CI_MAX_NODES) ? kh_out_n[pkt.node] : 0));
+    if ((pkt.node < CI_MAX_NODES) && (kh_drop_at != 0) && (kh_out_n[pkt.node] >= kh_drop_at)) {   /* S39an: the armed test - the circuit closes with this many fragments unconfirmed */
+        kh_drop_at = 0;                                   /* one shot */
+        kh_drop_vc (pkt.node, "SET KH DROPAT: the armed moment");
+        }
     }
 }
 
