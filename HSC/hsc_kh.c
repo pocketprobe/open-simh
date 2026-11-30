@@ -556,6 +556,28 @@ extern int32 PCSR;                                      /* A185: the PIO CSR - t
                                                            until the port clears it (reads 100210)
                                                            = the runtime done-handshake */
 uint32 kh_vcf[CI_MAX_NODES];                            /* virtual circuit flags */
+
+/* S39am (gen-489): THE DEAD CIRCUIT'S FRAGMENTS COME HOME.  A data fragment the port has put on the
+   wire is the port's until the host confirms it (kh_cnfrec routes it home with success).  When the
+   circuit to that host dies nothing confirms it, and until now nothing else did either: the
+   firmware's transfer never completed.  THE FILM (486, VMB's first session): the 127-block READ's
+   second batch of fifteen fragments went out at 26,884,413; the circuit closed at 26,892,413; the
+   disk server task - a single sequential fork waiting for that transfer - executed no instruction of
+   its own from 26,861,042 to the park four million ticks later, and every later session's ONLINE sat
+   in its work queue unanswered (eight sessions, "commands the HSC took and never answered: ONLINE
+   x7").  The 483 run's dead READs did complete - their END records' sends failed, and the A204
+   completion carried them home - which is why that run's server kept serving while this one's never
+   moved.  THE CUT: kh_out[] lists each node's fragments on the wire; a confirmation removes its
+   fragment; a breath that finds a node's circuit gone (ci_check_vc) routes every fragment still listed
+   home by the route's ERROR destination - kg_route_frb with FALSE, the reference's own error
+   completion, the one a failed command gets - and kh_send_data does the same on the spot when the
+   circuit is already gone or its send fails.  The firmware's error path then owns the buffers and the
+   counter, as it does for any failed transfer.  A526 prints each homecoming. */
+#define KH_OUT_MAX      128                             /* fragments on the wire to one node (the largest filmed transfer: 33) */
+uint32 kh_out[CI_MAX_NODES][KH_OUT_MAX];                /* fragments sent, not yet confirmed */
+uint32 kh_out_n[CI_MAX_NODES];                          /* how many */
+void kh_out_forget (uint32 frb);                        /* a confirmation: the fragment is home */
+void kh_out_home (uint32 node, const char *why);        /* the circuit is gone: route them home with the error */
 uint8  kh_rstnode;
 
 t_stat kh_svc (UNIT *uptr);
@@ -1123,6 +1145,31 @@ if (pkt->data[CI_FLAGS] & CI_LP)                        /* last packet? */
 return SCPE_OK;
 }
 
+/* S39am (gen-489): the fragments on the wire - see the table above. */
+
+void kh_out_forget (uint32 frb)
+{
+for (uint32 n = 0; n < CI_MAX_NODES; n++) {
+    for (uint32 k = 0; k < kh_out_n[n]; k++) {
+        if (kh_out[n][k] == frb) {
+            kh_out[n][k] = kh_out[n][--kh_out_n[n]];
+            return;
+            }
+        }
+    }
+}
+
+void kh_out_home (uint32 node, const char *why)
+{
+if ((node >= CI_MAX_NODES) || (kh_out_n[node] == 0))
+    return;
+for (uint32 k = 0; k < kh_out_n[node]; k++)
+    kg_route_frb (&kh_unit, kh_dib.cma, kh_out[node][k], FALSE);   /* the route's error destination */
+sim_debug (DBG_TRC, &kh_dev, "A526: the circuit to node %d is gone (%s) - %u fragment(s) on the wire routed home by their error destinations\n",
+    (int) node, why, (unsigned) kh_out_n[node]);
+kh_out_n[node] = 0;
+}
+
 /* Confirmation received */
 
 t_stat kh_cnfrec (CI_PKT *pkt)
@@ -1131,6 +1178,7 @@ uint32 frb;
 uint32 kh = kh_dib.cma;
 
 frb = CI_GETL (pkt->data, CI_XCTID + 4);                /* local response ID */
+kh_out_forget (frb);                                   /* S39am (gen-489): confirmed - no longer ours */
 kg_route_frb (&kh_unit, kh, frb, TRUE);
 return SCPE_OK;
 }
@@ -2342,7 +2390,7 @@ kh_vcf[node] = (kh_vcf[node] & ~mask) | (vcf & mask);   /* update flags */
 PUTW (hm + HM_VCF, kh_vcf[node] | 003000);              /* return + path status good */
 }
 
-/* Local K.ci commands */
+
 
 void kh_local_cmd (uint32 hm, uint32 *cq)
 {
@@ -2728,6 +2776,17 @@ inb = 0;                                                  /* bytes already sent 
 if (bd == 0)
     sim_debug (DBG_TRC, &kh_dev, "A518: send data - FRB %06o has no buffers (%u bytes to send)\n",
         frb, (unsigned) bct);
+if (ci_check_vc (&kh_unit, pkt.node) != SCPE_OK) {       /* S39am (gen-489): the circuit is gone before this fragment's data
+                                                           could go out - it goes home by its error destination now, not when
+                                                           some later circuit to that host happens to answer (the 486 film:
+                                                           the dead READ's last fragments went out over the NEXT session's
+                                                           circuit and were rejected there) */
+    PUTW (hm + HM_ERR, CISE_NOPATH);
+    kg_route_frb (&kh_unit, kh, frb, FALSE);
+    sim_debug (DBG_TRC, &kh_dev, "A526: FRB %06o (HM %06o) for node %d - the circuit is gone before its data could go out: routed home by its error destination\n",
+        frb, hm, (int) pkt.node);
+    return;
+    }
 while ((bct != 0) && (bd != 0)) {
     len = (bct > CI_MAXDAT) ? CI_MAXDAT : bct;
     got = 0;                                             /* bytes gathered into this packet */
@@ -2761,10 +2820,22 @@ while ((bct != 0) && (bd != 0)) {
         PUTW (hm + HM_ERR, CISE_NOPATH);                 /* A204: propagate the failure
                                                             into the CB the FW will read */
         sim_printf ("K.ci stalled during SNDDAT operation\n");
+        kg_route_frb (&kh_unit, kh, frb, FALSE);         /* S39am (gen-489): the fragment goes home by its error destination */
+        sim_debug (DBG_TRC, &kh_dev, "A526: FRB %06o (HM %06o) for node %d - its data could not be sent (%u of its bytes still to go): routed home by its error destination\n",
+            frb, hm, (int) pkt.node, (unsigned) bct);
         break;
         }
     roff += len;
     bct -= len;
+    }
+if (bct == 0) {                                         /* S39am (gen-489): every packet is on the wire - the fragment is the
+                                                           port's until its confirmation (kh_cnfrec); a circuit that dies
+                                                           before then routes it home (kh_out_home, each breath) */
+    if ((pkt.node < CI_MAX_NODES) && (kh_out_n[pkt.node] < KH_OUT_MAX))
+        kh_out[pkt.node][kh_out_n[pkt.node]++] = frb;
+    else
+        sim_debug (DBG_TRC, &kh_dev, "A526: FRB %06o for node %d - the port's list of fragments on the wire is full (%u); it goes unwatched\n",
+            frb, (int) pkt.node, (unsigned) ((pkt.node < CI_MAX_NODES) ? kh_out_n[pkt.node] : 0));
     }
 }
 
@@ -3766,6 +3837,18 @@ else
     sim_activate_abs (uptr, KH_SVC_TICK);            /* the card-proper cadence */
 }
 
+/* S39am (gen-489): THE DEAD CIRCUIT'S FRAGMENTS COME HOME - each breath, before any work: a node whose circuit
+   is gone (ci_check_vc; the CI layer closes the port's side when the host's socket closes, when the host
+   resets its port) gets every fragment of its own still on the wire routed home by the route's error
+   destination.  Post re-arm (the A384 lesson), pre-init exempt (no circuits then). */
+extern int32 hsc_preinit;                            /* hsc70_pio.c: 1 until the enable */
+if (!hsc_preinit && (kh_dib.cma != 0)) {
+    for (uint32 n = 0; n < CI_MAX_NODES; n++) {
+        if ((kh_out_n[n] != 0) && (ci_check_vc (&kh_unit, (uint8) n) != SCPE_OK))
+            kh_out_home (n, "the CI layer closed it");
+        }
+    }
+
 kh_announce_check ();                                /* A460: the port's identify cycle - post re-arm, the always-run zone (the A384 lesson) */
 
 /* A389 (gen-331): THE PATH-STATUS MAIL DELIVERY - the window contract,
@@ -4362,6 +4445,7 @@ for (int i = 0; i < CI_MAX_NODES; i++) {
     kh_req[i] = 0;
     kh_vcf[i] = 0;
     kh_ask_stamp[i] = 0;                                /* A513 */
+    kh_out_n[i] = 0;                                    /* S39am (gen-489): nothing of ours on the wire */
     }
 return ci_port_reset (dptr);
 }
