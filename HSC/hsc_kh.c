@@ -1087,6 +1087,10 @@ CI_PUTL (pkt->data, CI_CODE_REV, 0x03060D22);           /* code revision */
 CI_PUTL (pkt->data, CI_PORT_FCN, 0xFFFF0D00);           /* function mask */
 CI_PUTB (pkt->data, CI_RST_PORT, kh_rstnode);           /* resetting port */
 CI_PUTB (pkt->data, CI_SYS_STATE, CI_PTST_ENA);         /* port state */
+memset (&pkt->data[CI_ID_MBZ], 0, LEN_ID - CI_ID_MBZ);  /* S39bb (gen-493): the unused fields are zero (B + 24
+                                                           through B + 49 of the ID): the datagram is the IDREQ's
+                                                           own buffer, and until now the reply carried the IDREQ's
+                                                           bytes there - 507 of 757 IDs on the 491 films */
 pkt->length = LEN_ID;
 
 return ci_send (&kh_unit, pkt);
