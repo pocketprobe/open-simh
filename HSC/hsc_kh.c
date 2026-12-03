@@ -1581,6 +1581,12 @@ if (opc == OPC_MSG) {
                                                            the ring.  The reference writes the line for datagrams too; the
                                                            datagram DQE's +4 is A201's territory and is not touched here. */
     PUTW (hm + HM_LOF, lof);
+    PUTW (hm + HM_ERR, 0);                                 /* S39aw (gen-492): HM$ERR is the manual's flag word, set for
+                                                           one operation: a record that failed a send goes back to the
+                                                           ring with its HME$ flag, and must not carry it into the
+                                                           next message received into it (the receive path never
+                                                           touched +6, so a stale 7 - "insufficient BMBs / no credits"
+                                                           - rode into every later delivery from that buffer) */
     sim_debug (DBG_TRC, &kh_dev, "A516: receive - HM %06o: its own LOF was %06o, CTX %06o, CQ was %06o -> now LOF %06o, CQ 0\n",
         hm, oldlof, GETW (hm + HM_CTX), oldcq, lof);   /* A516 (gen-475): print-only */
     }
@@ -2541,6 +2547,62 @@ switch (opc) {
     }
 }
 
+/* S39aw (gen-492): WHY A SEND FAILED, IN THE HOST MESSAGE ERROR WORD'S OWN BITS.
+   The service manual (8-74, "HML$ER set - HM$ERR = nn") defines HM$ERR as a FLAG
+   WORD - one bit per error - and lists the bits; the ones a transmit can set:
+     002000 HME$CN  Transmission not attempted because connection not valid.
+     004000 HME$VC  Transmission not attempted because VC closed or connection invalid.
+     010000 HME$TE  Transmission attempted but failed (no ACK).
+     100000 HME$IC  Illegal control function Opcode.
+   The disk server reads this word by EXACT value on an error completion (MSCP.SYM
+   051604: HME$NC = 4 takes the no-credit path; 051614: HME$EC = 10 the credit
+   event; anything else non-zero goes to 052212 = bugcheck 4007), and the CI Port
+   Architecture (6.3) says a send over a closed circuit fails with "Virtual circuit
+   closed (before command executed)" - "all except OK close the virtual circuit".
+   Until now a failed send stamped CISE_NOPATH (7 - simh's own code for "no path",
+   DEC/dec_ci.h) into this word, where 7 reads as HME$BM | HME$NC | bit 0:
+   "insufficient BMBs to receive message" and "sequenced message received over a
+   connection with 0 in credit field" - two RECEIVE conditions, stamped on a
+   transmit completion.  THE FILM: the 491 install run's tail - the CI manager's
+   DISCON_RSP and DISCON_REQ on the dead circuit (HSC ticks 982704283 / 982705403)
+   each came home "insufficient buffers / no credits".  A204 keeps its name and
+   now prints the flag it stamped.  WHAT THIS CUT DOES NOT CLAIM: the fate of a
+   failed control request (a pending request is parked until its response or the
+   firmware's own timer - unchanged) and the firmware's 60-second disconnect
+   response timer, which the 491 film shows expiring on the line clock
+   (HSC 1003918538) before its RESET-mode walk lets the unit change hands. */
+
+#define HME_CN          002000                             /* transmission not attempted: connection not valid */
+#define HME_VC          004000                             /* transmission not attempted: VC closed or connection invalid */
+#define HME_TE          010000                             /* transmission attempted but failed (no ACK) */
+#define HME_IC          100000                             /* illegal control function opcode */
+
+static void kh_send_err (uint32 hm, t_stat r, int32 dead)
+{
+uint32 err;
+const char *why;
+
+if (dead || (r == CISE_VCERR)) {                        /* the circuit is closed: not attempted */
+    err = HME_VC;
+    why = "HME$VC: transmission not attempted because VC closed or connection invalid";
+    }
+else if (r == CISE_NOPATH) {                            /* no such node: no connection can be valid */
+    err = HME_CN;
+    why = "HME$CN: transmission not attempted because connection not valid";
+    }
+else if (r == CISE_INVOPC) {
+    err = HME_IC;
+    why = "HME$IC: illegal control function opcode";
+    }
+else {                                                  /* a queued packet that could not be written: attempted, or unverifiable */
+    err = HME_TE;
+    why = "HME$TE: transmission attempted but failed";
+    }
+PUTW (hm + HM_ERR, err);
+sim_debug (DBG_TRC, &kh_dev, "A204: send failed, HM$ERR <- %s (%06o) (hm %07o)\n",
+    why, (unsigned) err, hm);
+}
+
 /* Process a host message block */
 
 void kh_process_hmb (uint32 hm, uint32 *cq)
@@ -2750,10 +2812,16 @@ if (r != SCPE_OK) {                                     /* A204: THE ERROR COMPL
                                                            the normal completion flow return
                                                            it - the FW reads what actually
                                                            happened instead of waiting for a
-                                                           reply that will never come. */
-    PUTW (hm + HM_ERR, CISE_NOPATH);
-    sim_debug (DBG_TRC, &kh_dev,
-        "A204: send failed, HM$ERR <- CISE_NOPATH (hm %07o)\n", hm);
+                                                           reply that will never come.
+                                                           S39aw (gen-492): the stamp itself was
+                                                           wrong - CISE_NOPATH = 7 is simh's
+                                                           code, not the hardware's, and in
+                                                           HM$ERR (a flag word, service manual
+                                                           8-74) it reads as HME$BM|HME$NC, two
+                                                           receive-side conditions.  The word
+                                                           now carries the manual's flag for
+                                                           the cause (kh_send_err, above). */
+    kh_send_err (hm, r, FALSE);                          /* S39aw (gen-492): the manual's flag for the cause */
     }
 
 
@@ -2865,7 +2933,7 @@ if (ci_check_vc (&kh_unit, pkt.node) != SCPE_OK) {       /* S39am (gen-489): the
                                                            to that host happens to answer (the 486 film: the dead READ's
                                                            last fragments went out over the NEXT session's circuit and
                                                            were rejected there).  S39ar (gen-490): down the SUCCESS path */
-    PUTW (hm + HM_ERR, CISE_NOPATH);
+    kh_send_err (hm, SCPE_OK, TRUE);                     /* S39aw (gen-492): HME$VC - the circuit is gone, nothing was attempted */
     kg_route_frb (&kh_unit, kh, frb, TRUE);
     sim_debug (DBG_TRC, &kh_dev, "A526: FRB %06o (HM %06o) for node %d - the circuit is gone before its data could go out: released down the success route\n",
         frb, hm, (int) pkt.node);
@@ -2901,8 +2969,7 @@ while ((bct != 0) && (bd != 0)) {
         pkt.data[CI_FLAGS] |= CI_LP;                     /* last packet */
     r = ci_send (&kh_unit, &pkt);                        /* send to host */
     if (r != SCPE_OK) {
-        PUTW (hm + HM_ERR, CISE_NOPATH);                 /* A204: propagate the failure
-                                                            into the CB the FW will read */
+        kh_send_err (hm, r, FALSE);                      /* S39aw (gen-492): A204 - propagate the failure into the HM the FW will read, in the manual's bits */
         sim_printf ("K.ci stalled during SNDDAT operation\n");
         kg_route_frb (&kh_unit, kh, frb, TRUE);           /* S39am (gen-489) / S39ar (gen-490): the fragment is released down the success path */
         sim_debug (DBG_TRC, &kh_dev, "A526: FRB %06o (HM %06o) for node %d - its data could not be sent (%u of its bytes still to go): released down the success route\n",
