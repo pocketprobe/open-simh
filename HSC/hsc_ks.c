@@ -1619,6 +1619,27 @@ sim_debug_unit (DBG_DRAT, uptr, "DRAT: %07o\n", dt);
 
 cyl = GETW (dt + DT_CYL);                               /* get current cylinder */
 fq = dt - (sect * 4);                                   /* 4 bytes for queue head/tail */
+
+/* S39bj (gen-496): THE FIRMWARE'S LOCK ON THE FREE-BUFFER QUEUE IS A WAIT - see kg_q_locked (hsc_kg.c).
+   The READ in ks_process_frb takes one free buffer per block; with the queue locked a take returned 0 and
+   the block was 'read' into whatever CM word 2 names, a null buffer was chained and the fragment went to
+   the CI port empty (kit 495t2: the lost READ, the stranded launcher, VMS in its startup forever).  Now
+   the DRAT is left exactly as the firmware staged it - every fragment on its sector queue, its count
+   whole - and ks_svc's tail re-arms the look-again (KS_POLL_TICK) because the count is still non-zero.
+   The guard sits after the DRAT-present test: no DRAT, no question (ks_svc's microdiagnostic lane above
+   is never delayed). */
+{
+uint32 fbq = GETP (ks_dib.cma + KG_FBU);                /* the free data-memory-buffer queue */
+t_bool armed = (kg_fake_lock > 0);                      /* S39bj: the armed witness, SET KH KSFAKELOCK=n */
+if (armed)
+    kg_fake_lock = kg_fake_lock - 1;
+if (armed || kg_q_locked (fbq)) {
+    sim_debug_unit (DBG_TRC, uptr,
+        "A530: the free-buffer queue %06o is locked%s - the firmware is in it; DRAT %06o keeps its %d fragment(s), the port looks again in %d\n",
+        fbq, armed ? " (the armed witness)" : "", dt, (int) cnt, (int) KS_POLL_TICK);
+    return;
+    }
+}
 cnt = GETW (dt + DT_CNT);
 
 fc = 0;

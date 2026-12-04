@@ -260,6 +260,8 @@ extern void kg_print_struct (FILE *st, UNIT *uptr, uint32 kg, STDEF *stc);
 extern void kg_dec_ctr (UNIT *uptr, uint32 ctr);
 extern void kg_route_frb (UNIT *uptr, uint32 kg, uint32 frb, t_bool sts);
 extern uint32 kg_receive (uint32 q);
+extern t_bool kg_q_locked (uint32 q);
+extern int32 kg_fake_lock;
 extern void kg_send (uint32 q, uint32 itm);
 extern void kg_poll (uint32 addr, int32 interval);
 extern t_stat kg_svc (UNIT *uptr);

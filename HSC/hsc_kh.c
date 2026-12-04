@@ -612,6 +612,8 @@ t_stat kh_set_node (UNIT *uptr, int32 val, CONST char *cptr, void *desc);
 t_stat kh_show_ctype (FILE *st, UNIT *uptr, int32 val, CONST void *desc);
 t_stat kh_drop_set (UNIT *uptr, int32 val, CONST char *cptr, void *desc);      /* S39an: the circuit-drop test instruments */
 t_stat kh_dropat_set (UNIT *uptr, int32 val, CONST char *cptr, void *desc);
+t_stat kh_ksfakelock_set (UNIT *uptr, int32 val, CONST char *cptr, void *desc);   /* S39bj: gen-496's armed witness */
+t_stat kh_ksfakelock_show (FILE *st, UNIT *uptr, int32 val, CONST void *desc);
 void kh_drop_vc (uint32 node, const char *why);
 extern uint32 kh_drop_at;                                   /* armed: the one-shot's fragment count (0 = not armed) */
 
@@ -666,6 +668,10 @@ MTAB kh_mod[] = {
       &kh_drop_set, NULL, NULL, "Drop the circuit to a node now (the reconnect test)" },
     { MTAB_XTD|MTAB_VDV, 0, "N", "DROPAT",
       &kh_dropat_set, NULL, NULL, "Arm the one-shot circuit drop: it closes when N fragments are unconfirmed on the wire (0 disarms)" },
+    { MTAB_XTD|MTAB_VDV, 0, "KSFAKELOCK", NULL,               /* S39bj: gen-496's armed witness */
+      NULL, &kh_ksfakelock_show, NULL, "Show the disk port's armed lock-waits" },
+    { MTAB_XTD|MTAB_VDV, 0, "N", "KSFAKELOCK",
+      &kh_ksfakelock_set, NULL, NULL, "Arm N lock-waits of the disk port - gen-496's witness: each of the next N DRAT passes waits one breath (0 disarms)" },
     { 0 }
     };
 
@@ -2484,6 +2490,37 @@ sim_printf ("K.ci: the one-shot circuit drop is %s\n", (n != 0) ? "ARMED" : "dis
 return SCPE_OK;
 }
 
+/* S39bj (gen-496): THE ARMED WITNESS OF THE WAIT.  The collision gen-496 cures is about once in a billion
+   ticks (kit 495t2: one in 1.21 billion), so a film of the fix would almost never show the wait being taken.
+   SET KH KSFAKELOCK=<n> arms n passes of the disk port's DRAT lane: each of the next n passes that finds a
+   DRAT takes the wait path on purpose (A530 "... (the armed witness)"), leaves the DRAT exactly as the
+   firmware staged it, and the next pass does the work.  The free-buffer queue itself is never touched - the
+   firmware sees nothing.  The falsifiable: exactly n armed A530 rows, every DRAT deferred this way
+   completes, and the host's reads are good (a boot reads the system files).  The arm is not cleared by a
+   reset, so it may be written in an ini before the boot. */
+
+t_stat kh_ksfakelock_set (UNIT *uptr, int32 val, CONST char *cptr, void *desc)
+{
+int32 r;
+uint32 n;
+
+if (cptr == NULL)
+    return SCPE_ARG;
+n = (uint32) get_uint (cptr, 10, 10000000, &r);
+if (r != SCPE_OK)
+    return r;
+kg_fake_lock = (int32) n;
+sim_printf ("K.sdi: gen-496's armed witness: %s (%u DRAT pass(es) will wait one breath; A530)\n",
+    (n != 0) ? "ARMED" : "disarmed", (unsigned) n);
+return SCPE_OK;
+}
+
+t_stat kh_ksfakelock_show (FILE *st, UNIT *uptr, int32 val, CONST void *desc)
+{
+fprintf (st, "armed lock-waits of the disk port: %d", (int) kg_fake_lock);
+return SCPE_OK;
+}
+
 /* Local K.ci commands */
 
 void kh_local_cmd (uint32 hm, uint32 *cq)
@@ -4103,6 +4140,29 @@ if (hsc_preinit && (kh_dib.cma != 0))
     sim_activate_abs (uptr, KH_HEART_TICK);          /* RE-ARM FIRST - the honest heart */
 else
     sim_activate_abs (uptr, KH_SVC_TICK);            /* the card-proper cadence */
+}
+
+/* S39bj (gen-496): THE FIRMWARE'S LOCK ON THE FREE-BUFFER QUEUE IS A WAIT - see kg_q_locked (hsc_kg.c).
+   Two lanes of this breath take from that queue: the work queues' records (the opc-4 'allocate
+   buffers' station chains what kg_receive hands it, a null included) and the receive loop (a WRITE's
+   data lands in one free buffer per block: 'A518: data in - no free buffer for block N (bytes
+   dropped)').  A take that meets the firmware's lock marker returns 0, and both lanes took 0 for an
+   answer - kit 495t2 filmed the disk port's twin of it losing a READ whole.  Now: post-enable, with a
+   home, a locked free-buffer queue ends this breath here - the breath is already armed above (the A384
+   law), so the next one (KH_SVC_TICK) finds the firmware long out of the queue and does all the work:
+   the records stay on the work queues, the packets stay on the CI layer's receive queue.  The always-
+   run zones below (kh_out_home, the identify cycle, the window contracts) lose one breath, and only
+   ever while the firmware is in the free queue - which it touches only inside disk transfers, never
+   during the boot rituals those zones serve. */
+{
+extern int32 hsc_preinit;                            /* hsc70_pio.c: 1 until the enable */
+uint32 fbq = GETP (kh + KG_FBU);                     /* the free data-memory-buffer queue */
+if (!hsc_preinit && (kh_dib.cma != 0) && kg_q_locked (fbq)) {
+    sim_debug (DBG_TRC, &kh_dev,
+        "A530: the free-buffer queue %06o is locked - the firmware is in it; the K.ci leaves this breath's records and packets queued and looks again in %d\n",
+        fbq, (int) KH_SVC_TICK);
+    return SCPE_OK;
+    }
 }
 
 /* S39am (gen-489): THE DEAD CIRCUIT'S FRAGMENTS COME HOME - each breath, before any work: a node whose circuit

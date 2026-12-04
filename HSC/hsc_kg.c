@@ -561,6 +561,36 @@ PUTP (itm, 0);                                          /* remove next link from
 return itm;
 }
 
+/* S39bj (gen-496, 2026-12-04): IS THIS QUEUE LOCKED - the question the ports ask BEFORE they take.  Same
+   address gate as kg_receive's own (A253), so an unstaged cell (zero, poison, odd) never reads as a lock.
+   THE FILM THAT ASKED FOR IT (kit 495t2, the grand tour's install, HSC tick 868,388,057 = 11:23:40): the
+   firmware was mid-REMQHI on the free data-memory-buffer queue (CM 0015050: the interlocked read of the
+   head at SDI 11456, the head rewritten at 11504 - EIGHT instructions apart) when the disk port's READ path
+   ran between two of those instructions.  kg_receive saw the head = 0100000, said so on the console
+   ('kg_receive: queue at address 015050 is locked') and returned 0 - and the caller took 0 for an answer:
+   dma = GETW (bd + 002) with bd = 0, two null buffers chained to FRB 225240, the fragment routed anyway,
+   and the CI port's 'A518: send data - FRB 225240 has no buffers (1024 bytes to send)' - nothing sent,
+   nothing returned: the fragment was never seen again in 341 million ticks, the host's READ never ended,
+   the firmware's launcher token (CM 0073740) was stranded at count 4 with its last write 33 ticks before
+   the race, and every later command that needed that launcher (thirteen of opcode 9) was parked forever.
+   VMS sat in its site-specific startup for sixteen minutes, retrying every 71 seconds.
+   THE RULE: the lock marker means SOMEONE IS IN THE QUEUE - a taker waits; it never takes nothing.
+   The ports run between two firmware instructions, so the wait is a breath: each service that takes from
+   the free queue asks this first and, on a lock, leaves its work queued for its next breath (the lock
+   lasted 8 ticks on film, 11 for the return's INSQTI).  A530 is the film's receipt of each wait. */
+/* S39bj: THE ARMED WITNESS.  The real collision is about once in a billion ticks (kit 495t2: one in 1.21 billion), so a
+   film of the fix would almost never show the wait being taken.  SET KH KSFAKELOCK=n (hsc_kh.c) arms n DRAT passes of the
+   disk port: each takes the wait path on purpose - A530 says so - and the next pass does the work.  The queue itself is
+   never touched: the firmware sees nothing.  0 = not armed. */
+int32 kg_fake_lock = 0;
+
+t_bool kg_q_locked (uint32 q)
+{
+if ((q < 0400) || (q >= CMEMSIZE) || (q & 1))
+    return FALSE;
+return Q_LOCKED (q + Q_HEAD);
+}
+
 /* Send a resource to a transmission queue */
 
 void kg_send (uint32 q, uint32 itm)
