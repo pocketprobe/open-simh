@@ -571,9 +571,13 @@ return itm;
    dma = GETW (bd + 002) with bd = 0, two null buffers chained to FRB 225240, the fragment routed anyway,
    and the CI port's 'A518: send data - FRB 225240 has no buffers (1024 bytes to send)' - nothing sent,
    nothing returned: the fragment was never seen again in 341 million ticks, the host's READ never ended,
-   the firmware's launcher token (CM 0073740) was stranded at count 4 with its last write 33 ticks before
-   the race, and every later command that needed that launcher (thirteen of opcode 9) was parked forever.
-   VMS sat in its site-specific startup for sixteen minutes, retrying every 71 seconds.
+   and the firmware's launcher token (CM 0073740) - raised once per disk operation by MSCP, lowered through
+   the PORT's own lane (kg_dec_ctr) - ended one completion short and detached, so every later command that
+   needed that launcher (thirteen of opcode 9) was parked forever: VMS opened a new connection about every
+   70 seconds, for the fourteen minutes to the park.  (Corrected S39bl, 2026-12-04: this note first said the
+   token was "stranded at count 4, its last write 33 ticks before the race" - read from the seven-digit
+   firmware lanes alone; kit 496t1's film carries the token's writes on the port's six-digit KGWW lane, and
+   the raises went on for 7.4 seconds after the race: what was lost was the lost fragment's own decrement.)
    THE RULE: the lock marker means SOMEONE IS IN THE QUEUE - a taker waits; it never takes nothing.
    The ports run between two firmware instructions, so the wait is a breath: each service that takes from
    the free queue asks this first and, on a lock, leaves its work queued for its next breath (the lock
