@@ -3596,9 +3596,9 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
                     sim_debug (DBG_TRC, &kh_dev,
                         "A430: DRR door publish (head DW %06o, count 1 -> 0144434/0144436)\n",
                         rec[0]);
-                    PCSR &= ~04;                        /* A185: the done-pulse (the payload
-                                                           spec's step 6) */
-                    sim_debug (DBG_TRC, &kh_dev, "A185: CSR done-pulse (the honest path)\n");
+                    /* S39bk (gen-497): no CSR write here either - see the note at the
+                       A232 completion below: the access clears NMA, the port never does. */
+                    sim_debug (DBG_TRC, &kh_dev, "A185: answer chain complete - the CSR is not touched (gen-497)\n");
                     }
                 else
                     sim_debug (DBG_TRC, &kh_dev,
@@ -3894,13 +3894,30 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
            The A184 done-flag write and the kg_send splice are REMOVED;
            the A185 CSR pulse stays (the K-chip's own handshake half);
            the bell (A179) rings. */
-        PCSR &= ~04;                                    /* A185: THE DONE-PULSE.  The FW writes
-                                                           the CSR with <2> armed (100214, 131Kx/
-                                                           boot) and polls it (reads 100210 = the
-                                                           cleared = "the port finished").  The
-                                                           port = the clearer - the half of the
-                                                           handshake we never performed. */
-        sim_debug (DBG_TRC, &kh_dev, "A185: CSR done-pulse (A232: record+bell only)\n");
+        /* S39bk (gen-497, 2026-12-04): THE DONE-PULSE TOUCHES NO CSR BIT.  Until now this
+           spot was `PCSR &= ~04` - the port cleared the PIO CSR's NMA (non-memory access,
+           bit 04) whenever it completed a record.  It runs in the port's service routine,
+           BETWEEN two firmware instructions, at any IPL.  THE FILM THAT CONDEMNED IT (kit
+           496t1, HSC tick 561,454,998): DEMON's periodic PIO test (DEMON.SYM 13360-13534,
+           every ~70M ticks) sets that bit itself (`BIS #4,@#170040`, at IPL 7) and reads it
+           back one instruction later ("BIT #4; BEQ fail"); this port's breath landed in
+           between, finished an MSCP END, and cleared it; the read saw 100200; DEMON took its
+           failure path (MOV #2004,-(SP); IOT) = bugcheck 002004, "Failure in periodic
+           control or data memory test".  THE CENSUS THAT ACQUITTED THE REST
+           (/tmp/dig-463/nma_census.py over two films, kit 495t2 and kit 496t1): the
+           firmware read the bit clear 131,869 times - 131,456 after its own window access
+           (PIOCSR wr 100214 -> CWIN wr -> rd 100210), 396 after its own data-memory access
+           (DEMON's test), 16 in early boot by a path this census does not name (ticks
+           ~3.71M, eight per film, identical in both) - and in NOT ONE was it waiting for the
+           port: the access clears the bit itself (hsc_mem.c's "reset special cycle" at the
+           end of every control-bus cycle), which is also exactly what DEMON's test demands
+           ("BIS #4; BIT #4" must read set; "BIS #4; MOV @14(R0),R1; BIT #4" must read
+           clear).  The port's asynchronous clear served nothing in 1.8 billion ticks and
+           destroyed a freshly armed bit once.  The comment that stood here ("the port = the
+           clearer - the half of the handshake we never performed", 100214 at 131K ticks)
+           was written before the access-time reset existed; the handshake is the cycle's.
+           The bell (A179/A208c) is untouched. */
+        sim_debug (DBG_TRC, &kh_dev, "A185: record complete - the CSR is not touched (gen-497)\n");
 
         sim_debug (DBG_TRC, &kh_dev,
             "A231: NO WAKE-WRITES - the trap machinery owns the wake.  Gen 93: "
