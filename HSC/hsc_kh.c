@@ -2830,8 +2830,66 @@ if (r != SCPE_OK) {                                     /* A204: THE ERROR COMPL
 
 
 
-if (opc == 020000)                                      /* FIXME: APPMSG always goes to SRR? */
-    *cq = kh + KH_SRR;
+if (opc == 020000) {                                    /* APPMSG */
+    /* S39bd (gen-494, 2026-12-03): THE DATA-MEMORY FORM'S COMPLETION GOES HOME - THE 45.
+       THE FILM (493, T1/T2/T4): the kernel resource 151426 - the data-memory pool the
+       MSCP transmit primitive claims (MSCX.SYM 011670: MOV #151426,R1; EMT 4 = the take,
+       EXEC 011002: TST @R1 / BEQ refuse / DEC @R1; the pool is SERVER.SYM 014162's,
+       count := @#142424 = 45) - is claimed by every ONLINE-type END built in the
+       data-memory form (LOF 020077, the text behind the BMB) and was never returned:
+       accepted exactly 45 times on T2 and on T4, the 46th refused (T2 811,763,122 = the
+       final boot's ONLINE; T4 303,282,756), the live cell 000035 on T1 (45 - 16 claims)
+       and 000000 on T2/T4.
+       THE RETURN, IN THE FIRMWARE: the only EMT 52 (the give, EXEC 011042: INC @R1, or
+       the hand to a parked waiter) on 151426 in every image is SDI.SYM 007124, the tail
+       of the fork routine at SDI 006772 (R1 = the record; R5 := 20(R1) = its data-memory
+       block).  That fork is ARMED: the kernel wrote {post-to 007775, flags 020010, HEAD 1,
+       +0o12 = 046772} into the queue object at CM 0055760 at T4's tick 18,133,327 (pcs
+       11446-11464) and nothing has touched it since; CM 0055760 = GETP (013374) = the +4
+       of all 45 of T4's LOF-020077 records - the record names the queue it returns to.
+       OUR PORT: the reference's guess below (eb6b4c6 "FIXME: APPMSG always goes to
+       SRR?") filed those records on the message ring (144430) instead - T4: 185
+       class-020000 completions to 144430, 0 to 0055760 - so the fork never ran: ZERO
+       EMT 52 dispatches in T2's 990M ticks (the console log's A366 rows, 1.3M).  The
+       record on the ring is never read again (480k ticks on T4); its block is the leak.
+       THE CUT: a class-020000 record in the data-memory form whose +4 is non-zero
+       completes to GETP (+4) - kg_send's own armed-queue grammar (HEAD == 1: store the
+       item, forward the object to its service queue GETP (007775) = 037764, the
+       dispatcher's) does the rest, exactly the disk list's forward.  The SRR default
+       stays for every other APPMSG: the CI manager's own sends carry 031102 = this
+       port's command queue 0144410 (returned there they would be served again) or 0.
+       THE FIRST BUILD (23:21, kit 494t1's film) TESTED len == 077 - but len is reassigned
+       to HM_BC by the data-memory branch above, so the cut never fired: 0 A528 rows, all
+       45 ENDs to 144430, 46 claims with the 46th refused at 1,220,516,886 = another
+       control.  The nibble is read from the record's own LOF here.
+       A528 prints each homecoming.  NOT CLAIMED: that the fork's tail then releases
+       cleanly on our port (its wait on the well, its credit take) - the film decides.
+       THE FILM (kit 494t1, the 00:51 build, 12-04 00:59): THE FORK RAN END TO END -
+       the kernel took the object off 037764, the SERVER's intake read 0055766 = 046772,
+       the fork's pcs 047014 (EMT 60, the block to the well) .. 047126 (EMT 52: the give,
+       the kernel camera's row R1=151426 R2=52) - AND THE SECOND STEP KILLED THE CI
+       MANAGER: the fork's `007024: EMT 20` (R1 = the record's CB, R2 = 1) is the kernel's
+       P on the connection block's semaphore {+0: the post-to queue 013371, +2: the count}:
+       CM 0126502 went 1 -> 0 (pc 12440), the kernel posted the CB to its word-0 queue
+       (the queue object at CM 0055740, whose continuation is SDI 044166), and that continuation
+       - NEGB 10(R1): the CB's event byte is the SIGN of a request/reply between the CI
+       manager and the disk server - flipped -10 to +10 and replied the CB to the CI
+       manager (HOST), whose dispatcher takes a positive code only in phase 3 (the
+       torn-down state; a disk connection LIVES in phase 6): `MOV #7013,-(SP); IOT` at
+       CIMGR 000624 - "inconsistent connection state due to a VC closure".  The count is
+       armed to 1 once, by the SDI's accept (SDI 003352), and is meant to reach zero ONCE,
+       at teardown (CIMGR 026120 / 000366 take it; phase := 3 just there).  A datagram in
+       flight must hold one count, and the firmware never raises it (the launch path's
+       EMTs: 4, 10, 40, 60, 10, 60; EMT 72 - the kernel's V - exists in MSCP only and was
+       never dispatched on any film) - the raise is gen-495's. */
+    if (((GETW (hm + HM_LOF) & 077) == 077) && (GETW (hm + HM_CQ) != 0)) {   /* the LOF's own nibble: len was reassigned to HM_BC above */
+        *cq = GETP (hm + HM_CQ);                         /* the fork queue that releases the pool block */
+        sim_debug (DBG_TRC, &kh_dev, "A528: data-memory-form APPMSG %06o (LOF %06o, block %06o) completes to its own queue %06o - the pool release fork's\n",
+            hm, (unsigned) GETW (hm + HM_LOF), (unsigned) GETW (hm + HM_BMB), *cq);
+        }
+    else
+        *cq = kh + KH_SRR;                              /* FIXME: APPMSG always goes to SRR? */
+    }
 if (opc == 040000) {
     dx = GETP (hm + HM_DX);                             /* get deallocation context */
     kg_dec_ctr (&kh_unit, dx + DX_CTR);                 /* another operation complete */
