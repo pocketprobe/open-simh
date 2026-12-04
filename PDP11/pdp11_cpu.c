@@ -4138,9 +4138,11 @@ if (BPT_SUMM_WR &&
    177620+). This camera prints every va-keyed store into the mailbox
    window with its TRANSLATED pa - the pa field = the verdict (PM-form =
    landed; IO-form = lost). The A352 idiom. */
+#ifdef HSC
 if (((va & 0177777) >= 0177620) && ((va & 0177777) <= 0177657) && sim_log)
     fprintf (sim_log, "A394: mailbox wr va=%o pa=%o = %o at pc=%o\n",
         va & 0177777, pa, data & 0177777, (uint16) inst_pc);
+#endif
 PWriteW (data, pa);
 }
 
@@ -4156,9 +4158,11 @@ if (BPT_SUMM_WR &&
     (sim_brk_test (va & 0177777, BPT_WRVIR) ||
      sim_brk_test (pa, BPT_WRPHY)))                     /* write breakpoint? */
     ABORT (ABRT_BKPT);                                  /* stop simulation */
+#ifdef HSC
 if (((va & 0177777) >= 0177620) && ((va & 0177777) <= 0177657) && sim_log)   /* A394: the byte twin (see WriteW) */
     fprintf (sim_log, "A394: mailbox wrB va=%o pa=%o = %o at pc=%o\n",
         va & 0177777, pa, data & 0377, (uint16) inst_pc);
+#endif
 PWriteB (data, pa);
 }
 
@@ -4256,6 +4260,7 @@ if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
        everything the simulator wrote), on the same spindles as the disk images and the films; and it
        had no guard: with logging off, fprintf (NULL) would have crashed the simulator on the first
        pool store.  The camera stays, behind its switch; the row is unchanged when it is on. */
+#ifdef HSC
     else if ((pa >= 00026100 && pa <= 00027100) && sim_log && (cpu_dev.dctrl & DBG_POOLWR))
         fprintf (sim_log, "A495: POOLWR pa=%o data=%06o at pc=%o\n",
             pa, data & 0177777, (uint32) ((uint16) inst_pc));
@@ -4282,6 +4287,7 @@ if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
             (unsigned) R[0] & 0177777, (unsigned) R[1] & 0177777,
             (unsigned) R[2] & 0177777, (unsigned) R[3] & 0177777,
             PSW & 0177777);
+#endif
     WrMemW (pa, data);
     return;
     }
@@ -4429,9 +4435,11 @@ else {
     pa = va & 0177777;                                  /* mmgt off */
     if (pa >= 0160000)
         pa = 017600000 | pa;
+#ifdef HSC
     if ((va & 0177777) == 0177620 && sim_log)           /* TEMP A395 probe: where does the unmapped mailbox VA go? */
         fprintf (sim_log, "A395probe: reloc-unmapped va=177620 -> pa=%o at pc=%o\n",
             pa, (uint16) inst_pc);
+#endif
     }
 #ifdef HSC
 {   extern int32 hsc_cch_byp;                           /* A320: J-11 data chip 3.3.5.2 - "the
@@ -4555,9 +4563,11 @@ else {
     pa = va & 0177777;                                  /* mmgt off */
     if (pa >= 0160000)
         pa = 017600000 | pa;
+#ifdef HSC
     if ((va & 0177777) == 0177620 && sim_log)           /* TEMP A395 probe: where does the unmapped mailbox VA go? */
         fprintf (sim_log, "A395probe: reloc-unmapped va=177620 -> pa=%o at pc=%o\n",
             pa, (uint16) inst_pc);
+#endif
     }
 #ifdef HSC
 {   extern int32 hsc_cch_byp;                           /* A320: the write-side PDR<15> latch
@@ -4667,9 +4677,11 @@ else {
     pa = va & 0177777;                                  /* mmgt off */
     if (pa >= 0160000)
         pa = 017600000 | pa;
+#ifdef HSC
     if ((va & 0177777) == 0177620 && sim_log)           /* TEMP A395 probe: where does the unmapped mailbox VA go? */
         fprintf (sim_log, "A395probe: reloc-unmapped va=177620 -> pa=%o at pc=%o\n",
             pa, (uint16) inst_pc);
+#endif
     }
 return pa;
 }
