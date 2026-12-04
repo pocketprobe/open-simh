@@ -184,7 +184,7 @@ static int32 a500_prev = 0, a500_n = 0;
 int32 a500_cur = int_req[7] & INT_KCI;
 if (a500_cur != a500_prev) {
     a500_prev = a500_cur;
-    fprintf (sim_log, "A500: KCI %s (n=%d)\n", a500_cur ? "SET" : "CLR", ++a500_n);
+    HSC_LANE ("A500: KCI %s (n=%d)\n", a500_cur ? "SET" : "CLR", ++a500_n);
     }
 }
 

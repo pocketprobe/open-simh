@@ -56,6 +56,23 @@
 #define DBG_MEMTRC      0x0010                          /* A342: PM/DM/CM word+byte traffic */
 #define DBG_DMDIR       0x0020                          /* gen-483: the A490 DMEM direct-store ledger, per word - opt-in */
 
+/* S39bl (2026-12-04): THE CONSOLE-LOG LANES GO THROUGH ONE DOOR.  A "lane" is an instrumentation
+   row written to the CONSOLE LOG (sim_log - the stream the kits' cmemwr_<kit>.log files hold)
+   whether or not any debug flag is set: A305 and the A33x memory lanes (hsc_mem.c), the kernel
+   cameras A340-A399 and A491-A507 (pdp11_cpu.c, HSC-only), A499/A501v2/A505r (hsc_kg.c), A357
+   (hsc_kh.c), A500 (hsc_io.c).
+   THE CRASH: most of them called fprintf (sim_log, ...) with no test that a log was open, and
+   sim_log is NULL until SET CONSOLE LOG= - so the simulator built from 05795d68 died of SIGSEGV
+   one second into BOOT ROM when its ini carried no console log (kit 496n, 2026-12-04 15:14:39).
+   Every kit of the arc opens a log, which is why it was never met; the collaborator's request
+   did ("We should make it so we can have the debug and cmemwr logs off" - Dana, 2026-12-04).
+   HSC_LANE prints only when a log is open.  Prints only - no lane changes state. */
+#define HSC_LANE(...) \
+    do {               \
+        if (sim_log)   \
+            fprintf (sim_log, __VA_ARGS__); \
+        } while (0)
+
 /* Other memory spaces */
 
 #define CMEMWIDTH       18                              /* Control memory addr width */

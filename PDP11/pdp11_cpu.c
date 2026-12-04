@@ -947,7 +947,7 @@ while (reason == 0)  {
            'dev' for a device interrupt), the interrupted PC, the PSW,
            and the pushed pair.  Zero behavior change. */
         if (sim_log)
-            fprintf (sim_log,
+            HSC_LANE (
                 "A340: trap dispatch vec=%o cls=%s pc=%o PSW=%06o sp=%o (trap_req=%o ipl=%o)\n",
                 trapea,
                 (trapnum < TRAP_V_MAX) ? "trap" : "dev",
@@ -1012,7 +1012,7 @@ while (reason == 0)  {
    the LIVE vec-30 cells (the handler this trap actually entered), and
    the registers.  Zero dereferences through the memory layer. */
         if ((trapea == 030) && (((uint32) PC & 0177777) == 036460) && sim_log)
-            fprintf (sim_log, "A364: EMT74 dispatch IR=%06o vec30=(%06o,%06o) R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+            HSC_LANE ("A364: EMT74 dispatch IR=%06o vec30=(%06o,%06o) R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
                 (unsigned) (M[((uint32) PC - 2) >> 1] & 0177777),
                 (unsigned) (M[030] & 0177777),
                 (unsigned) (M[032] & 0177777),
@@ -1034,7 +1034,7 @@ while (reason == 0)  {
    handler's own fetches (01066-0120, the code survives at the park)
    with registers - the handler's behavior per EMT code names it. */
         if ((trapea == 030) && (((uint32) PC & 0177777) == 044130) && sim_log)
-            fprintf (sim_log, "A365: EMT14 dispatch IR=%06o vec30=(%06o,%06o) R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+            HSC_LANE ("A365: EMT14 dispatch IR=%06o vec30=(%06o,%06o) R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
                 (unsigned) (M[((uint32) PC - 2) >> 1] & 0177777),
                 (unsigned) (M[030] & 0177777),
                 (unsigned) (M[032] & 0177777),
@@ -1067,7 +1067,7 @@ while (reason == 0)  {
         if ((trapea == 030) &&
             ((((uint32) PC & 0177777) == 044130) ||
              (((uint32) PC & 0177777) == 036460)) && sim_log)
-            fprintf (sim_log, "A366: EMT real-vec=(%06o,%06o) raw=(%06o,%06o) pc_was=%o\n",
+            HSC_LANE ("A366: EMT real-vec=(%06o,%06o) raw=(%06o,%06o) pc_was=%o\n",
                 (unsigned) (src & 0177777), (unsigned) (src2 & 0177777),
                 (unsigned) (M[030] & 0177777), (unsigned) (M[032] & 0177777),
                 (uint16) PC);
@@ -1152,7 +1152,7 @@ while (reason == 0)  {
        already-fetched IR (no extra reference - cameras are free) so
        the exact probe instruction at 12226 is on film. */
     if (sim_log && ((uint16) inst_pc >= 012200) && ((uint16) inst_pc <= 012240))
-        fprintf (sim_log, "A341: fetch pc=%o IR=%06o SP=%o R3=%o R4=%o R5=%o\n",
+        HSC_LANE ("A341: fetch pc=%o IR=%06o SP=%o R3=%o R4=%o R5=%o\n",
             (uint16) inst_pc, IR & 0177777,
             (unsigned) R[6], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
 #endif
@@ -1172,7 +1172,7 @@ while (reason == 0)  {
        the resource named); still 0 rows = the image MOVED (the base hunt =
        the next step).  The KMON's own polling flood (111xxx) stays outside. */
     if (sim_log && ((uint16) inst_pc >= 0115000) && ((uint16) inst_pc <= 0115700))
-        fprintf (sim_log, "A491: SETSHO pc=%o IR=%06o\n",
+        HSC_LANE ("A491: SETSHO pc=%o IR=%06o\n",
             (uint16) inst_pc, IR & 0177777);
     /* A493 (gen-446 CAMERA): THE DEMON'S IN-LINE MEMORY TEST - THE ILMEMY'S
        EXECUTION, finally on film.  The manual's own phrase (5.4): "the IN-LINE
@@ -1190,7 +1190,7 @@ while (reason == 0)  {
     { static int32 a493_valve = 0;
       if (sim_log && ((uint16) inst_pc >= 0176600) && ((uint16) inst_pc <= 0176700)
           && ((a493_valve++ & 07) == 0))
-          fprintf (sim_log, "A493: DEMON pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
+          HSC_LANE ("A493: DEMON pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
               (uint16) inst_pc, IR & 0177777,
               (unsigned) R[6], (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
               (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
@@ -1211,7 +1211,7 @@ while (reason == 0)  {
        is the point.  fprintf = the A341 idiom (the cmemwr lane - the
        reliable one). */
     if (sim_log && ((uint16) inst_pc >= 0144640) && ((uint16) inst_pc <= 0144770))
-        fprintf (sim_log, "A494: POOL pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
+        HSC_LANE ("A494: POOL pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
             (uint16) inst_pc, IR & 0177777,
             (unsigned) R[6], (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
@@ -1229,7 +1229,7 @@ while (reason == 0)  {
        refused?  The A494 idiom, no valve (the allocs = short bursts).
        fprintf = the cmemwr lane (the reliable one). */
     if (sim_log && ((uint16) inst_pc >= 024600) && ((uint16) inst_pc <= 024700))
-        fprintf (sim_log, "A497: DM pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
+        HSC_LANE ("A497: DM pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
             (uint16) inst_pc, IR & 0177777,
             (unsigned) R[6], (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
@@ -1246,7 +1246,7 @@ while (reason == 0)  {
        idiom; the windows are tight so no valve. */
     if (sim_log && ((((uint16) inst_pc >= 0100040) && ((uint16) inst_pc <= 0100110)) ||
                     (((uint16) inst_pc >= 0100500) && ((uint16) inst_pc <= 0100510))))
-        fprintf (sim_log, "A498: ENTRY pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o\n",
+        HSC_LANE ("A498: ENTRY pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o\n",
             (uint16) inst_pc, IR & 0177777,
             (unsigned) R[6], (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[3]);
@@ -1261,7 +1261,7 @@ while (reason == 0)  {
        outcome (040464 pass / 040462 retry). */
     if (sim_log &&
         (((uint16) inst_pc >= 040400) && ((uint16) inst_pc <= 040470)))
-        fprintf (sim_log, "A352b: shake pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
+        HSC_LANE ("A352b: shake pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
             (uint16) inst_pc, IR & 0177777,
             (unsigned) R[6], (unsigned) R[0], (unsigned) R[1],
             (unsigned) R[2], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
@@ -1280,7 +1280,7 @@ while (reason == 0)  {
        constants state the demanded identity values directly. */
     if (sim_log &&
         (((uint16) inst_pc >= 020000) && ((uint16) inst_pc <= 020030)))
-        fprintf (sim_log, "A354: stub pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
+        HSC_LANE ("A354: stub pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o\n",
             (uint16) inst_pc, IR & 0177777,
             (unsigned) R[6], (unsigned) R[0], (unsigned) R[1],
             (unsigned) R[2], (unsigned) R[3], (unsigned) R[4], (unsigned) R[5]);
@@ -1334,7 +1334,7 @@ while (reason == 0)  {
     if (sim_log &&
         ((((uint16) inst_pc >= 041200) && ((uint16) inst_pc <= 041330)) ||
          (((uint16) inst_pc >= 042600) && ((uint16) inst_pc <= 042770))))
-        fprintf (sim_log, "A348: abort pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o\n",
+        HSC_LANE ("A348: abort pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o\n",
             (uint16) inst_pc, IR & 0177777,
             (unsigned) R[6], (unsigned) R[0], (unsigned) R[1],
             (unsigned) R[2], (unsigned) R[3], (unsigned) R[4]);
@@ -1359,7 +1359,7 @@ while (reason == 0)  {
        next park), the fetch after 044164 names the branch outcome. */
     if (sim_log &&
         (((uint16) inst_pc >= 044060) && ((uint16) inst_pc <= 044500)))
-        fprintf (sim_log, "A347: loader pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o\n",
+        HSC_LANE ("A347: loader pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R3=%o R4=%o\n",
             (uint16) inst_pc, IR & 0177777,
             (unsigned) R[6], (unsigned) R[0], (unsigned) R[1],
             (unsigned) R[2], (unsigned) R[3], (unsigned) R[4]);
@@ -1381,7 +1381,7 @@ while (reason == 0)  {
         hsc_WrMemW (hsc_tas_pa, 0100000);              /* the atomic answer */
         hsc_cch_inval ((uint32) hsc_tas_pa);
         if (sim_log)
-            fprintf (sim_log, "A345: TAS transform pa=%o 125252 -> 100000 at pc=%o\n",
+            HSC_LANE ("A345: TAS transform pa=%o 125252 -> 100000 at pc=%o\n",
                 hsc_tas_pa, (uint16) inst_pc);
         }
     }
@@ -1502,15 +1502,15 @@ while (reason == 0)  {
         M[pag >> 1] |= 01000;
         hsc_cch_inval ((uint32) pag);
         if (sim_log)
-            fprintf (sim_log, "A375: gate stamp pa=%o -> %06o (bit9=1)\n",
+            HSC_LANE ("A375: gate stamp pa=%o -> %06o (bit9=1)\n",
                 pag, (unsigned) M[pag >> 1]);
         }
         if (sim_log)
-            fprintf (sim_log, "A371: real-row KSTR apridx=%o paf=%o -> pa=%o <- 0\n",
+            HSC_LANE ("A371: real-row KSTR apridx=%o paf=%o -> pa=%o <- 0\n",
                 apridx, (aprv >> 10) & 017777, pa6);
         }
         if (sim_log)
-            fprintf (sim_log, "A369: run completion - KSTR mirror 142004<-013 + KCI bell at pc=%o\n",
+            HSC_LANE ("A369: run completion - KSTR mirror 142004<-013 + KCI bell at pc=%o\n",
                 (uint16) inst_pc);
         }
     }
@@ -1539,7 +1539,7 @@ while (reason == 0)  {
         ((((uint16) inst_pc >= 034600) && ((uint16) inst_pc <= 034760)) ||
          (((uint16) inst_pc >= 030744) && ((uint16) inst_pc <= 031160)) ||
          ((IR & 0177777) == 020627)))
-        fprintf (sim_log, "A346: SP-check pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R4=%o\n",
+        HSC_LANE ("A346: SP-check pc=%o IR=%06o SP=%o R0=%o R1=%o R2=%o R4=%o\n",
             (uint16) inst_pc, IR & 0177777,
             (unsigned) R[6], (unsigned) R[0], (unsigned) R[1],
             (unsigned) R[2], (unsigned) R[4]);
@@ -1614,7 +1614,7 @@ while (reason == 0)  {
        IRs on film, the directive named, the result test that fails. */
     if (sim_log &&
         (((uint16) inst_pc >= 036400) && ((uint16) inst_pc <= 036520)))
-        fprintf (sim_log, "A362: caller pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+        HSC_LANE ("A362: caller pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
             (uint16) inst_pc, IR & 0177777, PSW & 0177777,
             (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
@@ -1653,7 +1653,7 @@ while (reason == 0)  {
         int32 mapb = (0156206 | dsenable);
         int32 aprb = APRFILE[(mapb >> VA_V_APF) & 077];
         int32 pab = ((mapb & VA_DF) + ((aprb >> 10) & 017777700)) & PAMASK;
-        fprintf (sim_log, "A373: mapped-landscape gate pa=%o v=%06o (bit9=%d) state pa=%o v=%06o byte@156207=%03o\n",
+        HSC_LANE ("A373: mapped-landscape gate pa=%o v=%06o (bit9=%d) state pa=%o v=%06o byte@156207=%03o\n",
             pagw, (unsigned) M[pagw >> 1], (M[pagw >> 1] >> 9) & 1,
             past, (unsigned) M[past >> 1],
             (unsigned) ((M[pab >> 1] >> 8) & 0377));
@@ -1682,7 +1682,7 @@ while (reason == 0)  {
        rounds expected). */
     if (sim_log &&
         (((uint16) inst_pc >= 036616) && ((uint16) inst_pc <= 037106))) {
-        fprintf (sim_log, "A378: ceremony pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+        HSC_LANE ("A378: ceremony pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
             (uint16) inst_pc, IR & 0177777, PSW & 0177777,
             (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
@@ -1692,7 +1692,7 @@ while (reason == 0)  {
             int32 mapc2 = (0120136 | dsenable);
             int32 mapc3 = (0120140 | dsenable);
             int32 mapc4 = (0120162 | dsenable);
-            fprintf (sim_log, "A378: service cells 120004=%06o 120136=%06o 120140=%06o 120162=%06o\n",
+            HSC_LANE ("A378: service cells 120004=%06o 120136=%06o 120140=%06o 120162=%06o\n",
                 (unsigned) M[(((mapc1 & VA_DF) + ((APRFILE[(mapc1 >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1],
                 (unsigned) M[(((mapc2 & VA_DF) + ((APRFILE[(mapc2 >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1],
                 (unsigned) M[(((mapc3 & VA_DF) + ((APRFILE[(mapc3 >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1],
@@ -1701,7 +1701,7 @@ while (reason == 0)  {
         if (((uint16) inst_pc == 036776)) {            /* the return: C bit + flag + byte */
             int32 mapf3 = (036460 | dsenable);
             int32 mapb3 = (0156206 | dsenable);
-            fprintf (sim_log, "A378: directive return C=%d R0=%o flag=%06o byte=%03o\n",
+            HSC_LANE ("A378: directive return C=%d R0=%o flag=%06o byte=%03o\n",
                 PSW & 1, (unsigned) R[0],
                 (unsigned) M[(((mapf3 & VA_DF) + ((APRFILE[(mapf3 >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1],
                 (unsigned) ((M[(((mapb3 & VA_DF) + ((APRFILE[(mapb3 >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1] >> 8) & 0377));
@@ -1725,12 +1725,12 @@ while (reason == 0)  {
         (((uint16) inst_pc >= 0147042) && ((uint16) inst_pc <= 0147150))) {
         if (((uint16) inst_pc == 0147056)) {            /* R4 = KSTR, fresh */
             int32 mapsk = (((int32) R[6] & ~1) | dsenable);  /* the stack word, translated */
-            fprintf (sim_log, "A379: readout KSTR(R4)=%06o SP=%o stacktop=%06o R0=%o R2=%o\n",
+            HSC_LANE ("A379: readout KSTR(R4)=%06o SP=%o stacktop=%06o R0=%o R2=%o\n",
                 (unsigned) R[4], (unsigned) R[6],
                 (unsigned) M[(((mapsk & VA_DF) + ((APRFILE[(mapsk >> VA_V_APF) & 077] >> 10) & 017777700)) & PAMASK) >> 1],
                 (unsigned) R[0], (unsigned) R[2]);
             }
-        else fprintf (sim_log, "A379: handler pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R4=%o SP=%o\n",
+        else HSC_LANE ("A379: handler pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R4=%o SP=%o\n",
             (uint16) inst_pc, IR & 0177777, PSW & 0177777,
             (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[4], (unsigned) R[6]);
@@ -1765,7 +1765,7 @@ while (reason == 0)  {
         else if ((a381pc >= 016240) && (a381pc <= 016350)) a381r = 2;
         if ((a381r >= 0) &&
             ((++a381c[a381r] <= 300) || ((a381c[a381r] % 500000) == 0)))
-            fprintf (sim_log, "A381: poller land=%d n=%u pc=%o IR=%06o PSW=%06o R0=%o R2=%o R3=%o R4=%o SP=%o\n",
+            HSC_LANE ("A381: poller land=%d n=%u pc=%o IR=%06o PSW=%06o R0=%o R2=%o R3=%o R4=%o SP=%o\n",
                 a381r, a381c[a381r], a381pc, IR & 0177777, PSW & 0177777,
                 (unsigned) R[0], (unsigned) R[2], (unsigned) R[3],
                 (unsigned) R[4], (unsigned) R[6]);
@@ -1792,11 +1792,11 @@ while (reason == 0)  {
             ((++a382c <= 300) || ((a382c % 500000) == 0))) {
             if (a382pc == 037130) {
                 extern uint16 *CM;                 /* the CM array (the A369 idiom) */
-                fprintf (sim_log, "A382: ritual n=%u pc=%o PSW=%06o R3=%o RAW[144402]=%06o R4=%o\n",
+                HSC_LANE ("A382: ritual n=%u pc=%o PSW=%06o R3=%o RAW[144402]=%06o R4=%o\n",
                     a382c, a382pc, PSW & 0177777, (unsigned) R[3],
                     (unsigned) CM[0144402 >> 1], (unsigned) R[4]);
                 }
-            else fprintf (sim_log, "A382: ritual n=%u pc=%o IR=%06o PSW=%06o R3=%o R4=%o SP=%o\n",
+            else HSC_LANE ("A382: ritual n=%u pc=%o IR=%06o PSW=%06o R3=%o R4=%o SP=%o\n",
                 a382c, a382pc, IR & 0177777, PSW & 0177777,
                 (unsigned) R[3], (unsigned) R[4], (unsigned) R[6]);
             }
@@ -1814,7 +1814,7 @@ while (reason == 0)  {
     if (sim_log && hsc_emt_hpc &&
         ((uint16) inst_pc >= hsc_emt_hpc) &&
         ((uint16) inst_pc <= (uint16) (hsc_emt_hpc + 0100)))
-        fprintf (sim_log, "A366: handler pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+        HSC_LANE ("A366: handler pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
             (uint16) inst_pc, IR & 0177777, PSW & 0177777,
             (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
@@ -1831,7 +1831,7 @@ while (reason == 0)  {
         static uint32 a506_c = 0;
         if ((((uint16) inst_pc) == 012054) &&
             ((++a506_c <= 500) || ((a506_c % 1000) == 0)))
-            fprintf (sim_log, "A506: park n=%u pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o SP=%o\n",
+            HSC_LANE ("A506: park n=%u pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o SP=%o\n",
                 a506_c, (uint16) inst_pc, IR & 0177777, PSW & 0177777,
                 (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
                 (unsigned) R[3], (unsigned) R[6]);
@@ -1843,7 +1843,7 @@ while (reason == 0)  {
        Rare by hypothesis - unvalved. */
     if (sim_log &&
         (((uint16) inst_pc) >= 013220) && (((uint16) inst_pc) <= 013276))
-        fprintf (sim_log, "A507: bellphase pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o SP=%o\n",
+        HSC_LANE ("A507: bellphase pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o SP=%o\n",
             (uint16) inst_pc, IR & 0177777, PSW & 0177777,
             (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[6]);
@@ -1865,7 +1865,7 @@ while (reason == 0)  {
         a367_tail = 1500;         /* v2 gen-299: the budget must cover the ~280-iteration NOP/SOB delay loop (the gen-298 budget died inside it) + the exit + the post-loop test */
     if (sim_log && (a367_tail > 0)) {
         a367_tail--;
-        fprintf (sim_log, "A367: emt74tail pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
+        HSC_LANE ("A367: emt74tail pc=%o IR=%06o PSW=%06o R0=%o R1=%o R2=%o R3=%o R4=%o R5=%o SP=%o\n",
             (uint16) inst_pc, IR & 0177777, PSW & 0177777,
             (unsigned) R[0], (unsigned) R[1], (unsigned) R[2],
             (unsigned) R[3], (unsigned) R[4], (unsigned) R[5],
@@ -1886,7 +1886,7 @@ while (reason == 0)  {
     if (sim_log && (a367_tail > 0) &&
         ((((uint16) inst_pc == 013732) || ((uint16) inst_pc == 014662) ||
           ((uint16) inst_pc == 014700) || ((uint16) inst_pc == 014002) || ((uint16) inst_pc == 014012))))
-        fprintf (sim_log, "A368: operands pc=%o w1=%06o w2=%06o\n",
+        HSC_LANE ("A368: operands pc=%o w1=%06o w2=%06o\n",
             (uint16) inst_pc,
             (unsigned) (ReadCW ((((uint32) inst_pc + 2) & 0177777) | isenable) & 0177777),
             (unsigned) (ReadCW ((((uint32) inst_pc + 4) & 0177777) | isenable) & 0177777));
@@ -1902,7 +1902,7 @@ while (reason == 0)  {
        explains R4).  PM 0142004 = plain PM (the HSC layer hooks
        CM/window/IO only) - a safe, behavior-neutral read. */
     if (sim_log && (a367_tail > 0) && (((uint16) inst_pc == 014002)))
-        fprintf (sim_log, "A372: readpath ReadW=%06o rawM=%06o dsenable=%o ipl=%d\n",
+        HSC_LANE ("A372: readpath ReadW=%06o rawM=%06o dsenable=%o ipl=%d\n",
             (unsigned) (ReadW (0142004 | dsenable) & 0177777),
             (unsigned) M[0142004 >> 1],
             dsenable, ipl);
@@ -3766,7 +3766,7 @@ hsc_cur_va = va;                                        /* A261: for the NXM wit
    heart/ledger print-only) - reopen at the cache-coherency law
    (the port's raw PUTW never invalidates the FW's cached CM view). */
 if (((va & 0177777) >= 020000) && ((va & 0177777) < 020100) && sim_log)
-    fprintf (sim_log, "A353: ansrd va=%o = %o at pc=%o\n",
+    HSC_LANE ("A353: ansrd va=%o = %o at pc=%o\n",
         va & 0177777, PReadW (pa), (uint16) inst_pc);
 /* A358 (gen-286 CAMERA): THE LATE LOOP'S OWN POLLS.  The gen-285
    film: the stub fetches (pc 020000) cluster in the film's first
@@ -3811,7 +3811,7 @@ if ((((va & 0177777) >= 0162400) && ((va & 0177777) <= 0162406)) ||
     int32 v = hsc_rawwin_rd ((((WADR[WINDR][rg] & 0177600) << 2) |
         (va & 0777)) + CMEMBASE);
     if (sim_log && (v != a358_last))
-        fprintf (sim_log, "A358: pair3rd va=%o = %o at pc=%o\n",
+        HSC_LANE ("A358: pair3rd va=%o = %o at pc=%o\n",
             va & 0177777, v, (uint16) inst_pc);
     a358_last = v;
     /* A359 (gen-288) RETIRED (gen-357, Dana's call - the adapter-honesty
@@ -4085,7 +4085,7 @@ hsc_cur_va = va;                                        /* A261: for the NXM wit
    the negated blink code prints its va/pa/pc - the FIRST store in
    film order = the author; the rest = the report's propagation. */
 if (((data & 0177777) == 0177752) && sim_log)
-    fprintf (sim_log, "A350: -26 store va=%o pa=%o at pc=%o\n",
+    HSC_LANE ("A350: -26 store va=%o pa=%o at pc=%o\n",
         va & 0177777, pa, (uint16) inst_pc);
 /* A352 (gen-277 CAMERA): THE WCS WINDOW BLOCK, ALL STORES.  The gen-
    276 film: the A351 echo fired 7/7 (177752 -> 000026 at pa 064012)
@@ -4095,7 +4095,7 @@ if (((data & 0177777) == 0177752) && sim_log)
    the -26 store at all.  Film every store into the window block
    va 060000-060076 with value + pc (the A350 trap only keyed -26). */
 if (((va & 0177777) >= 060000) && ((va & 0177777) < 060100) && sim_log)
-    fprintf (sim_log, "A352: winstore va=%o = %o at pc=%o\n",
+    HSC_LANE ("A352: winstore va=%o = %o at pc=%o\n",
         va & 0177777, data & 0177777, (uint16) inst_pc);
 /* A351 (gen-276 cut): THE WCS WINDOW'S SEED-AND-ECHO.  The gen-275
    trap CAUGHT the author: the FW itself stores 177752 (= NEG 0o26)
@@ -4121,7 +4121,7 @@ if (((va & 0177777) == 060012) && ((data & 0177777) == 0177752) && sim_log) {
        -26 is a COMMAND WORD, not a seed; the echo could only corrupt
        it (and the gen-276 boot confirmed: the echo fired 7/7 and the
        handshake still failed).  Print-only now. */
-    fprintf (sim_log, "A351: (retracted) cmdword 177752 -> 060012 at pc=%o\n",
+    HSC_LANE ("A351: (retracted) cmdword 177752 -> 060012 at pc=%o\n",
         (uint16) inst_pc);
     }
 #endif
@@ -4140,7 +4140,7 @@ if (BPT_SUMM_WR &&
    landed; IO-form = lost). The A352 idiom. */
 #ifdef HSC
 if (((va & 0177777) >= 0177620) && ((va & 0177777) <= 0177657) && sim_log)
-    fprintf (sim_log, "A394: mailbox wr va=%o pa=%o = %o at pc=%o\n",
+    HSC_LANE ("A394: mailbox wr va=%o pa=%o = %o at pc=%o\n",
         va & 0177777, pa, data & 0177777, (uint16) inst_pc);
 #endif
 PWriteW (data, pa);
@@ -4160,7 +4160,7 @@ if (BPT_SUMM_WR &&
     ABORT (ABRT_BKPT);                                  /* stop simulation */
 #ifdef HSC
 if (((va & 0177777) >= 0177620) && ((va & 0177777) <= 0177657) && sim_log)   /* A394: the byte twin (see WriteW) */
-    fprintf (sim_log, "A394: mailbox wrB va=%o pa=%o = %o at pc=%o\n",
+    HSC_LANE ("A394: mailbox wrB va=%o pa=%o = %o at pc=%o\n",
         va & 0177777, pa, data & 0377, (uint16) inst_pc);
 #endif
 PWriteB (data, pa);
@@ -4262,7 +4262,7 @@ if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
        pool store.  The camera stays, behind its switch; the row is unchanged when it is on. */
 #ifdef HSC
     else if ((pa >= 00026100 && pa <= 00027100) && sim_log && (cpu_dev.dctrl & DBG_POOLWR))
-        fprintf (sim_log, "A495: POOLWR pa=%o data=%06o at pc=%o\n",
+        HSC_LANE ("A495: POOLWR pa=%o data=%06o at pc=%o\n",
             pa, data & 0177777, (uint32) ((uint16) inst_pc));
     /* A496 (gen-448 CAMERA): THE RENDEZVOUS-CELL LEDGER - the S35g wall's
        one-camera falsifiable (the second Kimi commission's kit).  THE WALL:
@@ -4282,7 +4282,7 @@ if (ADDR_IS_MEM (pa)) {                                 /* memory address? */
        already in A495's window; OUR A482's writes = the ReproKH A483
        lane.  fprintf = the cmemwr lane (the reliable one). */
     else if (pa >= 00205360 && pa <= 00205740)
-        fprintf (sim_log, "A496: RNDZ pa=%o %06o->%06o at pc=%o R0=%o R1=%o R2=%o R3=%o PSW=%06o\n",
+        HSC_LANE ("A496: RNDZ pa=%o %06o->%06o at pc=%o R0=%o R1=%o R2=%o R3=%o PSW=%06o\n",
             pa, M[pa >> 1] & 0177777, data & 0177777, (uint32) ((uint16) inst_pc),
             (unsigned) R[0] & 0177777, (unsigned) R[1] & 0177777,
             (unsigned) R[2] & 0177777, (unsigned) R[3] & 0177777,
@@ -4437,7 +4437,7 @@ else {
         pa = 017600000 | pa;
 #ifdef HSC
     if ((va & 0177777) == 0177620 && sim_log)           /* TEMP A395 probe: where does the unmapped mailbox VA go? */
-        fprintf (sim_log, "A395probe: reloc-unmapped va=177620 -> pa=%o at pc=%o\n",
+        HSC_LANE ("A395probe: reloc-unmapped va=177620 -> pa=%o at pc=%o\n",
             pa, (uint16) inst_pc);
 #endif
     }
@@ -4565,7 +4565,7 @@ else {
         pa = 017600000 | pa;
 #ifdef HSC
     if ((va & 0177777) == 0177620 && sim_log)           /* TEMP A395 probe: where does the unmapped mailbox VA go? */
-        fprintf (sim_log, "A395probe: reloc-unmapped va=177620 -> pa=%o at pc=%o\n",
+        HSC_LANE ("A395probe: reloc-unmapped va=177620 -> pa=%o at pc=%o\n",
             pa, (uint16) inst_pc);
 #endif
     }
@@ -4679,7 +4679,7 @@ else {
         pa = 017600000 | pa;
 #ifdef HSC
     if ((va & 0177777) == 0177620 && sim_log)           /* TEMP A395 probe: where does the unmapped mailbox VA go? */
-        fprintf (sim_log, "A395probe: reloc-unmapped va=177620 -> pa=%o at pc=%o\n",
+        HSC_LANE ("A395probe: reloc-unmapped va=177620 -> pa=%o at pc=%o\n",
             pa, (uint16) inst_pc);
 #endif
     }

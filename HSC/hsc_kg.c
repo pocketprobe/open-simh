@@ -627,7 +627,7 @@ sim_debug (KG_DBG_TRC, &pio_dev,
    within 10K lines of a PORT-COMP?  Print-only, zero behavior - the
    honest door cut comes only if the observer shows the FW would consume
    it.  Volume: the A451 class (dozens per run) - no valve needed. */
-fprintf (sim_log, "A499: PORT-COMP q=%06o itm=%06o\n", q, itm);
+HSC_LANE ("A499: PORT-COMP q=%06o itm=%06o\n", q, itm);
 
 /* A505 (gen-455): THE DELIVERY - Dana's waiter hunch, corpse-armored.
    The 454 receipts: the connect-era waiter (q053744, mask 007775 armed,
@@ -689,7 +689,7 @@ fprintf (sim_log, "A499: PORT-COMP q=%06o itm=%06o\n", q, itm);
    write goes with it (PM 026274 is the engine's own cell - the A482 law).
    Print-only witness; no state change. */
 if (q == 054760 && itm == 0155200)
-    fprintf (sim_log, "A505r: STANDS DOWN - the disk-list post 054760 <- %06o is the port's own (no slot write, no clerk call; completion head %06o)\n",
+    HSC_LANE ("A505r: STANDS DOWN - the disk-list post 054760 <- %06o is the port's own (no slot write, no clerk call; completion head %06o)\n",
         itm, GETW (053744));
 if ((q >= 0155040 && q <= 0155377) ||
     (q >= 0045620 && q <= 0046375) ||
@@ -803,11 +803,11 @@ if (qh == 1) {                                          /* software process wait
             if (mask & 001) {
                 SET_INT (CB4);
                 qf |= FLGS_SVC;
-                fprintf (sim_log, "A501v2: ring CB4 q=%06o mask=%03o itm=%06o\n",
+                HSC_LANE ("A501v2: ring CB4 q=%06o mask=%03o itm=%06o\n",
                     q, mask, itm);
                 }
             else if (mask & 017)
-                fprintf (sim_log, "A501v2: no CB4 in mask %03o (q=%06o) - no ring\n",
+                HSC_LANE ("A501v2: no CB4 in mask %03o (q=%06o) - no ring\n",
                     mask, q);
             trap_req = calc_ints (ipl, trap_req);       /* recalc int req */
             PUTB (q - Q_FLGS, qf);                      /* interrupt now pending */

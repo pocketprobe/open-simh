@@ -96,7 +96,7 @@ if ((pa >= 0155040 && pa <= 0155177) ||                 /* KG header + DRAT queu
     (pa >= 0043000 && pa <= 0043100)) {                 /* the DU$ */
     a305_count++;
     if (sim_log)
-        fprintf (sim_log, "A305: %s %s %07o = %0*o at %o t=%.0f\n",
+        HSC_LANE ( "A305: %s %s %07o = %0*o at %o t=%.0f\n",
             iswr ? "wr" : "rd", cyc, pa, w == 1 ? 3 : 6, data,
             pc, sim_gtime ());
     }
@@ -699,7 +699,7 @@ if (!force && !bypass && hit && !iswr && (*ctl & (HSC_CCH_PTAG | HSC_CCH_PDAT)))
                                                            #340 oracle) */
         MEMERR = bad;
         if (sim_log)
-            fprintf (sim_log, "A332: PARITY ERR pa=%o pc=%o cls=%s ccr=%o MSER<-%o\n",
+            HSC_LANE ( "A332: PARITY ERR pa=%o pc=%o cls=%s ccr=%o MSER<-%o\n",
                 pa, (uint16) inst_pc, ptag ? "tag" : "data",
                 CCR & 0177777, bad);
         if (!(CCR & 0200) && (CCR & 01))
@@ -710,7 +710,7 @@ if (!force && !bypass && hit && !iswr && (*ctl & (HSC_CCH_PTAG | HSC_CCH_PDAT)))
                                                           abort and the interrupt class) */
         }
     else if (sim_log)
-        fprintf (sim_log, "A332: parity suppressed (MSER<7:5> set) pa=%o pc=%o\n",
+        HSC_LANE ( "A332: parity suppressed (MSER<7:5> set) pa=%o pc=%o\n",
             pa, (uint16) inst_pc);
     }
     }                                                 /* A332: end of the poisoned-read block */
@@ -1030,7 +1030,7 @@ if (!hsc_cch_cacheable (pa)) {
                                                            path - the pre-shift CHMR read's
                                                            bit1 demand) */
             if (sim_log)
-                fprintf (sim_log, "A333: diag rd HIT pa=%o pc=%o\n",
+                HSC_LANE ( "A333: diag rd HIT pa=%o pc=%o\n",
                     pa, (uint16) inst_pc);
             return hsc_cch_dat[didx];
             }
@@ -1045,7 +1045,7 @@ if (!hsc_cch_cacheable (pa)) {
            cell does not exist), NO abort. */
         (void) hsc_cch_ref (dkey, 0, 0, 0, 0);         /* the verdict: a MISS records */
         if (sim_log)
-            fprintf (sim_log, "A333: diag rd MISS pa=%o pc=%o (tolerated, serve 0)\n",
+            HSC_LANE ( "A333: diag rd MISS pa=%o pc=%o (tolerated, serve 0)\n",
                 pa, (uint16) inst_pc);
         return 0;
         }
@@ -1167,7 +1167,7 @@ if (!hsc_cch_cacheable (pa)) {
         uint32 dkey = hsc_cch_key (pa);
         (void) hsc_cch_ref (dkey, 1, 0, data & 0177777, 0);
         if (sim_log)
-            fprintf (sim_log, "A333: diag wr pa=%o data=%o pc=%o\n",
+            HSC_LANE ( "A333: diag wr pa=%o data=%o pc=%o\n",
                 pa, data & 0177777, (uint16) inst_pc);
         return;
         }
@@ -1487,7 +1487,7 @@ if ((pa >= 0120) && (pa < 0140) && sim_log)         /* A346 (gen-268 CAMERA): th
                                                            the parked gen-267 boot filled only
                                                            stage 1's before the stall.  Rare by
                                                            construction (range-keyed). */
-    fprintf (sim_log, "A346: desc wr pa=%o = %o pc=%o\n",
+    HSC_LANE ( "A346: desc wr pa=%o = %o pc=%o\n",
         pa, data & 0177777, (uint16) inst_pc);
 if ((pa >= 0410) && (pa < 0430) && sim_log)         /* A349 (gen-274 CAMERA): THE ERROR
                                                            CODE CELLS.  The gen-273 film: the
@@ -1512,7 +1512,7 @@ if ((pa >= 0410) && (pa < 0430) && sim_log)         /* A349 (gen-274 CAMERA): TH
                                                            low-data block family (410/412/
                                                            414/416/420/422/424) - rare by
                                                            construction. */
-    fprintf (sim_log, "A349: errcell wr pa=%o = %o pc=%o\n",
+    HSC_LANE ( "A349: errcell wr pa=%o = %o pc=%o\n",
         pa, data & 0177777, (uint16) inst_pc);
 if (((pa & 0177776) == 024000) || ((pa & 0177776) == 026004) ||
     ((pa & 0177776) == 0402460))                      /* A374 (gen-310 CAMERA): THE
@@ -1536,7 +1536,7 @@ if (((pa & 0177776) == 024000) || ((pa & 0177776) == 026004) ||
                                                            024000, the missing load-
                                                            completion stamp IS the
                                                            finding - and the cut. */
-    fprintf (sim_log, "A374: cell wr pa=%o -> %o pc=%o\n",
+    HSC_LANE ( "A374: cell wr pa=%o -> %o pc=%o\n",
         pa, data & 0177777, (uint16) inst_pc);
 if ((pa == CMEMBASE + 0144404) || (pa == CMEMBASE + 0015004) ||
     (pa == CMEMBASE + 0106000))                      /* A417 (gen-362b CAMERA): THE DIALOG
@@ -1655,7 +1655,7 @@ if ((pa & 0177776) == 0140000)                       /* A363 (gen-293 CAMERA): T
                                                            tail).  Catch the writer: word
                                                            AND byte lanes, old -> new.
                                                            Camera-only, print-side. */
-    fprintf (sim_log, "A363: hdr140000 wr pa=%o -> %o pc=%o\n",
+    HSC_LANE ( "A363: hdr140000 wr pa=%o -> %o pc=%o\n",
         pa, data & 0177777, (uint16) inst_pc);
 if ((pa & 0177777) == 0177776) {                    /* A251: THE PSW MIRROR - the
                                                            FW's priority writes must reach
@@ -1892,17 +1892,17 @@ ABORT (TRAP_NXM);
 void hsc_WrMemB (int32 pa, int32 data)
 {
 if ((pa >= 0120) && (pa < 0140) && sim_log)         /* A346: the staging descriptor, byte lane */
-    fprintf (sim_log, "A346: desc wr(b) pa=%o = %o pc=%o\n",
+    HSC_LANE ( "A346: desc wr(b) pa=%o = %o pc=%o\n",
         pa, data & 0377, (uint16) inst_pc);
 if ((pa >= 0410) && (pa < 0430) && sim_log)         /* A349: the error cells, byte lane */
-    fprintf (sim_log, "A349: errcell wr(b) pa=%o = %o pc=%o\n",
+    HSC_LANE ( "A349: errcell wr(b) pa=%o = %o pc=%o\n",
         pa, data & 0377, (uint16) inst_pc);
 if (((pa & 0177776) == 024000) || ((pa & 0177776) == 026004) ||
     ((pa & 0177776) == 0402460))                      /* A374: the three cells, byte lane */
-    fprintf (sim_log, "A374: cell wr(b) pa=%o = %o pc=%o\n",
+    HSC_LANE ( "A374: cell wr(b) pa=%o = %o pc=%o\n",
         pa, data & 0377, (uint16) inst_pc);
 if ((pa & 0177776) == 0140000)                       /* A363: the header word, byte lane */
-    fprintf (sim_log, "A363: hdr140000 wr(b) pa=%o = %o pc=%o\n",
+    HSC_LANE ( "A363: hdr140000 wr(b) pa=%o = %o pc=%o\n",
         pa, data & 0377, (uint16) inst_pc);
 if (((pa == 030) || (pa == 032)) && sim_log)          /* A364 (gen-294 CAMERA): THE
                                                            EMT VECTOR CELLS.  The
@@ -1924,7 +1924,7 @@ if (((pa == 030) || (pa == 032)) && sim_log)          /* A364 (gen-294 CAMERA): 
                                                            plant before the
                                                            caller names the
                                                            live handler. */
-    fprintf (sim_log, "A364: vec30 wr pa=%o -> %o pc=%o\n",
+    HSC_LANE ( "A364: vec30 wr pa=%o -> %o pc=%o\n",
         pa, data & 0177777, (uint16) inst_pc);
 if (((pa & 0177774) == 030) && sim_log)              /* A365: the vector cells,
                                                            BYTE lane - the gen-294
@@ -1937,7 +1937,7 @@ if (((pa & 0177774) == 030) && sim_log)              /* A365: the vector cells,
                                                            writes (the A349
                                                            word+byte lesson,
                                                            applied late). */
-    fprintf (sim_log, "A365: vec30 wr(b) pa=%o = %o pc=%o\n",
+    HSC_LANE ( "A365: vec30 wr(b) pa=%o = %o pc=%o\n",
         pa, data & 0377, (uint16) inst_pc);
 if ((pa == 0144516) || (pa == 0144517) ||                /* A450 (gen-378 RE-KEY): byte lane -
                                                            the giveup's MOVB #367,2(R5) and

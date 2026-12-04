@@ -935,7 +935,7 @@ int32 qkey = (p1t << 20) ^ (p2t << 10) ^ p3t ^ (p3h << 5); /* A357: ALL pairs tr
                                                            written between build and spin) */
 if (sim_log && (qkey != kh_q_last1)) {
     kh_q_last1 = qkey;
-    fprintf (sim_log, "A357: pair1 h=%06o t=%06o | pair2 h=%06o t=%06o | pair3 h=%06o t=%06o at pc=%o\n",
+    HSC_LANE ( "A357: pair1 h=%06o t=%06o | pair2 h=%06o t=%06o | pair3 h=%06o t=%06o at pc=%o\n",
         p1h, p1t, p2h, p2t, p3h, p3t, (uint16) inst_pc);
     }
 }
