@@ -3522,20 +3522,20 @@ for (i = 0; i < 20; i++) {                              /* process maximum of 20
                         int w;
                         for (w = 0; w < 0240; w += 2)   /* clear the slot */
                             PUTW (b + w, 0);
-                        PUTW (b + 0o10, v0);            /* the item's 2-word value */
-                        PUTW (b + 0o12, v1);
+                        PUTW (b + 010, v0);            /* the item's 2-word value */
+                        PUTW (b + 012, v1);
                         if (i < 4)
                             PUTW (b, rec[i + 1]);       /* the chain link */
                         /* else +0 stays 0 = the last record */
-                        PUTW (b + 0o04, rec[i] + 0o30); /* C1 = slot+0o140, in DW form */
-                        PUTW (b + 0o140, 0);            /* C1 link = 0 */
-                        PUTW (b + 0o142, 0177777);      /* C1 count = never exhausts */
-                        PUTW (b + 0o102, rec[i] + 0o31);/* C2 = slot+0o144, in DW form */
-                        PUTW (b + 0o144, 0);            /* C2 link = 0 */
-                        PUTW (b + 0o146, 0177777);      /* C2 count */
+                        PUTW (b + 004, rec[i] + 030); /* C1 = slot+0o140, in DW form */
+                        PUTW (b + 0140, 0);            /* C1 link = 0 */
+                        PUTW (b + 0142, 0177777);      /* C1 count = never exhausts */
+                        PUTW (b + 0102, rec[i] + 031);/* C2 = slot+0o144, in DW form */
+                        PUTW (b + 0144, 0);            /* C2 link = 0 */
+                        PUTW (b + 0146, 0177777);      /* C2 count */
                         sim_debug (DBG_TRC, &kh_dev,
                             "A416b: record %d at DW %06o: item %06o,%06o C1=%06o C2=%06o\n",
-                            i, rec[i], v0, v1, rec[i] + 0o30, rec[i] + 0o31);
+                            i, rec[i], v0, v1, rec[i] + 030, rec[i] + 031);
                         }
                     PUTW (015004, 021400);              /* A416c: the head DW into the lane */
                     sim_debug (DBG_TRC, &kh_dev,
