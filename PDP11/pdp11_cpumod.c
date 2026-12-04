@@ -1320,6 +1320,33 @@ for (i = 0; opt_name[2 * i] != NULL; i++) {
 return SCPE_OK;
 }
 
+#if defined (HSC)
+/* S39bl (2026-12-04): THE LANES' SWITCH - SET CPU QUIET / NOQUIET (the door is HSC_LANE,
+   hsc70_defs.h).  The console-log lanes are the arc's standing oracles and stay ON by
+   default; QUIET is for the user who wants a CONSOLE LOG with only the console's own text
+   in it - on 2026-12-04 the log of an HSC seven minutes into its boot held 2,045,412 camera
+   rows and 181 lines of console (149 MB).  Prints only: the lanes are observers, so the
+   simulated machine behaves the same either way.  The DEBUG film (SET CONSOLE DEBUG= and
+   the devices' DEBUG flags) is simh's own and is not touched - the way it stays off is not
+   to set it.  Not cleared by a reset, so an ini may set it before the boot. */
+
+int32 hsc_quiet = 0;                                    /* SET CPU QUIET: 1 = the lanes are silent */
+
+t_stat cpu_set_quiet (UNIT *uptr, int32 val, CONST char *cptr, void *desc)
+{
+if (cptr != NULL)
+    return SCPE_ARG;
+hsc_quiet = (val == 0);
+return SCPE_OK;
+}
+
+t_stat cpu_show_quiet (FILE *st, UNIT *uptr, int32 val, CONST void *desc)
+{
+fprintf (st, "the console-log lanes are %s", hsc_quiet ? "off (quiet)" : "on");
+return SCPE_OK;
+}
+#endif
+
 /* Set/clear CPU option */
 
 t_stat cpu_set_opt (UNIT *uptr, int32 val, CONST char *cptr, void *desc)

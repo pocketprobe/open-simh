@@ -66,10 +66,15 @@
    one second into BOOT ROM when its ini carried no console log (kit 496n, 2026-12-04 15:14:39).
    Every kit of the arc opens a log, which is why it was never met; the collaborator's request
    did ("We should make it so we can have the debug and cmemwr logs off" - Dana, 2026-12-04).
-   HSC_LANE prints only when a log is open.  Prints only - no lane changes state. */
+   HSC_LANE prints only when a log is open - and only while the CPU is not QUIET (SET CPU
+   QUIET / NOQUIET, hsc_quiet, pdp11_cpumod.c): the lanes are the arc's standing oracles and
+   stay on by default, but they are not a console's own text, and a user who merely wants a
+   console log should not get the flood with it (2,045,412 camera rows to 181 lines of
+   console, seven minutes into a boot).  Prints only - no lane changes state. */
+extern int32 hsc_quiet;                                /* SET CPU QUIET: 1 = the lanes are silent */
 #define HSC_LANE(...) \
     do {               \
-        if (sim_log)   \
+        if (!hsc_quiet && sim_log) \
             fprintf (sim_log, __VA_ARGS__); \
         } while (0)
 

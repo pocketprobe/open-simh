@@ -627,6 +627,11 @@ REG cpu_reg[] = {
     { NULL}
     };
 
+#if defined (HSC)
+t_stat cpu_set_quiet (UNIT *uptr, int32 val, CONST char *cptr, void *desc);   /* S39bl: the lanes' switch */
+t_stat cpu_show_quiet (FILE *st, UNIT *uptr, int32 val, CONST void *desc);
+#endif
+
 MTAB cpu_mod[] = {
     { MTAB_XTD|MTAB_VDV, 0, "TYPE", NULL,
       NULL, &cpu_show_model },
@@ -636,6 +641,10 @@ MTAB cpu_mod[] = {
     { MTAB_XTD|MTAB_VDV, MOD_HSC40, NULL, "HSC40", &cpu_set_model, NULL, NULL, "Set CPU type to HSC40" },
     { MTAB_XTD|MTAB_VDV, MOD_HSC60, NULL, "HSC60", &cpu_set_model, NULL, NULL, "Set CPU type to HSC60" },
     { MTAB_XTD|MTAB_VDV, MOD_HSC90, NULL, "HSC90", &cpu_set_model, NULL, NULL, "Set CPU type to HSC90" },
+    { MTAB_XTD|MTAB_VDV, 0, "QUIET", "QUIET",
+      &cpu_set_quiet, &cpu_show_quiet, NULL, "Silence the console-log lanes - the instrumentation rows written to the console LOG file (SET CONSOLE LOG=) whether or not DEBUG is set; the log keeps the console's own text" },
+    { MTAB_XTD|MTAB_VDV, 1, "NOQUIET", "NOQUIET",
+      &cpu_set_quiet, &cpu_show_quiet, NULL, "The console-log lanes write again (the default)" },
 #elif !defined (UC15)
     { MTAB_XTD|MTAB_VDV, MOD_1103, NULL, "11/03", &cpu_set_model, NULL, NULL, "Set CPU type to 11/03" },
     { MTAB_XTD|MTAB_VDV, MOD_1104, NULL, "11/04", &cpu_set_model, NULL, NULL, "Set CPU type to 11/04" },
