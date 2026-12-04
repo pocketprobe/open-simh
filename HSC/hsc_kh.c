@@ -2881,9 +2881,60 @@ if (opc == 020000) {                                    /* APPMSG */
        at teardown (CIMGR 026120 / 000366 take it; phase := 3 just there).  A datagram in
        flight must hold one count, and the firmware never raises it (the launch path's
        EMTs: 4, 10, 40, 60, 10, 60; EMT 72 - the kernel's V - exists in MSCP only and was
-       never dispatched on any film) - the raise is gen-495's. */
+       never dispatched on any film) - gen-495 (S39be) raises it here. */
     if (((GETW (hm + HM_LOF) & 077) == 077) && (GETW (hm + HM_CQ) != 0)) {   /* the LOF's own nibble: len was reassigned to HM_BC above */
         *cq = GETP (hm + HM_CQ);                         /* the fork queue that releases the pool block */
+        /* S39be (gen-495, 2026-12-04): THE PORT RAISES THE CONNECTION'S REFERENCE - the other half
+           of the datagram's release.  The fork lowers the connection block's count by one when
+           the record comes home (SDI 007024); the count must therefore be one higher for every
+           data-memory datagram the port holds, or the fork's take reaches zero mid-connection and
+           the firmware's consistency check fires (the 7013 above).
+           THE SERVICES HAVE NAMES - the HSC70 service guide's own (EK-HSC70-SV-002):
+             UPC$ = the kernel's EMT 72, DWNC$ = its EMT 20; "The UPC$ System Service was called
+             with a Queue Head address of 0" (001036 $CUPCV), "The DWNC$ System Service was
+             called with a Queue Head address of 0" (001037 $CDWCV): each takes an object whose
+             word 0 is a queue head and whose word 2 is a count.  DWNC$ (EXEC 012376): refused
+             with carry when the amount exceeds the count, else count -:= amount, and AT ZERO the
+             object is posted to that queue head.  UPC$ (EXEC 012324): count +:= amount; a zero
+             count is left alone (carry set).
+           THE INVARIANT, IN THE MANUAL'S WORDS - DUP, "Bad Down Count" (012024): "DUP initiates
+             return of the endpacket to the host by down counting the reference counter in the
+             related control block. The down-count action should return 1. If the downcount does
+             not decrement the reference counter to 1, DUP crashes the HSC."  DKCOPY (043002,
+             043004, 043005): "When an MSCP end message was to be sent over a connection to a
+             host, a counter keeping track of the transaction (decrementing by one) failed to
+             operate properly."  So an END outstanding on a control block means ONE MORE than its
+             resting count, and returning the END gives that one back.
+           THE CONNECTION BLOCK IS SUCH AN OBJECT: the SDI's accept makes it one (SDI 003316:
+             word 0 := 013371 -> CM 0055744, the connection-completion queue, whose continuation is SDI
+             044166; 003352: word 2 := 1).  Its resting
+             count is 1, the connection's own; each datagram in flight holds one more (the fork
+             DWNC$s it at 007024); the CI manager's teardown releases the last one (CIMGR 000366
+             / 026120) - at zero the block is posted, SDI 044166 returns it to the CI manager, and
+             phase 3 (just set) accepts it.
+           THE CENSUS THAT FORCES THE CUT onto the port's side of the door (the 493 build's T4
+             film, 825M ticks, a healthy run): the kernel camera carries DWNC$ x155 and UPC$ x0;
+             all 155 stores took a counter from 1 to 0; the connection's counter (CM 0126502)
+             never exceeded 1 across 34 connections - its writers are the accept, write-backs of
+             1, and the teardown.  UPC$ has six call sites in the whole firmware, all in MSCP;
+             none is in the datagram's launch path (SDI's launch: EMT 60 to the port's ring, EMT
+             20 on the launcher's own token at CM 0073740, whose fork re-arms it to 1).
+           THE RULE IS THE KERNEL'S UPC$: a zero count is left alone (the block was posted: it is
+             detached until re-armed), a word at 0100000 (the kernel's interlocked-read sentinel:
+             its double NEG overflows there) is not touched, else count + 1.  Raised exactly where
+             the homecoming is decided, so a failed send (A204) keeps the balance too - the
+             records that do not go to the fork (the port's own, +4 = 031102 or 0) are never
+             raised, since no fork will lower them.  A529 prints each raise.
+           NOT CLAIMED: WHICH PART of the real K.ci performs the UPC$ - its microcode, or a
+             handler behind a port interrupt no film has carried.  Only the bookkeeping is forced;
+             the film decides. */
+        if (GETW (hm + HM_CB) != 0) {
+            val = GETW (cb + CB_REF);                    /* the connection's reference count */
+            if ((val != 0) && ((val & 0100000) == 0))
+                PUTW (cb + CB_REF, val + 1);
+            sim_debug (DBG_TRC, &kh_dev, "A529: data-memory-form APPMSG %06o raises connection %06o's reference %06o -> %06o (the fork's EMT 20 lowers it when the record comes home)\n",
+                hm, cb, (unsigned) val, (unsigned) ((val != 0 && (val & 0100000) == 0) ? val + 1 : val));
+            }
         sim_debug (DBG_TRC, &kh_dev, "A528: data-memory-form APPMSG %06o (LOF %06o, block %06o) completes to its own queue %06o - the pool release fork's\n",
             hm, (unsigned) GETW (hm + HM_LOF), (unsigned) GETW (hm + HM_BMB), *cq);
         }
