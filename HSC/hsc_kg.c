@@ -512,7 +512,10 @@ if ((q < 0400) || (q >= CMEMSIZE) || (q & 1)) {
     }
 
 if (Q_LOCKED (q + Q_HEAD)) {                            /* check if queue locked */
-    sim_printf ("kg_receive: queue at address %06o is locked\n", q);
+    /* S39bq: a console-LOG lane (HSC_LANE), as kg_svc's below is.  A locked
+       queue is the firmware's own wait; this row is a camera, and a camera
+       is the console log's, never the console's (kit nolog1, 2026-12-04). */
+    HSC_LANE ("kg_receive: queue at address %06o is locked\n", q);
     return 0;
     }
 /* A305: THE C-SIDE HALF OF THE DANCE.  Same ranges as hsc_mem.c's
@@ -880,7 +883,15 @@ for (i = 0; i < KG_MAX_QUEUE; i++) {
             itm = kg_lkq[i].itm;                        /* get item */
             kg_lkq[i].q = 0;                            /* clear lock queue entry */
             kg_lkq[i].itm = 0;
-            sim_printf ("kg_svc: completing send for item %07o to queue %07o\n", itm, q);
+            /* S39bq: A CONSOLE-LOG LANE (HSC_LANE).  Until kit nolog1's tour
+               (2026-12-04, no log on either side) this camera printed with
+               sim_printf - the CONSOLE stream, which neither a missing log nor
+               SET CPU QUIET silences - and its twenty rows were the only text
+               on the HSC's console all tour besides the firmware's banner.
+               Dana: "I agree set cpu quiet should suppress these too."  The
+               row is unchanged; the kits read it in their console logs as
+               before. */
+            HSC_LANE ("kg_svc: completing send for item %07o to queue %07o\n", itm, q);
             kg_send (q, itm);                           /* send to transmission queue */
             }
         }

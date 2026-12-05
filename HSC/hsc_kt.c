@@ -1170,7 +1170,7 @@ if (t_opc == 027) {                                    /* read record forwards *
         bd = kg_receive (bd);
         dma = GETW (bd + 002);
         dma = (dma << 6) & DMEMMASK;
-        sim_printf ("Data buffer at %o\n", dma);
+        HSC_LANE ("Data buffer at %o\n", dma);        /* S39bq: a console-LOG lane - a per-buffer camera is the log's, not the console's */
 
         for (int j = 0; j < 288; j++) {                 /* clear buffer */
             PUTDW (dma + (j << 1), 0);
@@ -1193,7 +1193,7 @@ else if (t_opc == 0216) {                               /* write record */
             break;
         dma = GETW (bd + 002);
         dma = (dma << 6) & DMEMMASK;
-        sim_printf ("Data buffer at %o\n", dma);
+        HSC_LANE ("Data buffer at %o\n", dma);        /* S39bq: a console-LOG lane - a per-buffer camera is the log's, not the console's */
 
         for (int i = 0; i < 256; i++) {
             xbuf[i] = GETDW (dma + 040 + (i << 1));
