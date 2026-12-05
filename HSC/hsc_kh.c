@@ -440,6 +440,28 @@ static STDEF sb_stc[] = {
 #define CB_VCT          0136
 #define CB_DBG          0137
 
+/* S39br (gen-498): THE CONNECTION WALK CAN END.  A link word is the byte offset of a connection
+   block's CB$TLK (GETP: a word with bits <14:1> set, shifted left two); the list of a node's
+   connections ends in a link word of 0, and "no connection from this node" is SB$NCB = 0.
+   kh_appmsg folded the subtraction of CB_TLK into its walk variable and tested THAT for zero -
+   so an empty list began at 37777777764 (0 - CB_TLK, unsigned) and a list's end came back round
+   to control memory word 0 (0 - CB_TLK + CB_TLK wraps to 0); the end-of-list test could pass only
+   on a link word equal to CB_TLK itself, and the port chased whatever the words pointed at, for
+   ever: one thread spinning in kh_appmsg, kh_svc, sim_process_event, and the console never
+   polled.  Two films of it, both on a 53-byte APPMSG from node 0 with both connection ids ZERO
+   (an MSCP READ, opcode 0x21 - the disk class driver's ordinary command, sent on a connection
+   that was never established): the HSC of kit quiet1 stopped answering its console at about
+   22:38 on 2026-12-04, at the install's shutdown, on an EMPTY list; and the old build on side
+   kit u1 wedged on the BRINGUP, 25 seconds after the HSC's banner, with ONE connection in the
+   list - the walk took its link word of 0 and fell into an eight-step ring through control
+   memory.  Every filmed tour before had passed because no such packet came to one (zero in the
+   9.5 GB films of kits lanes1 and 497t1).  The walk now tests each link BEFORE subtracting (the
+   form the SHOW KH CB handler always had), refuses a link that is not a word-aligned byte
+   offset inside control memory, and is bounded; a message that finds no connection is dropped
+   with an A531 row. */
+#define KH_MAX_CB_WALK   256                             /* the connection walk's bound (the list is a few long) */
+#define KH_CB_LINK_OK(p) (((p) >= 0040) && (((p) & 1) == 0) && ((p) < (CMEMSIZE * 2)))
+
 static STDEF cb_stc[] = {
     { "CB$LNK", CB_LNK, 2, ST_INT },
     { "CB$REF", CB_REF, 2, ST_INT },
@@ -1343,23 +1365,41 @@ t_stat kh_appmsg (CI_PKT *pkt)
 {
 uint32 srccon, dstcon;
 uint32 kh = kh_dib.cma;
-uint32 sb, cb, cq;
+uint32 sb, cb, cq, cbp, cbp0;
 uint32 hm, dma, lof, len, rcc;
+int32 n;
+t_bool found;
 
 sb = GETP (kh - (32 * 2) + (pkt->node * 2));            /* get system block for source node */
 if (sb == 0)
     return SCPE_OK;
-cb = GETP (sb + SB_NCB) - CB_TLK;                       /* get connection block */
-for (;;) {
-    if (cb == 0)                                        /* end of list? */
-        return SCPE_OK;                                 /* no valid connection */
+/* S39br (gen-498): the link word is tested BEFORE CB_TLK comes off it, every link must be a
+   word-aligned byte offset inside control memory, and the walk is bounded - so it cannot begin
+   on an empty list, nor follow a stale link out of the list and through memory. */
+cbp = GETP (sb + SB_NCB);                               /* the link to the first connection (0 = none) */
+cbp0 = cbp;
+found = FALSE;
+for (n = 0; KH_CB_LINK_OK (cbp) && (n < KH_MAX_CB_WALK); n++) {
+    cb = cbp - CB_TLK;                                  /* the connection block */
     srccon = GETW (cb + CB_CID);
     srccon = srccon | (GETW (cb + CB_CID + 002) << 16);
     dstcon = GETW (cb + CB_VTI) | (GETW (cb + CB_INC) << 16);
     if ((srccon == CI_GETL (pkt->data, SCS_SRCCON)) &&
-        (dstcon == CI_GETL (pkt->data, SCS_DSTCON)))
-        break;                                          /* valid connection found */
-    cb = GETP (cb + CB_TLK) - CB_TLK;                   /* try next connection */
+        (dstcon == CI_GETL (pkt->data, SCS_DSTCON))) {
+        found = TRUE;                                   /* valid connection found */
+        break;
+        }
+    cbp = GETP (cb + CB_TLK);                           /* try next connection */
+    }
+if (!found) {                                           /* no valid connection: the message is dropped */
+    if (cbp0 == 0)
+        sim_debug (DBG_TRC, &kh_dev, "A531: appmsg from node %d DROPPED - that node has NO connection (SB$NCB is 0); the message names SRCCON %o, DSTCON %o\n",
+            (int) pkt->node, (unsigned) CI_GETL (pkt->data, SCS_SRCCON), (unsigned) CI_GETL (pkt->data, SCS_DSTCON));
+    else
+        sim_debug (DBG_TRC, &kh_dev, "A531: appmsg from node %d DROPPED - no connection of that node matches (SRCCON %o, DSTCON %o): %d step(s), the list %s (link word 0o%o)\n",
+            (int) pkt->node, (unsigned) CI_GETL (pkt->data, SCS_SRCCON), (unsigned) CI_GETL (pkt->data, SCS_DSTCON), (int) n,
+            (n >= KH_MAX_CB_WALK) ? "ran to the walk's bound:" : "ends in", (unsigned) cbp);
+    return SCPE_OK;
     }
 cq = GETP (cb + CB_SVR);                                /* get server queue */
 if (cq == 0)  
@@ -4694,6 +4734,7 @@ t_stat kh_show_cb (FILE *st, UNIT *uptr, int32 val, CONST void *desc)
 const char *cptr = (const char *) desc;
 uint32 kh = kh_dib.cma;
 uint32 sb, cb, node;
+int32 n;
 t_stat r;
 
 if (cptr == NULL)
@@ -4717,7 +4758,8 @@ if (cb == 0) {
     return SCPE_OK;
     }
 
-while (cb != 0) {
+for (n = 0; (cb != 0) && KH_CB_LINK_OK (cb) && (n < KH_MAX_CB_WALK); n++) {
+                                                        /* S39br (gen-498): bounded, and never off the list */
     cb = cb - CB_TLK;                                   /* offset to start of CB$ */
     kg_print_struct (st, uptr, cb, cb_stc);
     fprintf (st, "---\n");
