@@ -682,13 +682,17 @@ MTAB kh_mod[] = {
       NULL, &kh_show_sb, NULL, "Display system block for a specific node" },
     { MTAB_XTD|MTAB_VDV|MTAB_NMO|MTAB_SHP, 0, "CB", NULL,
       NULL, &kh_show_cb, NULL, "Display connection blocks for a specific node" },
-    { MTAB_XTD|MTAB_VDV, 0, "NODE", "DROP",                /* print string, then match string */
+/* S39bs: THE THREE TEST ACTIONS ARE NOT VALUES.  SHOW KH / SHOW DEV lists a modifier that has a print string and nothing to
+   display as its bare name - and so read "..., group=..., NODE / N, armed lock-waits of the disk port: 0, N" to our
+   collaborator (2026-12-05: "What does ... mean?").  MTAB_NMO keeps an action out of SHOW DEV; each stays settable,
+   and SHOW KH MODIFIERS still names it with its help. */
+    { MTAB_XTD|MTAB_VDV|MTAB_NMO, 0, "NODE", "DROP",        /* print string, then match string */
       &kh_drop_set, NULL, NULL, "Drop the circuit to a node now (the reconnect test)" },
-    { MTAB_XTD|MTAB_VDV, 0, "N", "DROPAT",
+    { MTAB_XTD|MTAB_VDV|MTAB_NMO, 0, "N", "DROPAT",
       &kh_dropat_set, NULL, NULL, "Arm the one-shot circuit drop: it closes when N fragments are unconfirmed on the wire (0 disarms)" },
     { MTAB_XTD|MTAB_VDV, 0, "KSFAKELOCK", NULL,               /* S39bj: gen-496's armed witness */
       NULL, &kh_ksfakelock_show, NULL, "Show the disk port's armed lock-waits" },
-    { MTAB_XTD|MTAB_VDV, 0, "N", "KSFAKELOCK",
+    { MTAB_XTD|MTAB_VDV|MTAB_NMO, 0, "N", "KSFAKELOCK",
       &kh_ksfakelock_set, NULL, NULL, "Arm N lock-waits of the disk port - gen-496's witness: each of the next N DRAT passes waits one breath (0 disarms)" },
     { 0 }
     };
