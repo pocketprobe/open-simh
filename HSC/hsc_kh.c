@@ -742,7 +742,7 @@ DEVICE kh_dev = {
 
 static t_bool kh_ann_path_b = 0;                       /* alternate A/B per tick */
 static t_bool kh_ann_on = 0;                           /* armed with rx (kh_init's run path) */
-static uint32 kh_ann_next = 0;                         /* next tick, sim_gtime */
+static double kh_ann_next = 0;                          /* next tick, sim_gtime - a double, as sim_gtime is (gen-499) */
 
 void kh_announce_tick (void)
 {
@@ -761,11 +761,34 @@ for (i = 0; i < CI_MAX_NODES; i++) {                   /* every node address, se
     }
 }
 
+/* GEN-499 (S39bv, 2026-12-05): THE ANNOUNCER's DEADLINE COULD CROSS 2^32.  sim_gtime() is a
+   double; this deadline was its low 32 bits plus KH_ANN_TICK, compared with a plain >=.
+   In the last KH_ANN_TICK counts before each multiple of 2^32 the sum truncated, the
+   compare was true at once, and the announcer fired on EVERY kh_svc until sim_gtime
+   itself crossed the multiple - 338 announce ticks a second for up to 3.5M counts, each
+   one an IDREQ to every node address.  THE FILM (kit seven2, VMS 5.5-2 installing, the
+   K.ci's CONN + TRACE in ReproKH_seven2.txt): the regular ticks 3,500,0xx apart up to
+   4288827145, then 3,181 ticks one per kh_svc from 4292327532 to 4294966833 - 463 counts
+   below the wrap - 10,819 headers and 10,141 multicast IDREQs a second - and the VAX
+   answered each one: 3,181 ten-byte replies and 3,061 ID packets in 8.6 seconds, 725
+   incoming packets a second where four is the traffic.  2,374 of those met no buffer
+   ('No buffer for incoming packet', 20:52:59 - 20:53:07 wall, Dana's mark
+   'buffer_storm_noticed') while the disk traffic went on at its own pace - 15 commands
+   delivered in the window, the same rate as the 28 seconds before - and all was clean
+   at the wrap.  Kit seven1's two bursts (2,371 and 3,007 rows) stood at the
+   crossings of 2^32 and 2^33.  THE CURE's FILM (side kit wrap1: an HSC alone at throttle
+   50M with the K.ci's CONN trace, the old binary and then this one): announce ticks per
+   period of 3.5M counts - the old binary 1, 2, 3,036 in the last period before 2^32, 0
+   in the first after, 1; this one 1, 2, 1, 1, 1, its ticks 4291932564, 4295432564,
+   4298932564 exactly KH_ANN_TICK apart across the wrap.  THE RULE: the deadline stays
+   a double - exact for whole counts to 2^53 - and the compare is the one it was.  The
+   A513 ask-back's stamp keeps its 32-bit form: it compares a DIFFERENCE, which is
+   wrap-safe. */
 void kh_announce_check (void)
 {
-if (kh_ann_on && ((uint32)sim_gtime() >= kh_ann_next)) {
+if (kh_ann_on && (sim_gtime() >= kh_ann_next)) {
     kh_announce_tick ();
-    kh_ann_next = (uint32)sim_gtime() + KH_ANN_TICK;
+    kh_ann_next = sim_gtime() + KH_ANN_TICK;
     }
 }
 
@@ -891,7 +914,7 @@ if (act == K_RUN) {
         return SCPE_OK;
     ci_rx_enable (&kh_unit, (CI_PATH_A | CI_PATH_B));   /* rx on (the run path) */
     kh_ann_on = 1;                                      /* A460: the announcer arms with rx */
-    kh_ann_next = (uint32)sim_gtime() + KH_ANN_TICK;      /* first tick after one full interval */
+    kh_ann_next = sim_gtime() + KH_ANN_TICK;                /* first tick after one full interval */
     sim_debug (DBG_TRC, &kh_dev, "A460: announcer armed, cadence %d counts\n", KH_ANN_TICK);
     }
 else {
