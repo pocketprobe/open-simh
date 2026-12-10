@@ -32,6 +32,8 @@
 */
 
 #include "vax_defs.h"
+#include "dec_ci.h"
+#include "vax_ci.h"                                    /* BOOT CI support */
 
 #ifdef DONT_USE_INTERNAL_ROM
 #define BOOT_CODE_FILENAME "vmb.exe"
@@ -154,7 +156,7 @@ DEVICE cmi_dev = {
 
 CTAB vax750_cmd[] = {
     { "BOOT", &vax750_boot, RU_BOOT,
-      "bo{ot} <device>{/R5:flg} boot device\n"
+      "bo{ot} <device>{/Rn:val} boot device (n = 0-5)\n"
       "                         type HELP CPU to see bootable devices\n", NULL, &run_cmd_message },
     { NULL }
     };
@@ -600,7 +602,8 @@ static struct boot_dev boot_tab[] = {
 
 /* Special boot command - linked into SCP by initial reset
 
-   Syntax: BOOT <device>{/R5:val}
+   Syntax: BOOT <device>{/Rn:val ...}  (n = 0-5, hex; /val alone = R5)
+           BOOT {/Rn:val ...} <device>
 
    Sets up R0-R5, calls SCP boot processor with effective BOOT CPU
 */
@@ -613,7 +616,7 @@ if ((ptr = get_sim_sw (ptr)) == NULL)                   /* get switches */
     return SCPE_INVSW;
 r = vax750_boot_parse (flag, ptr);                      /* parse the boot cmd */
 if (r != SCPE_OK) {                                     /* error? */
-    if (r >= SCPE_BASE) {                               /* message available? */
+    if ((r >= SCPE_BASE) && !(r & SCPE_NOMESSAGE)) {    /* message available, not yet given? */
         sim_printf ("%s\n", sim_error_text (r));
         r |= SCPE_NOMESSAGE;
         }
@@ -630,15 +633,25 @@ t_stat vax750_boot_parse (int32 flag, const char *ptr)
 char gbuf[CBUFSIZE], dbuf[CBUFSIZE], rbuf[CBUFSIZE];
 char *slptr;
 const char *regptr;
-int32 i, r5v, unitno;
+int32 i, j, unitno;
+int32 regs[6];                                          /* /Rn: switch values */
+uint32 given;                                           /* bit n: Rn given */
+size_t rlen;
 DEVICE *dptr;
 UNIT *uptr;
 t_stat r;
 
 if (!ptr || !*ptr)
     return SCPE_2FARG;
-if (ptr && (*ptr == '/')) {                             /* handle "BOOT /R5:n DEV" format */
-    ptr = get_glyph (ptr, rbuf, 0);                     /* get glyph */
+if (ptr && (*ptr == '/')) {                             /* handle "BOOT /Rn:v ... DEV" format */
+    rbuf[0] = 0;
+    rlen = 0;
+    while (*ptr == '/') {                               /* collect the switches */
+        ptr = get_glyph (ptr, gbuf, 0);
+        if ((rlen + strlen (gbuf) + 2) > sizeof (rbuf))
+            return SCPE_ARG;
+        rlen += (size_t) snprintf (rbuf + rlen, sizeof (rbuf) - rlen, "%s ", gbuf);
+        }
     regptr = rbuf;
     ptr = get_glyph (ptr, gbuf, 0);                     /* get glyph */
     }
@@ -649,24 +662,34 @@ else {                                                  /* handle "BOOT DEV /R5:
         *slptr = 0;                                     /* zero in string */
         }
     }
-/* parse R5 parameter value */
-r5v = 0;
+/* parse the register switches (/Rn:value, /value = R5) */
 /* coverity[NULL_RETURNS] */ 
-if ((strncmp (regptr, "/R5:", 4) == 0) ||
-    (strncmp (regptr, "/R5=", 4) == 0) ||
-    (strncmp (regptr, "/r5:", 4) == 0) ||
-    (strncmp (regptr, "/r5=", 4) == 0)) {
-    r5v = (int32) get_uint (regptr + 4, 16, LMASK, &r);
-    if (r != SCPE_OK)
+r = vax_boot_switches (regptr, regs, &given);
+if (r != SCPE_OK)
+    return r;
+if (gbuf[0]) {                                          /* CI adapter or RFn? */
+    /* The 750's boot ROMs cannot boot from a CI; as on the real machine
+       (VMB from the console TU58), VMB is loaded and started directly.
+       R1 is the address of the CI750's I/O page, as for the other VMB
+       boots of the 750. */
+    dptr = find_unit (gbuf, &uptr);
+    if ((dptr != NULL) && (uptr != NULL) &&
+        ((strcmp (dptr->name, "CI") == 0) || (strcmp (dptr->name, "RF") == 0))) {
+        DIB *dibp = (DIB *) dptr->ctxt;
+        int32 tr = TR_CI;
+
+        if ((dptr->flags & DEV_CI) && (dibp != NULL))   /* BOOT CI: the adapter's own TR */
+            tr = (int32) dibp->ba;
+        if (dptr->flags & DEV_CI)
+            r = ci_boot_setup (NEXUSBASE + (tr * (1 << REG_V_NEXUS)), -1, -1, regs, given);
+        else                                            /* BOOT RFn: R3 = RF unit */
+            r = ci_boot_setup (NEXUSBASE + (tr * (1 << REG_V_NEXUS)),
+                (int32) (uptr - dptr->units), ci_rf_boot_node (), regs, given);
+        if (r == SCPE_OK)
+            PC = SP = 0x200;                            /* cpu_boot loads VMB */
         return r;
+        }
     }
-else if (*regptr == '/') {
-    r5v = (int32) get_uint (regptr + 1, 16, LMASK, &r);
-    if (r != SCPE_OK)
-        return r;
-    }
-else if (*regptr != 0)
-    return SCPE_ARG;
 if (gbuf[0]) {
     unitno = -1;
     for (i = 0; boot_tab[i].devname != NULL; i++) {
@@ -687,7 +710,11 @@ if (gbuf[0]) {
             R[1] = (NEXUSBASE + (TR_MBA0 * (1 << REG_V_NEXUS)));    /* MBA Address */
             R[2] = IOPAGEBASE;      /* UBA I/O Page Address */
             R[3] = unitno;          /* Boot Device Unit Number */
-            R[5] = r5v;             /* Boot Flags */
+            R[5] = 0;               /* Boot Flags */
+            for (j = 0; j <= 5; j++) {                  /* switches override */
+                if (given & (1u << j))
+                    R[j] = regs[j];
+                }
             SP = 0x200;
             PC = 0xFA02 + 0x100*vax750_bootdev;
             }
@@ -718,7 +745,11 @@ if (gbuf[0]) {
                 }
             R[3] = unitno;
             R[4] = 0;
-            R[5] = r5v;
+            R[5] = 0;
+            for (j = 0; j <= 5; j++) {                  /* switches override */
+                if (given & (1u << j))
+                    R[j] = regs[j];
+                }
             PC = SP = 0x200;
             }
         if (unitno == -1)
@@ -742,7 +773,11 @@ else {
     R[1] = (NEXUSBASE + (TR_MBA0 * (1 << REG_V_NEXUS)));    /* MBA Address */
     R[2] = IOPAGEBASE;      /* UBA I/O Page Address */
     R[3] = unitno;          /* Boot Device Unit Number */
-    R[5] = r5v;             /* Boot Flags */
+    R[5] = 0;               /* Boot Flags */
+    for (j = 0; j <= 5; j++) {                          /* switches override */
+        if (given & (1u << j))
+            R[j] = regs[j];
+        }
     SP = 0x200;
     PC = 0xFA02 + 0x100*vax750_bootdev;
     return SCPE_OK;
@@ -901,7 +936,7 @@ t_stat cpu_model_help (FILE *st, DEVICE *dptr, UNIT *uptr, int32 flag, const cha
 {
 fprintf (st, "Initial memory size is 2MB.\n\n");
 fprintf (st, "The simulator is booted with the BOOT command:\n\n");
-fprintf (st, "   sim> BO{OT} <device>{/R5:flags}\n\n");
+fprintf (st, "   sim> BO{OT} <device>{/Rn:value ...}\n\n");
 fprintf (st, "if <device> specifies a simh device name, VMB will be loaded and used to\n");
 fprintf (st, "to start the system.\n");
 fprintf (st, "If <device> specifies a traditional VAX 750 Console Device name the Console\n");
@@ -927,6 +962,12 @@ fprintf (st, "   RQn        to boot from rqn\n");
 fprintf (st, "   RQBn       to boot from rqbn\n");
 fprintf (st, "   RQCn       to boot from rqcn\n");
 fprintf (st, "   RQDn       to boot from rqdn\n");
-fprintf (st, "   TDn        to boot from tdn (TU58)\n\n");
+fprintf (st, "   TDn        to boot from tdn (TU58)\n");
+fprintf (st, "   CI         to boot from a disk on an HSC (see HELP CI)\n");
+fprintf (st, "   RFn        to boot from rfn on the built-in HSC\n\n");
+fprintf (st, "Switches /R0: to /R5: (hex) set the registers the boot code is started\n");
+fprintf (st, "with, as DEPOSIT does on a console; e.g. for an HSC at node 2, unit 0,\n");
+fprintf (st, "root [SYS1]:\n\n");
+fprintf (st, "   sim> BOOT CI /R2:2 /R3:0 /R5:10000000\n\n");
 return SCPE_OK;
 }

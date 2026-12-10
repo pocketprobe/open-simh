@@ -37,6 +37,8 @@
 */
 
 #include "vax_defs.h"
+#include "dec_ci.h"
+#include "vax_ci.h"                                    /* BOOT CI support */
 
 #ifdef DONT_USE_INTERNAL_ROM
 #define BOOT_CODE_FILENAME "vmb.exe"
@@ -124,7 +126,8 @@ static struct boot_dev boot_tab[] = {
     { "RQB", BOOT_UDA, 1 << 24 },
     { "RQC", BOOT_UDA, 1 << 24 },
     { "RQD", BOOT_UDA, 1 << 24 },
-    { "RF", BOOT_CI, 0 },
+    { "RF", BOOT_CI, 0 },                               /* built-in HSC's RF disk */
+    { "CI", BOOT_CI, 0 },                               /* CI780: disk on an HSC */
     { "CS", BOOT_CS, 0 },
     { NULL }
     };
@@ -196,7 +199,7 @@ DEVICE sbi_dev = {
 
 CTAB vax780_cmd[] = {
     { "BOOT", &vax780_boot, RU_BOOT,
-      "bo{ot} <device>{/R5:flg} boot device\n"
+      "bo{ot} <device>{/Rn:val} boot device (n = 0-5)\n"
       "                         type HELP CPU to see bootable devices\n", NULL, &run_cmd_message },
     { "FLOAD", &vax780_fload, 0,
       "fl{oad} <file> {<start>} load file from console floppy\n" },
@@ -614,7 +617,7 @@ return cc;
 
 /* Special boot command - linked into SCP by initial reset
 
-   Syntax: BOOT <device>{/R5:val}
+   Syntax: BOOT <device>{/Rn:val ...}  (n = 0-5, hex; /val alone = R5)
 
    Sets up R0-R5, calls SCP boot processor with effective BOOT CPU
 */
@@ -625,7 +628,7 @@ t_stat r;
 
 r = vax780_boot_parse (flag, ptr);                      /* parse the boot cmd */
 if (r != SCPE_OK) {                                     /* error? */
-    if (r >= SCPE_BASE) {                               /* message available? */
+    if ((r >= SCPE_BASE) && !(r & SCPE_NOMESSAGE)) {    /* message available, not yet given? */
         sim_printf ("%s\n", sim_error_text (r));
         r |= SCPE_NOMESSAGE;
         }
@@ -642,7 +645,9 @@ t_stat vax780_boot_parse (int32 flag, const char *ptr)
 char gbuf[CBUFSIZE];
 char *slptr;
 const char *regptr;
-int32 i, r5v, unitno;
+int32 i, j, unitno;
+int32 regs[6];                                          /* /Rn: switch values */
+uint32 given;                                           /* bit n: Rn given */
 uint32 ba;
 DEVICE *dptr;
 UNIT *uptr;
@@ -667,36 +672,20 @@ if (dibp == NULL)
 else
     ba = dibp->ba;
 unitno = (int32) (uptr - dptr->units);
-r5v = 0;
 /* coverity[NULL_RETURNS] */ 
-if ((strncmp (regptr, "/R5:", 4) == 0) ||
-    (strncmp (regptr, "/R5=", 4) == 0) ||
-    (strncmp (regptr, "/r5:", 4) == 0) ||
-    (strncmp (regptr, "/r5=", 4) == 0)) {
-    r5v = (int32) get_uint (regptr + 4, 16, LMASK, &r);
-    if (r != SCPE_OK)
-        return r;
-    }
-else 
-    if (*regptr == '/') {
-        r5v = (int32) get_uint (regptr + 1, 16, LMASK, &r);
-        if (r != SCPE_OK)
-            return r;
-        }
-    else {
-        if (*regptr != 0)
-            return SCPE_ARG;
-        }
+r = vax_boot_switches (regptr, regs, &given);           /* /Rn:val switches, /val = R5 */
+if (r != SCPE_OK)
+    return r;
 for (i = 0; boot_tab[i].name != NULL; i++) {
     if (strcmp (dptr->name, boot_tab[i].name) == 0) {
+        if (dptr->flags & DEV_CI)                       /* BOOT CI: R1 = the CI780's TR */
+            return ci_boot_setup ((int32) ba, -1, -1, regs, given);
+        if (dptr->flags & DEV_HSC)                      /* BOOT RFn: R3 = RF unit */
+            return ci_boot_setup (TR_CI, unitno, ci_rf_boot_node (), regs, given);
         R[0] = boot_tab[i].code;
         if (dptr->flags & DEV_MBUS) {
             R[1] = ba + TR_MBA0;
             R[2] = unitno;
-            }
-        else if (dptr->flags & DEV_HSC) {
-            R[1] = TR_CI;
-            R[2] = 2;                                   /* HSC node */
             }
         else {
             R[1] = TR_UBA;
@@ -704,7 +693,11 @@ for (i = 0; boot_tab[i].name != NULL; i++) {
             }
         R[3] = unitno;
         R[4] = 0;
-        R[5] = r5v;
+        R[5] = 0;
+        for (j = 0; j <= 5; j++) {                      /* switches override */
+            if (given & (1u << j))
+                R[j] = regs[j];
+            }
         return SCPE_OK;
         }
     }
@@ -857,7 +850,7 @@ t_stat cpu_model_help (FILE *st, DEVICE *dptr, UNIT *uptr, int32 flag, const cha
 {
 fprintf (st, "Initial memory size is 8MB.\n\n");
 fprintf (st, "The simulator is booted with the BOOT command:\n\n");
-fprintf (st, "   sim> BO{OT} <device>{/R5:flags}\n\n");
+fprintf (st, "   sim> BO{OT} <device>{/Rn:value ...}\n\n");
 fprintf (st, "where <device> is one of:\n\n");
 fprintf (st, "   RPn        to boot from rpn\n");
 fprintf (st, "   HKn        to boot from hkn\n");
@@ -865,6 +858,12 @@ fprintf (st, "   RLn        to boot from rln\n");
 fprintf (st, "   RQn        to boot from rqn\n");
 fprintf (st, "   RQBn       to boot from rqbn\n");
 fprintf (st, "   RQCn       to boot from rqcn\n");
-fprintf (st, "   RQDn       to boot from rqdn\n\n");
+fprintf (st, "   RQDn       to boot from rqdn\n");
+fprintf (st, "   CI         to boot from a disk on an HSC (see HELP CI)\n");
+fprintf (st, "   RFn        to boot from rfn on the built-in HSC\n\n");
+fprintf (st, "Switches /R0: to /R5: (hex) set the registers VMB is started with, as\n");
+fprintf (st, "DEPOSIT does in a console's boot command file; e.g. for an HSC at node 2,\n");
+fprintf (st, "unit 0, root [SYS1]:\n\n");
+fprintf (st, "   sim> BOOT CI /R2:2 /R3:0 /R5:10000000\n\n");
 return SCPE_OK;
 }

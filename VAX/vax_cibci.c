@@ -169,6 +169,7 @@ REG ci_reg[] = {
     { HRDATA (MADR, ci_madr, 32) },
     { HRDATA (MDATR, ci_mdatr, 32) },
     { FLDATA (NEXINT, nexus_req[IPL_CI], TR_CI) },
+    CI_BOOT_REGS,                                       /* saved boot defaults */
     { NULL }
     };
 
@@ -181,6 +182,7 @@ MTAB ci_mod[] = {
       &ci_set_group, &ci_show_group },
     { MTAB_XTD|MTAB_VDV|MTAB_NMO, 0, "LINKS", NULL,
       NULL, &ci_show_links, NULL },
+    CI_BOOT_MTAB,                                       /* SET BOOTNODE/BOOTUNIT (vax_ci.c) */
     { 0 }
     };
 
@@ -205,7 +207,8 @@ DEVICE ci_dev = {
     NULL, NULL, &ci_reset,
     NULL, &ci_attach, &ci_detach,
     &ci_dib, DEV_NEXUS | DEV_DEBUG | DEV_DISABLE | DEV_DIS | DEV_CI, 0,
-    ci_debug, 0, 0
+    ci_debug, 0, NULL,
+    &ci_help                                            /* HELP: booting (vax_ci.c) */
     };
 
 REGMAP ci_regmap[] = {
