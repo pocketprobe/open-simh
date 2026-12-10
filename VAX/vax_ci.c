@@ -1288,3 +1288,236 @@ gvp_tlb_reset (&ci_mmu);                                /* reset MMU */
 ci_port_reset (dptr);
 return SCPE_OK;
 }
+
+/* CI bootstrap support
+
+   VMB boots from a disk on an HSC when it is started with (VAX/VMS console
+   floppy BOOT.HLP and CIBOO.CMD; the 8600's CIBOO.COM):
+
+   R0 = 32 (CI), R1 = the CI adapter (TR, SBIA/TR or BI node; on the 11/750
+   the address of the adapter's I/O page), R2<7:0> = the HSC's port number
+   (station address), R3 = the disk's unit number, R4 = 0, R5 = boot flags.
+
+   The real consoles fill these registers with DEPOSIT commands; here the
+   BOOT command takes them as switches, e.g.
+
+        BOOT CI /R2:F /R3:0 /R5:10000000
+
+   and SET CI BOOTNODE= / BOOTUNIT= supply R2 and R3 when the switches are
+   not given (what DEFBOO.CMD was on a real console).  BOOTNODE takes up
+   to two node numbers, separated by ';' as SCP's other lists (a comma
+   would end the SET argument); the second one is placed in R2<15:8>. */
+
+int32 ci_boot_r2 = -1;                                  /* R2 default, -1 = none set */
+uint32 ci_boot_unit = 0;                                /* R3 default */
+
+/* Parse the register switches of a BOOT command
+
+   cptr points at the text after the device name.  Accepted, in any order,
+   separated by blanks or written one after the other:
+
+        /Rn:value  /Rn=value   (n = 0..5, value in hex, as on a console)
+        /value                 (old SIMH form, sets R5)
+
+   regs[n] receives each value given and bit n of *given is set for it;
+   a register given twice takes the last value.  Returns SCPE_ARG for
+   anything else. */
+
+t_stat vax_boot_switches (const char *cptr, int32 *regs, uint32 *given)
+{
+char tbuf[CBUFSIZE];
+const char *vptr;
+size_t len;
+uint32 val;
+int32 n;
+t_stat r;
+
+*given = 0;
+if (cptr == NULL)
+    return SCPE_OK;
+while (1) {
+    while (sim_isspace (*cptr))                         /* skip blanks */
+        cptr++;
+    if (*cptr == 0)                                     /* done */
+        return SCPE_OK;
+    if (*cptr != '/')                                   /* each switch starts with / */
+        return SCPE_ARG;
+    cptr++;
+    for (len = 0; cptr[len] && (cptr[len] != '/') &&    /* token up to blank or next / */
+        !sim_isspace (cptr[len]); len++) ;
+    if ((len == 0) || (len >= sizeof (tbuf)))
+        return SCPE_ARG;
+    memcpy (tbuf, cptr, len);
+    tbuf[len] = 0;
+    cptr += len;
+    if ((sim_toupper (tbuf[0]) == 'R') &&               /* /Rn:value or /Rn=value? */
+        sim_isdigit (tbuf[1]) &&
+        ((tbuf[2] == ':') || (tbuf[2] == '='))) {
+        n = tbuf[1] - '0';
+        if (n > 5)                                      /* R0-R5 only */
+            return SCPE_ARG;
+        vptr = tbuf + 3;
+        }
+    else {                                              /* /value = R5 */
+        n = 5;
+        vptr = tbuf;
+        }
+    if (*vptr == 0)                                     /* value missing */
+        return SCPE_ARG;
+    val = (uint32) get_uint (vptr, 16, LMASK, &r);
+    if (r != SCPE_OK)
+        return SCPE_ARG;
+    regs[n] = (int32) val;
+    *given |= (1u << n);
+    }
+}
+
+/* Set up R0-R5 for a boot through a CI adapter
+
+   r1    = the adapter's R1 value (bus specific, computed by the caller)
+   unit  = R3 when neither /R3 nor SET CI BOOTUNIT applies (BOOT RFn passes
+           its unit number, BOOT CI passes -1 for "use BOOTUNIT")
+   r2def = R2 when neither /R2 nor SET CI BOOTNODE applies (BOOT RFn: the
+           built-in HSC's node; BOOT CI: -1 = there is none, an error)
+   regs, given = the switches from vax_boot_switches; any of R0-R5 given
+           there overrides what is computed here. */
+
+t_stat ci_boot_setup (int32 r1, int32 unit, int32 r2def, int32 *regs, uint32 given)
+{
+int32 i;
+
+R[0] = BOOT_CI;
+R[1] = r1;
+if (ci_boot_r2 >= 0)                                    /* SET CI BOOTNODE= */
+    R[2] = ci_boot_r2;
+else
+    R[2] = r2def;
+R[3] = (unit >= 0) ? unit : (int32) ci_boot_unit;
+R[4] = 0;
+R[5] = 0;
+for (i = 0; i <= 5; i++) {                              /* switches override */
+    if (given & (1u << i))
+        R[i] = regs[i];
+    }
+if (((given & (1u << 2)) == 0) && (R[2] < 0)) {         /* no HSC node anywhere? */
+    sim_printf ("No HSC node to boot from: give it with /R2:<node> (hex) or SET CI BOOTNODE=<node>\n");
+    return (SCPE_ARG | SCPE_NOMESSAGE);
+    }
+return SCPE_OK;
+}
+
+/* SET <ci> BOOTNODE=n{;m} - decimal node number(s) of the HSC(s) for R2
+   SET <ci> NOBOOTNODE      - forget them (BOOT CI then needs /R2) */
+
+t_stat ci_set_bootnode (UNIT *uptr, int32 val, CONST char *cptr, void *desc)
+{
+char gbuf[CBUFSIZE];
+uint32 n1, n2;
+t_stat r;
+
+if (val == 0) {                                         /* NOBOOTNODE */
+    if (cptr && *cptr)
+        return SCPE_ARG;
+    ci_boot_r2 = -1;
+    return SCPE_OK;
+    }
+if ((cptr == NULL) || (*cptr == 0))
+    return SCPE_MISVAL;
+cptr = get_glyph (cptr, gbuf, ';');                     /* first node */
+n1 = (uint32) get_uint (gbuf, 10, CI_MAX_NODES - 1, &r);
+if (r != SCPE_OK)
+    return SCPE_ARG;
+n2 = 0;
+if (*cptr) {                                            /* second node? */
+    cptr = get_glyph (cptr, gbuf, 0);
+    if (*cptr)                                          /* at most two */
+        return SCPE_ARG;
+    n2 = (uint32) get_uint (gbuf, 10, CI_MAX_NODES - 1, &r);
+    if ((r != SCPE_OK) || (n2 == 0) || (n2 == n1))      /* R2<15:8> = 0 means "none" */
+        return SCPE_ARG;
+    }
+ci_boot_r2 = (int32) (n1 | (n2 << 8));
+return SCPE_OK;
+}
+
+t_stat ci_show_bootnode (FILE *st, UNIT *uptr, int32 val, CONST void *desc)
+{
+if (ci_boot_r2 < 0)
+    fprintf (st, "no boot node");
+else if (ci_boot_r2 & 0xFF00)
+    fprintf (st, "bootnode=%d;%d", ci_boot_r2 & 0xFF, (ci_boot_r2 >> 8) & 0xFF);
+else
+    fprintf (st, "bootnode=%d", ci_boot_r2 & 0xFF);
+return SCPE_OK;
+}
+
+/* SET <ci> BOOTUNIT=n - decimal unit number of the disk for R3 */
+
+t_stat ci_set_bootunit (UNIT *uptr, int32 val, CONST char *cptr, void *desc)
+{
+uint32 unit;
+t_stat r;
+
+if ((cptr == NULL) || (*cptr == 0))
+    return SCPE_MISVAL;
+unit = (uint32) get_uint (cptr, 10, 4095, &r);          /* MSCP units 0-4095, as the HSC70 */
+if (r != SCPE_OK)
+    return SCPE_ARG;
+ci_boot_unit = unit;
+return SCPE_OK;
+}
+
+t_stat ci_show_bootunit (FILE *st, UNIT *uptr, int32 val, CONST void *desc)
+{
+fprintf (st, "bootunit=%d", ci_boot_unit);
+return SCPE_OK;
+}
+
+/* Help for the CI adapters (CI, CA) */
+
+t_stat ci_help (FILE *st, DEVICE *dptr, UNIT *uptr, int32 flag, const char *cptr)
+{
+fprintf (st, "%s\n\n", dptr->description ? dptr->description (dptr) : "CI adapter");
+fprintf (st, "The %s device is the VAX's port on the Computer Interconnect.  Other CI\n", dptr->name);
+fprintf (st, "nodes (HSC controllers, other VAXen) are reached over a network group:\n\n");
+fprintf (st, "   sim> SET %s NODE=1\n", dptr->name);
+fprintf (st, "   sim> SET %s GROUP=239.0.0.37:3812\n", dptr->name);
+fprintf (st, "   sim> ATTACH %s 4001\n\n", dptr->name);
+fprintf (st, "Booting from an HSC disk:\n\n");
+fprintf (st, "   sim> BOOT %s /R2:<node> /R3:<unit> /R5:<flags>\n\n", dptr->name);
+fprintf (st, "loads VMB and starts it as the console's CIBOO command file does:\n\n");
+fprintf (st, "   R0        32 (CI)\n");
+fprintf (st, "   R1        this adapter (set by the simulator)\n");
+fprintf (st, "   R2<7:0>   the HSC's CI node number, in hex as on a console\n");
+fprintf (st, "   R2<15:8>  an optional second HSC's node number (0 = none)\n");
+fprintf (st, "   R3        the disk's MSCP unit number, in hex\n");
+fprintf (st, "   R5        the boot flags; R5<31:28> selects the [SYSn] root\n\n");
+fprintf (st, "Any of /R0: to /R5: may be given; a switch overrides what the simulator\n");
+fprintf (st, "would set.  For example, the HSC at node 2, unit 0, root [SYS1]:\n\n");
+fprintf (st, "   sim> BOOT %s /R2:2 /R3:0 /R5:10000000\n\n", dptr->name);
+fprintf (st, "R2 and R3 can be stored instead, as decimal numbers (like NODE):\n\n");
+fprintf (st, "   sim> SET %s BOOTNODE=2        (or BOOTNODE=2;3 for two HSCs)\n", dptr->name);
+fprintf (st, "   sim> SET %s BOOTUNIT=0\n", dptr->name);
+fprintf (st, "   sim> BOOT %s\n\n", dptr->name);
+fprintf (st, "SET %s NOBOOTNODE forgets the nodes; BOOT %s then needs /R2.  The stored\n", dptr->name, dptr->name);
+fprintf (st, "values are kept by SAVE/RESTORE and are used on an automatic reboot.\n\n");
+fprint_set_help (st, dptr);
+fprint_show_help (st, dptr);
+fprint_reg_help (st, dptr);
+return SCPE_OK;
+}
+
+/* R2 for BOOT RFn (Matt Burke's built-in HSC with the RF MSCP server)
+
+   The built-in HSC's own node when it is enabled; otherwise 2, the node
+   every BOOT RFn used before BOOT CI existed (kits that boot from an HSC70
+   simulator through an enabled RF device rely on it). */
+
+extern DEVICE hsc_dev;
+
+int32 ci_rf_boot_node (void)
+{
+if ((hsc_dev.flags & DEV_DIS) == 0)
+    return (int32) hsc_dev.units[0].ci_node;
+return 2;
+}

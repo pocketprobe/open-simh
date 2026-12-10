@@ -236,4 +236,35 @@ t_stat ci_vax_reset (DEVICE *dptr, CI_PORT *cp);
 
 extern uint16 ci_vcd[CI_MAX_VCD];
 
+/* CI bootstrap support (vax_ci.c) */
+
+extern int32 ci_boot_r2;                                /* SET CI BOOTNODE= (R2), -1 = none */
+extern uint32 ci_boot_unit;                             /* SET CI BOOTUNIT= (R3) */
+
+t_stat vax_boot_switches (const char *cptr, int32 *regs, uint32 *given);
+t_stat ci_boot_setup (int32 r1, int32 unit, int32 r2def, int32 *regs, uint32 given);
+t_stat ci_set_bootnode (UNIT *uptr, int32 val, CONST char *cptr, void *desc);
+t_stat ci_show_bootnode (FILE *st, UNIT *uptr, int32 val, CONST void *desc);
+t_stat ci_set_bootunit (UNIT *uptr, int32 val, CONST char *cptr, void *desc);
+t_stat ci_show_bootunit (FILE *st, UNIT *uptr, int32 val, CONST void *desc);
+t_stat ci_help (FILE *st, DEVICE *dptr, UNIT *uptr, int32 flag, const char *cptr);
+int32 ci_rf_boot_node (void);
+
+/* MTAB rows and registers shared by the CI adapter devices */
+
+#define CI_BOOT_MTAB \
+    { MTAB_XTD|MTAB_VDV, 1, "BOOTNODE", "BOOTNODE=n{;m}", \
+      &ci_set_bootnode, &ci_show_bootnode, NULL, \
+      "HSC node number(s) to boot from (R2), decimal" }, \
+    { MTAB_XTD|MTAB_VDV, 0, NULL, "NOBOOTNODE", \
+      &ci_set_bootnode, NULL, NULL, \
+      "Forget the boot node(s): BOOT then needs /R2:" }, \
+    { MTAB_XTD|MTAB_VDV, 0, "BOOTUNIT", "BOOTUNIT=n", \
+      &ci_set_bootunit, &ci_show_bootunit, NULL, \
+      "Unit number of the boot disk (R3), decimal" }
+
+#define CI_BOOT_REGS \
+    { HRDATAD (BOOTR2, ci_boot_r2, 32, "BOOTNODE as R2 (-1 = none)"), REG_HIDDEN }, \
+    { DRDATAD (BOOTUNIT, ci_boot_unit, 12, "BOOTUNIT (R3)"), REG_HIDDEN }
+
 #endif

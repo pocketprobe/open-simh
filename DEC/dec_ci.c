@@ -474,12 +474,12 @@ if (node->conn > LINK_CLOSED)                           /* already open? */
     return SCPE_OK;                                     /* yes, done */
 sim_debug_unit (DBG_CONN, uptr, "Opening VC with node %d...\n", port);
 if (node->uptr) {                                       /* local port? */
-    sim_debug_unit (DBG_CONN, uptr, "Node is local\n", port);
+    sim_debug_unit (DBG_CONN, uptr, "Node %d is local\n", port);
     node->conn = LINK_OPEN;
     return SCPE_OK;
     }
 if (uptr->ci_node > port) {                             /* are we the server? */
-    sim_debug_unit (DBG_CONN, uptr, "Local node is server\n", port);
+    sim_debug_unit (DBG_CONN, uptr, "Local node is server for node %d\n", port);
     node->conn = LINK_STARTING;                         /* wait for client */
     return SCPE_OK;
     }

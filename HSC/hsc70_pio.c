@@ -509,7 +509,7 @@ switch (rg) {                                           /* decode pa<2:1> */
 
     case 022:                                           /* K init reg - NI */
         *data = KINI;
-        sim_debug (DBG_REG, &pio_dev, "K init rd\n", *data);
+        sim_debug (DBG_REG, &pio_dev, "K init rd: %06o\n", *data);
         return SCPE_OK;
 
     case 023:                                           /* K status reg - NI */
@@ -671,7 +671,7 @@ switch (rg) {                                           /* decode pa<2:1> */
                 *data = *data | (parity (*data, 1) << 7);   /* odd parity bit */
                 }
             }
-        sim_debug (DBG_REG, &pio_dev, "K status rd\n", *data);
+        sim_debug (DBG_REG, &pio_dev, "K status rd: %06o\n", *data);
         return SCPE_OK;
 
     case 024:                                           /* data mem low addr */
