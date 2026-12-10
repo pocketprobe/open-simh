@@ -255,7 +255,7 @@ int32 ci_rf_boot_node (void);
 #define CI_BOOT_MTAB \
     { MTAB_XTD|MTAB_VDV, 1, "BOOTNODE", "BOOTNODE=n{;m}", \
       &ci_set_bootnode, &ci_show_bootnode, NULL, \
-      "HSC node number(s) to boot from (R2), decimal" }, \
+      "HSC node(s) to boot from (R2), decimal; n;m: n first" }, \
     { MTAB_XTD|MTAB_VDV, 0, NULL, "NOBOOTNODE", \
       &ci_set_bootnode, NULL, NULL, \
       "Forget the boot node(s): BOOT then needs /R2:" }, \
