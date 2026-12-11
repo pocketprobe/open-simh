@@ -1306,7 +1306,14 @@ return SCPE_OK;
    and SET CI BOOTNODE= / BOOTUNIT= supply R2 and R3 when the switches are
    not given (what DEFBOO.CMD was on a real console).  BOOTNODE takes up
    to two node numbers, separated by ';' as SCP's other lists (a comma
-   would end the SET argument); the second one is placed in R2<15:8>. */
+   would end the SET argument).
+
+   Two HSCs (the 8200 console's CIBOO.CMD: "D/G 2 0p0q  Use either HSC
+   controller at CI nodes p and q"): VMB V7.3 opens a circuit to the node
+   in R2<15:8> first and goes on to the node in R2<7:0> when that one does
+   not answer or does not have the unit (seen with two HSC70 simulators,
+   CI CONN debug).  R2<15:8> = 0 means one HSC, the one in R2<7:0>.  So
+   BOOTNODE=n;m puts n, the node to try first, into R2<15:8>. */
 
 int32 ci_boot_r2 = -1;                                  /* R2 default, -1 = none set */
 uint32 ci_boot_unit = 0;                                /* R3 default */
@@ -1406,7 +1413,9 @@ if (((given & (1u << 2)) == 0) && (R[2] < 0)) {         /* no HSC node anywhere?
 return SCPE_OK;
 }
 
-/* SET <ci> BOOTNODE=n{;m} - decimal node number(s) of the HSC(s) for R2
+/* SET <ci> BOOTNODE=n{;m} - decimal node number(s) of the HSC(s) for R2:
+                              n alone: R2 = n; n;m: R2 = n<15:8> | m<7:0>,
+                              n is tried first (see above)
    SET <ci> NOBOOTNODE      - forget them (BOOT CI then needs /R2) */
 
 t_stat ci_set_bootnode (UNIT *uptr, int32 val, CONST char *cptr, void *desc)
@@ -1433,10 +1442,12 @@ if (*cptr) {                                            /* second node? */
     if (*cptr)                                          /* at most two */
         return SCPE_ARG;
     n2 = (uint32) get_uint (gbuf, 10, CI_MAX_NODES - 1, &r);
-    if ((r != SCPE_OK) || (n2 == 0) || (n2 == n1))      /* R2<15:8> = 0 means "none" */
+    if ((r != SCPE_OK) || (n1 == 0) || (n2 == n1))      /* R2<15:8> = 0 means "one HSC" */
         return SCPE_ARG;
+    ci_boot_r2 = (int32) ((n1 << 8) | n2);              /* n1 is tried first */
+    return SCPE_OK;
     }
-ci_boot_r2 = (int32) (n1 | (n2 << 8));
+ci_boot_r2 = (int32) n1;
 return SCPE_OK;
 }
 
@@ -1444,8 +1455,8 @@ t_stat ci_show_bootnode (FILE *st, UNIT *uptr, int32 val, CONST void *desc)
 {
 if (ci_boot_r2 < 0)
     fprintf (st, "no boot node");
-else if (ci_boot_r2 & 0xFF00)
-    fprintf (st, "bootnode=%d;%d", ci_boot_r2 & 0xFF, (ci_boot_r2 >> 8) & 0xFF);
+else if (ci_boot_r2 & 0xFF00)                           /* first tried;second */
+    fprintf (st, "bootnode=%d;%d", (ci_boot_r2 >> 8) & 0xFF, ci_boot_r2 & 0xFF);
 else
     fprintf (st, "bootnode=%d", ci_boot_r2 & 0xFF);
 return SCPE_OK;
@@ -1488,19 +1499,27 @@ fprintf (st, "   sim> BOOT %s /R2:<node> /R3:<unit> /R5:<flags>\n\n", dptr->name
 fprintf (st, "loads VMB and starts it as the console's CIBOO command file does:\n\n");
 fprintf (st, "   R0        32 (CI)\n");
 fprintf (st, "   R1        this adapter (set by the simulator)\n");
-fprintf (st, "   R2<7:0>   the HSC's CI node number, in hex as on a console\n");
-fprintf (st, "   R2<15:8>  an optional second HSC's node number (0 = none)\n");
+fprintf (st, "   R2        the HSC's CI node number, in hex as on a console; for two\n");
+fprintf (st, "             HSCs, R2<15:8> = the node VMB tries first and R2<7:0> the\n");
+fprintf (st, "             node it tries when the first does not answer or does not\n");
+fprintf (st, "             have the unit\n");
 fprintf (st, "   R3        the disk's MSCP unit number, in hex\n");
 fprintf (st, "   R5        the boot flags; R5<31:28> selects the [SYSn] root\n\n");
 fprintf (st, "Any of /R0: to /R5: may be given; a switch overrides what the simulator\n");
 fprintf (st, "would set.  For example, the HSC at node 2, unit 0, root [SYS1]:\n\n");
 fprintf (st, "   sim> BOOT %s /R2:2 /R3:0 /R5:10000000\n\n", dptr->name);
+fprintf (st, "and from the HSC at node 3, or the one at node 2 if node 3 fails:\n\n");
+fprintf (st, "   sim> BOOT %s /R2:0302 /R3:0\n\n", dptr->name);
 fprintf (st, "R2 and R3 can be stored instead, as decimal numbers (like NODE):\n\n");
-fprintf (st, "   sim> SET %s BOOTNODE=2        (or BOOTNODE=2;3 for two HSCs)\n", dptr->name);
+fprintf (st, "   sim> SET %s BOOTNODE=2        (or BOOTNODE=3;2: node 3 first, then 2)\n", dptr->name);
 fprintf (st, "   sim> SET %s BOOTUNIT=0\n", dptr->name);
 fprintf (st, "   sim> BOOT %s\n\n", dptr->name);
 fprintf (st, "SET %s NOBOOTNODE forgets the nodes; BOOT %s then needs /R2.  The stored\n", dptr->name, dptr->name);
 fprintf (st, "values are kept by SAVE/RESTORE and are used on an automatic reboot.\n\n");
+fprintf (st, "VMB reads the adapter's microcode, CI780.BIN (CIBCA.BIN for the CIBCA),\n");
+fprintf (st, "from the console's storage device, which must hold it as on the real\n");
+fprintf (st, "machine.  Two HSCs on one CI need different SCS node names and system IDs,\n");
+fprintf (st, "or VMS reports \"Remote System Conflicts with Known System\" and ignores one.\n\n");
 fprint_set_help (st, dptr);
 fprint_show_help (st, dptr);
 fprint_reg_help (st, dptr);
