@@ -1892,7 +1892,77 @@ return SCPE_OK;
 
 t_stat pio_reset (DEVICE *dptr)
 {
+int32 slot, i, was;
+int32 live;
+HDIB *dibp;
+
 if (dptr->units[0].flags & UNIT_INIT)
     SDR = SDR | SDR_SW3;                                /* hold fault switch */
+/* GEN-500 (S39by): INIT QUIETS THE Ks.  Until now this routine cleared nothing:
+   the enable bits the old firmware left in the K INIT register and every
+   module's registered control-memory home survived the ROM's RESET (and a
+   console BOOT on a running system).  THE FILM (side kit reb3, a hardware
+   watchpoint on control memory words 0, 1 and 0o40 through the firmware's
+   own reboot - SET NAME, its offer of an immediate one taken): the ROM's
+   test sweeps them (PC 1766xx), the secondary boot writes its memory-sizing
+   signature 146314 (PC 034054-034060, KIPAR2 = 160000 = the I/O window),
+   and BETWEEN THAT AND THE WALK the still-enabled K.sdi answers the boot's
+   own control-memory writes - kg_send <- ks_process_drat <- ks_svc <- sim_
+   process_event, 110 writes into words 0 and 1 (KINI = 003002 at the
+   RETURN).  The walk's frame test (physical 20264, CMP (R3),R4) then finds
+   the window's first frame absent and records the next candidate: PAR
+   160001 for the I/O window where the cold walk records 160000.  The loader
+   dereferences the recorded PAR as an address (physical 40064-40074): odd,
+   vector 4, the fatal handler's 21, the ROM's error report - the blink loop.
+   THE HARDWARE (EK-HS571-TM-001, 9.12, Table 9-17 - the HSC70 P.ioj's K INIT
+   register): the K INIT bits are "backplane slot-specific clear signals. A
+   zero in any bit position clears the module in the corresponding backplane
+   slot", and they are "cleared to zero on power-up or after a subsystem INIT
+   from the Operator Control Panel, but not on a subsystem INIT from a host
+   processor"; the same chapter, the Ks' own line: "When the P.ioc/P.ioj
+   asserts the INIT signal the Data Channel is held in a cleared state."
+   THE MODEL: this routine is what power-up, a console BOOT and the
+   processor's RESET instruction (the ROM's first act at 173036) all reach.
+   Every registered requestor gets its module's own clear (the halt its
+   driver already knows), its units cancelled and its home forgotten - a
+   clear is not a software halt: K.ci's K_HALT keeps the home for the
+   firmware's select-none walk (A208e), INIT may not - then the register goes
+   to zero and its control-memory mirror follows.  The home, not the
+   register, is what the doorbell watcher reads (kg_poll skips cma == 0), so
+   the modules stay quiet until the NEW firmware's K_RUN homes them again.
+   NOTHING TO CLEAR, NOTHING IS TOUCHED: the simulator's own first reset
+   reaches here before any module is built (their requestors are registered
+   from the start; K.ci's clear dereferences the port context its reset has
+   not allocated - the make's sanity check died on exactly that) - a module
+   is called only when a set enable bit or a registered home says an old
+   firmware left something behind.
+   SCOPE: the host-processor INIT, which must keep the register, has no path
+   here yet - when it gets one it must not come through this routine's clear.
+   Dana (2026-12-10): "I think it has something to do with the enable lines
+   not going quiet again when the memory test re-runs." */
+was = KINI & 0177777;
+live = was;                                             /* any enable bit is a module to clear */
+for (slot = 1; slot < 16; slot++) {
+    if ((KSTS[slot] != NULL) && (KSTS[slot]->cma != 0))
+        live = live | K_HALT;                           /* a registered home is one too (A208e's select-none leaves KINI = 0 with the modules alive) */
+    }
+if (live == 0)
+    return SCPE_OK;
+for (slot = 1; slot < 16; slot++) {
+    kstr_ack[slot] = 0;                                 /* A343: no ack outlives the firmware that asked */
+    dibp = KSTS[slot];
+    if (dibp == NULL)
+        continue;                                       /* no requestor in this slot */
+    if ((was != 0) || (dibp->cma != 0))
+        dibp->init (slot, K_HALT);                      /* the module's own clear */
+    if (dibp->dptr != NULL) {                           /* and no service of its own survives INIT */
+        for (i = 0; i < dibp->dptr->numunits; i++)
+            sim_cancel (&dibp->dptr->units[i]);
+        }
+    dibp->cma = 0;                                      /* the old firmware's home is gone */
+    }
+KINI = 0;
+if ((was != 0) && (CM != NULL))
+    PUTW (0142000, KINI);                               /* A238: the register's mirror follows */
 return SCPE_OK;
 }
