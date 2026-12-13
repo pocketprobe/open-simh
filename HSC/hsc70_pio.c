@@ -1826,8 +1826,20 @@ return SCPE_OK;
 t_stat rom_boot (int32 unitno, DEVICE *dptr)
 {
 extern int32 saved_PC;
+extern int32 int_req[IPL_HLVL];
+int32 i;
 
+/* GEN-503 (S39cb, 2026-12-13): A CONSOLE BOOT IS A SUBSYSTEM INIT - no device
+   request survives it.  The boot command resets the world and brings the processor
+   up at priority 0, but simh's device interrupt requests are cleared by nothing but
+   the RESET instruction - the ROM's first act at 173036 - and a request left pending
+   at the ^E (the last lane before the stop: a disk completion's CB4 ring) was
+   dispatched THROUGH THE OLD FIRMWARE'S VECTOR before the ROM's first instruction:
+   vec 120 at pc 17773000, then vec 4, then HALT on zeros at PC 001070.  Clear them
+   here, as the hardware's INIT clears the devices before the processor comes up. */
 saved_PC = IOBA_ROM;
+for (i = 0; i < IPL_HLVL; i++)
+    int_req[i] = 0;
 return SCPE_OK;
 }
 
