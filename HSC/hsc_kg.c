@@ -844,6 +844,32 @@ if (qh == 0) {                                          /* queue empty */
     }
 else {                                                  /* queue is not empty */
     qt = GETP (q + Q_TAIL);                             /* get the tail pointer */
+    /* GEN-501 (S39ca, 2026-12-13): NEVER LINK AFTER A ZERO TAIL.  A non-empty item
+       queue always has a tail; a zero tail under a non-zero head is not an item
+       queue - it is whatever the record's CQ field happened to name.  THE FILM (my
+       kit: MIN + MAX + a VAX running VMS 7.3 from the CI; MAX cold-booted with the
+       VAX attached): the boot's loader (SUBLBI) builds its control-memory pool with
+       the free list's head in CM word 0 (909 writes at VA 144416, the last 006577);
+       then kh_svc -> kh_process_queue -> THIS routine completed a boot-era request
+       record into cq = GETP (rsc + HM_CQ) = 035024 - a table word where a queue head
+       should be, 0 where the tail should be: qh != 0 took the non-empty branch, the
+       tail (0) was dereferenced as an item, PUTP (0, itm) wrote 020600 over the
+       pool's head, and the loader's next look-up (VA 144146ff: the head read as a
+       link, the second frame empty) returned not-found to its caller, whose code
+       004106 is above the fatal line (VA 000662: CMP #13,(SP)+ ; BGT 000740) -
+       IOT at 000744 -> the restart continuation's 'K.ci disabled' -> SUBSYSTEM
+       EXCEPTION -> the reboot loop.  An HSC alone never meets it: no peer, no
+       request at that instant.  THE SAME CRIME, ANOTHER DOOR: the A451/A424 note
+       at kh_process_queue's tail filmed the tail (000000) of 015000 dereferenced
+       this way and stood down for that one address; the rule here is general, at
+       the store itself.  WHAT IS NOT CLAIMED: that the record's completion finds
+       another home - it is logged and dropped (the asker's watchdog, if any, is
+       the firmware's); the pre-init era keeps its own gates (A424/A433). */
+    if (qt == 0) {
+        HSC_LANE ("A503: kg_send STANDS DOWN - q=%06o head=%06o tail=0 (not an item queue): itm %06o rec %06o %06o %06o %06o %06o\n",
+                   q, qh, itm, GETW (itm), GETW (itm + 2), GETW (itm + 4), GETW (itm + 6), GETW (itm + 010));
+        return;
+        }
     PUTP (qt, itm);                                     /* add link to item */
     PUTP (q + Q_TAIL, itm);                             /* update queue tail pointer */
     }
