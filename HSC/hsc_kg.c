@@ -28,7 +28,19 @@
 #include "pdp11_cpumod.h"
 #include "hsc_kg.h"
 
-#define KG_MAX_QUEUE    20
+/* GEN-505 (S39cf, 12-13 night; Dana: "Commit and push, and we'll call it 505, and skip the coschedule. :)"): THE PARK TABLE
+   HOLDS A WHOLE BATCH - was 20.  A send that finds its queue LOCKED (head 0100000 - the kernel is in the queue for ~8
+   instructions) is parked in kg_lkq and completed by kg_svc at a later service; when the table was full the item was
+   DROPPED (sim_printf 'kg_send: not enough free entries in lock queue').  THE FILM (kit c3ctl = the committed build at
+   Dana's jig settings, HSC 350k / VAX 1M, `set pio debug=trc`, DBG 602840314): the K.ci's service retired 33 finished
+   fragments in ONE call (kg_route_frb: each one's data buffers back to the free queue 015050, then the FRB itself to
+   its success destination = the kernel's well 015034, KH_WELLQ) while the kernel held the well locked: 20 parked,
+   13 dropped - and the 13 never appear again in 6.7 min of lanes, where each parked one recurs ~230 times: a leak of
+   the kernel's control blocks, no I/O lost (the route's counter had already completed the operation).  THE FORCED HOLD
+   (the well's head := 0100000 for 0.3 s): the committed build 20 parked, 44 dropped, none of the 44 seen again; this
+   build 32 parked, 0 dropped, all back.  The batch is bounded by the fragments in flight, not by 20.  Cost: kg_svc
+   walks the table once per service call.  A506 is the witness that the old table dropped. */
+#define KG_MAX_QUEUE    512
 
 STDEF kg_stc[] = {
     { "KG$TLK", KG_TLK, 2, ST_INT },
@@ -707,6 +719,8 @@ if ((q >= 0155040 && q <= 0155377) ||
 
 if (Q_LOCKED (q + Q_HEAD)) {
     sim_debug (KG_DBG_TRC, &pio_dev, "kg_send: queue at %06o locked (latched)\n", q);
+    {                                                 /* GEN-505: A506 keeps the pair - the park loop zeroes q */
+    uint32 q0 = q, itm0 = itm, npark;
     for (i = 0; i < KG_MAX_QUEUE; i++) {
         if (kg_lkq[i].q == 0) {                         /* free entry? */
             kg_lkq[i].q = q;                            /* add to lock queue */
@@ -716,6 +730,17 @@ if (Q_LOCKED (q + Q_HEAD)) {
         }
     if (q != 0)
         sim_printf ("kg_send: not enough free entries in lock queue\n");
+    else {
+        npark = 0;                                    /* how many are parked right now */
+        for (i = 0; i < KG_MAX_QUEUE; i++)
+            if (kg_lkq[i].q != 0)
+                npark++;
+        if (npark > 20)                               /* more than the old table held */
+            sim_debug (KG_DBG_TRC, &pio_dev,
+                "A506: %d sends parked on locked queues - the table of 20 would have DROPPED this one (q=%06o itm=%06o)\n",
+                (int) npark, q0, itm0);
+        }
+    }
     return;
     }
 qh = GETP (q + Q_HEAD);
