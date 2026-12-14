@@ -1357,6 +1357,14 @@ if ((fl_csr & FLCSR_ME) == 0) {                         /* motor not enabled? */
         if (CPUT (CPUT_HSC60|CPUT_HSC90))               /* HSC60 or HSC90? */
             *data = 2;                                  /* M.std4 present */
         }
+    if (rg == 000)                                      /* CSR: GEN-504 - the idle controller's
+                                                           answer is all ones.  The DEMON's minute
+                                                           check (DEMON.SYM 12240) reads @#177400
+                                                           for 177777; any other answer is a miss,
+                                                           and 120 misses = "PDEMON-E ... Unable to
+                                                           read Program Memory Error Counter" once
+                                                           a minute from uptime 2:00:16 */
+        *data = 0177777;
     sim_debug (DBG_REG, &fl_dev, "fl rd (reset): rg %o = %o\n", rg, *data);
     return SCPE_OK;
     }
